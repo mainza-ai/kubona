@@ -53,7 +53,7 @@ describe('ChemistryStudio in a real browser', () => {
       }
       if (call.method === 'POST' && call.path === '/api/chemistry/skqd') {
         return json({
-          success: true, kind: 'chemistry_skqd', measured: true, simulated: true, hardware: false, claimable: true,
+          success: true, kind: 'chemistry_skqd', measured: true, simulated: true, hardware: false, claimable: false,
           provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: 'e'.repeat(64),
           energy: -1.137270, energy_exact: -1.137270, delta_mha: 0.0004,
           time_values: [0.4, 1.0], unique_sampled_bitstrings: 2,

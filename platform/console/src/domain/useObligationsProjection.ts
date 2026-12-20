@@ -12,7 +12,14 @@ export function useObligationsProjection(enabled = true) {
   const bearerConfigured = typeof hasOperatorBearer === 'function' && hasOperatorBearer();
   const authPhase = useAuthPhase();
   const multiLabRequired = useMultiLabAuthRequired();
-  const deferredAuth = !enabled || (multiLabRequired && authPhase !== 'authenticated' && !bearerConfigured) || shouldDeferProtectedRead(bearerConfigured);
+  // /api/obligations/open is bearer-gated in every deployment mode, so an
+  // anonymous local-private shell must not poll it (401 console noise). Wait
+  // for an authenticated session or an explicit local operator bearer.
+  const deferredAuth =
+    !enabled ||
+    (authPhase !== 'authenticated' && !bearerConfigured) ||
+    (multiLabRequired && authPhase !== 'authenticated' && !bearerConfigured) ||
+    shouldDeferProtectedRead(bearerConfigured);
   const { data, status, error, failure, refresh, setPollMs } = useSharedResource<ObligationRow[]>(
     'obligations',
     async () => {

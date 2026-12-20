@@ -37,6 +37,7 @@ def test_skqd_circuit_sampling_evolves_and_reaches_active_space_anchor(tmp_path,
     assert res["energy_exact"] == pytest.approx(res["active_space_fci_energy"])
     assert res["delta_mha"] == pytest.approx(abs(res["energy"] - res["energy_exact"]) * 1000.0)
     assert res["delta_mha"] <= 1.6 and res["chemical_accuracy"] is True
+    assert res["claimable"] is False and res["measured"] is True and res["hardware"] is False
     assert res["subspace"]["method"] == "skqd_time_evolution_samples"
     assert res["provenance_schema"] == "kubona.chemistry.provenance/v1"
     assert res["provenance"]["active_space_policy_hash"]

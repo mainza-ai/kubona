@@ -46,6 +46,7 @@ var errorRegistry = map[string]errorSpec{
 	"anchor_missing":         {"validation", 400, false, "record measured job evidence or an explicit general_knowledge assertion before accepting the verified claim"},
 	"ghost_session":          {"validation", 404, false, "create the session first; ids are never auto-vivified"},
 	"not_found":              {"validation", 404, false, "the named object does not exist: list first, check the id"},
+	"needs_evaluation":       {"state", 409, false, "run a bounded decision eval for the role/provider/model before using measured role routing"},
 	"unknown_rail":           {"validation", 400, false, "use a documented rail name (see message)"},
 	"method_not_allowed":     {"validation", 405, false, "use the documented method for this route"},
 	"ceiling_exceeded":       {"budget", 403, false, "raise the tenant ceiling or shrink the request (fewer iterations)"},

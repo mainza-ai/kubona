@@ -544,6 +544,45 @@ describe('LLMSettings Phase-2/3 discovery, verify race guard, failover, profiles
       .toBe('ENABLED');
   });
 
+  it('shows per-probe HTTP diagnostics when local discovery finds no reachable server', async () => {
+    installFetch((url) => {
+      if (url.includes('/api/llm/models')) return json({ models: [] });
+      if (url.includes('/api/llm/discover')) {
+        return json({
+          servers: [],
+          ports_scanned: [47831, 8787],
+          probes: [
+            {
+              host: 'host.docker.internal',
+              port: 47831,
+              source: 'http',
+              reachable: false,
+              http_status: 403,
+              reason: 'HTTP 403: {"error":"Use localhost host header","code":"bad-host"}',
+            },
+            {
+              host: 'host.docker.internal',
+              port: 8787,
+              source: 'http',
+              reachable: false,
+              reason: 'connection refused',
+            },
+          ],
+          checked_at: '2026-12-20T00:00:00Z',
+        });
+      }
+      return json(settings());
+    });
+
+    const screen = await mount();
+    await screen.getByRole('button', { name: /scan local servers/i }).click();
+    const diag = screen.getByTestId('discovered-probe-diagnostics');
+    await expect.element(diag).toBeVisible();
+    await expect.element(diag).toMatchTextContent('host.docker.internal:47831');
+    await expect.element(diag).toMatchTextContent('HTTP 403');
+    await expect.element(diag).toMatchTextContent('bad-host');
+  });
+
   it('edits BaseURL/Wire, configures fallback hops and per-role params, warns on mono-model tribunal & unpriced loops, applies profiles, and runs explicit benchmark', async () => {
     const savedPayloads: Record<string, unknown>[] = [];
     const testPayloads: Record<string, unknown>[] = [];

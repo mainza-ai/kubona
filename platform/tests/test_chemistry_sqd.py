@@ -45,6 +45,7 @@ def test_offline_sqd_n2_reaches_active_space_casci_within_chemical_accuracy(tmp_
     assert res2["energy_exact"] == pytest.approx(res["energy_exact"], abs=1e-9)
     assert res["delta_mha"] <= 1.6
     assert res["chemical_accuracy"] is True
+    assert res["claimable"] is False and res["measured"] is True and res["hardware"] is False
 
 
 def test_offline_sqd_refusals_are_explicit(tmp_path, monkeypatch):

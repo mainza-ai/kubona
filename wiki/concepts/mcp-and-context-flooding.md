@@ -2,7 +2,7 @@
 type: concept
 name: MCP & Context Flooding
 date: 2026-08-16
-updated: 2026-12-16
+updated: 2026-12-20
 tags: [mcp, agent-integration]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-agent-protocol-landscape-2026]
 status: adopted
@@ -49,15 +49,15 @@ Empirical validation (source-agent-protocol-landscape-2026):
 
 Historically four **federated, scoped** servers — compiler, execution, cost-governance,
 eval/provenance — mounted behind a unified gateway; the shipped catalog is now **9
-servers / 69 tools** (adds `control`, `science`, `world`, `crypto_audit`, and
+servers / 96 tools** (adds `control`, `science`, `world`, `crypto_audit`, and
 default-off read-only `literature`). Per [[protocol-strategy]], the servers are thin adapters
 delegating to Kubona's protocol-neutral Capability Core; capability functions accept and return
 native Python data structures uncoupled from MCP SDK types.
 
-> ⚑ Implementation update (2026-12-16, current): `platform/kubona/mcp/servers/_mount.py`
+> ⚑ Implementation update (2026-12-20, current): `platform/kubona/mcp/servers/_mount.py`
 > and `platform/contracts/mcp-catalog.json` mount **9** servers (`control`, `compiler`,
 > `execution`, `cost`, `provenance`, `science`, `world`, `crypto_audit`, default-off
-> read-only `literature`) exposing **69** tools (the 2026-11-20 snapshot was 7
+> read-only `literature`) exposing **96** tools (the 2026-11-20 snapshot was 7
 > servers / 49 tools; live counts are in `docs/repo-counts.md`).
 > `platform/kubona/mcp/http_gateway.py` now serves standard MCP Streamable HTTP (`POST /mcp`
 > JSON-RPC 2.0, `stateless_http=True`, `json_response=True`, Bearer-authed, DNS-rebinding-protected)
@@ -66,7 +66,11 @@ native Python data structures uncoupled from MCP SDK types.
 > `kubona://contracts/*`), 5 guided MCP Prompts, and server `instructions`. External AI agent
 > onboarding skills live under `skills/kubona*` (6 modular skills verified in CI by
 > `scripts/skill-lint.py --strict`), and `kubonad` serves runtime discovery at `/api/openapi.json`,
-> `/.well-known/agent.json`, and `/llms.txt`.
+> `/.well-known/agent.json`, and `/llms.txt`. Production Compose now provisions
+`agp_mcp_gateway` with the explicit union of every tool scope (no wildcard),
+rotates its 24h opaque token in the background into `mcp_service_token.json`,
+and exposes only non-secret expiry status in gateway `/health`; suspended or
+revoked principals fail closed.
 
 ## Target revision & extension policy (Q-29, closed 2026-10-09)
 

@@ -12,6 +12,8 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 	_ "github.com/mattn/go-sqlite3"
+
+	"net"
 )
 
 func TestLLMSettingsPersistenceAndAirGap(t *testing.T) {
@@ -313,5 +315,63 @@ func TestSettingsSaveSealsAPIKeysAtRest(t *testing.T) {
 	}
 	if got := loaded.Providers[llm.ProviderNVIDIA].APIKey; got != "key-must-not-be-plaintext" {
 		t.Fatalf("loaded key mismatch: %q", got)
+	}
+}
+
+// L-06: a local engine outage fails closed; a configured cloud fallback must
+// not be dialed while KUBONA_LLM_CLOUD=1 is unset in production.
+func TestLocalOutageFailsClosedWithoutCloudFallback(t *testing.T) {
+	cloudHits := 0
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cloudHits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"cloud"}}]}`))
+	}))
+	defer cloud.Close()
+
+	// Reserve a loopback port and close it so the local engine refuses
+	// connections immediately.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadAddr := ln.Addr().String()
+	_ = ln.Close()
+
+	t.Setenv("KUBONA_ENV", "production")
+	t.Setenv("KUBONA_LLM_CLOUD", "")
+	t.Setenv("OPENCODE_API_KEY", "test-key")
+	t.Setenv("OPENCODE_MODEL", "deepseek-v4.1-flash")
+	t.Setenv("OLLAMA_MODEL", "local-model")
+	t.Setenv("STRATA_MODEL", "iq3_s")
+	st := llm.DefaultSettings()
+	snap := st.GetSnapshot()
+	snap.AirGapped = false
+	snap.ActiveProvider = llm.ProviderOllama
+	local := snap.Providers[llm.ProviderOllama]
+	local.Enabled = true
+	local.BaseURL = "http://" + deadAddr + "/v1"
+	local.DefaultModel = "local-model"
+	snap.Providers[llm.ProviderOllama] = local
+	cloudCfg := snap.Providers[llm.ProviderOpenCode]
+	cloudCfg.Enabled = true
+	cloudCfg.APIKey = "test-key"
+	cloudCfg.BaseURL = cloud.URL
+	cloudCfg.DefaultModel = "deepseek-v4.1-flash"
+	snap.Providers[llm.ProviderOpenCode] = cloudCfg
+	snap.RoleAssignments["copilot"] = llm.RoleModelAssignment{
+		Role: "copilot", Provider: llm.ProviderOllama, Model: "local-model",
+		Fallback: []llm.ModelTarget{{Provider: llm.ProviderOpenCode, Model: "deepseek-v4.1-flash"}},
+	}
+	if err := st.Update(&snap, nil); err != nil {
+		t.Fatalf("update settings: %v", err)
+	}
+	c := llm.NewClient(st)
+	msgs := []llm.ChatMessage{{Role: "user", Content: "hello"}}
+	if _, _, _, err := c.Complete(context.Background(), "copilot", msgs); err == nil {
+		t.Fatalf("local outage with cloud fallback must fail closed")
+	}
+	if cloudHits != 0 {
+		t.Fatalf("cloud fallback was dialed without KUBONA_LLM_CLOUD=1: hits=%d", cloudHits)
 	}
 }

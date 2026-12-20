@@ -550,6 +550,11 @@ class QiskitProvider(Provider):
         """
         name = (self.backend_name or "").strip()
         if name:
+            if name.lower() in ("ibm_heron", "ibm-heron", "ibm_qiskit", "ibm-qiskit"):
+                raise ProviderError(
+                    f"requested IBM backend {name!r} is the logical fidelity catalog name, not a runnable provider backend; "
+                    "choose a concrete backend id from GET /api/quantum/ibm/status (for example ibm_fez or ibm_kingston)"
+                )
             try:
                 backend = service.backend(name)
             except Exception as exc:

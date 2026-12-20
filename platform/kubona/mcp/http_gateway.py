@@ -96,7 +96,24 @@ def _make_app(gateway: KubonaGateway, secure_session: HybridSession | None = Non
         raise ValueError("require_secure=True needs a secure_session: refusing to serve downgraded")
 
     async def health(request: Request) -> JSONResponse:
-        return JSONResponse({"ok": True, "service": "kubona-http-gateway"})
+        payload: dict = {"ok": True, "service": "kubona-http-gateway"}
+        # Non-secret lifespan visibility for the auto-managed outbound token:
+        # no token material, no principal inventory. Present only when the
+        # managed token document exists.
+        try:
+            from kubona.mcp.outbound_auth import service_token_status
+
+            st = service_token_status()
+            if st.get("configured"):
+                payload["service_token"] = {
+                    "valid": bool(st.get("valid")),
+                    "expires_at": st.get("expires_at"),
+                    "expires_in_s": st.get("expires_in_s"),
+                    "renewal_due": bool(st.get("renewal_due")),
+                }
+        except Exception:  # noqa: BLE001 - health must not crash on optional status
+            pass
+        return JSONResponse(payload)
 
     async def rpc(request: Request) -> JSONResponse:
         outer = _principal(request, gateway)

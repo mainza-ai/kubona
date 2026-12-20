@@ -147,8 +147,13 @@ describe('chemistry decoder branches and formatters', () => {
     expect(decodeChemistryResult('qse_offline', []).ok).toBe(false);
     expect(decodeChemistryResult('qse_offline', { success: true, kind: 'other' }).ok).toBe(false);
     expect(decodeChemistryResult('chemistry_skqd', { success: true, kind: 'chemistry_skqd', claimable: false }).ok).toBe(false);
-    const skqd = decodeChemistryResult('chemistry_skqd', {
+    expect(decodeChemistryResult('chemistry_skqd', {
       success: true, kind: 'chemistry_skqd', claimable: true, measured: true, hardware: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1', energy: -1.1, delta_mha: 0.1,
+      evidence_class: 'skqd_circuit_sampling', deterministic_result_sha256: 'f'.repeat(64),
+    }).ok).toBe(false);
+    const skqd = decodeChemistryResult('chemistry_skqd', {
+      success: true, kind: 'chemistry_skqd', claimable: false, measured: true, hardware: false,
       provenance_schema: 'kubona.chemistry.provenance/v1', energy: -1.1, delta_mha: 0.1,
       evidence_class: 'skqd_circuit_sampling', deterministic_result_sha256: 'f'.repeat(64),
     });
@@ -156,8 +161,13 @@ describe('chemistry decoder branches and formatters', () => {
     if (skqd.ok) {
       const ladder = claimLadder(skqd.record);
       expect(ladder.find((s) => s.label === 'Measured')?.status).toBe('pass');
-      expect(ladder.find((s) => s.label === 'Claimable')?.status).toBe('pass');
+      expect(ladder.find((s) => s.label === 'Claimable')?.status).toBe('fail');
     }
+    expect(decodeChemistryResult('sqd_offline', {
+      success: true, kind: 'sqd_offline', claimable: true, measured: true, hardware: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1',
+      energy: -1.1372, active_space_fci_energy: -1.13727, deterministic_result_sha256: 'e'.repeat(64),
+    }).ok).toBe(false);
     const bioLocked = decodeChemistryResult('chem_bio_lead', {
       success: true, kind: 'chem_bio_lead', claimable: false, measured: false, hardware: false,
       provenance_schema: 'kubona.chemistry.provenance/v1', binding_claim: 'not_assessed', binding_affinity: null,

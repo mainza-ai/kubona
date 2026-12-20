@@ -4,6 +4,7 @@ import { userEvent } from 'vitest/browser';
 import React from 'react';
 import { ObligationsPanel } from './ObligationsPanel';
 import { resetSharedResourcesForTests } from '@/domain/shared-resource';
+import { setAuthPhase } from '@/domain/auth-state';
 
 function json(payload: unknown, status = 200) {
   return {
@@ -64,8 +65,14 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement |
   ) as HTMLButtonElement | undefined;
 }
 
-beforeEach(() => resetSharedResourcesForTests());
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  setAuthPhase('authenticated');
+  resetSharedResourcesForTests();
+});
+afterEach(() => {
+  setAuthPhase('anonymous');
+  vi.unstubAllGlobals();
+});
 
 describe('ObligationsPanel scenarios', () => {
   it('lists blocked and ready rows with their reasons and owner', async () => {

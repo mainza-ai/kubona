@@ -148,6 +148,11 @@ def serve_gateway(*, host: str | None = None, port: int | None = None) -> None:
     from kubona.mcp.http_gateway import make_http_gateway
 
     _configure_mcp_service_token()
+    if (os.environ.get("KUBONA_MCP_TOKEN_FILE", "").strip()
+            and not os.environ.get("KUBONA_MCP_TOKEN", "").strip()):
+        from kubona.mcp.outbound_auth import start_service_token_rotator
+
+        start_service_token_rotator()
     tls_kwargs = gateway_tls_kwargs()
     gateway = make_gateway(require_auth=True)
     app = make_http_gateway(gateway, secure_session=None)  # TLS terminates the wire
@@ -394,13 +399,25 @@ def _doctor_backups() -> tuple[str, bool]:
 
 
 def _doctor_llm() -> tuple[str, bool]:
-    """Effective LLM posture from the Go settings DB when present, else env."""
+    """Effective LLM posture from the Go settings DB when present, else env.
+
+    L-06: for a configured local provider, probe the engine's /models endpoint
+    and report the HTTP status/transport failure (and Host alias retry detail)
+    rather than printing an apparently healthy active=... posture. A dead
+    local engine is a doctor warning; cloud fallback still requires the
+    explicit KUBONA_LLM_CLOUD=1 opt-in.
+    """
     import json
     import sqlite3
+    import urllib.error
+    import urllib.parse
+    import urllib.request
 
     provider = os.environ.get("KUBONA_LLM_PROVIDER", "strata") or "strata"
     air_gap = "unknown"
     codesign = "unassigned"
+    snap = None
+    settings_note = ""
     try:
         db = config.state_path("kubona.db")
         if db.exists():
@@ -418,13 +435,82 @@ def _doctor_llm() -> tuple[str, bool]:
                 role = (snap.get("role_assignments") or {}).get("codesign") or {}
                 if role:
                     codesign = f"{role.get('provider', '?')}/{role.get('model', '?')}"
+        else:
+            settings_note = "settings not initialized (fresh state)"
     except Exception as e:  # noqa: BLE001
         if "no such table" in str(e):
-            return f"active={provider}; settings not initialized (fresh state)", True
-        return f"{provider}; settings unreadable: {e}", False
-    cloud = "allowed" if os.environ.get("KUBONA_LLM_CLOUD") == "1" else "not opted in"
-    return f"active={provider}; air-gap={air_gap}; codesign={codesign}; cloud={cloud}", True
+            settings_note = "settings not initialized (fresh state)"
+        else:
+            return f"{provider}; settings unreadable: {e}", False
 
+    local_providers = {"strata", "omlx", "ollama", "lmstudio"}
+    cloud_fallback = os.environ.get("KUBONA_LLM_CLOUD") == "1"
+    cloud = "opted_in" if cloud_fallback else "not opted in"
+    if snap is not None:
+        active_cfg = (snap.get("providers") or {}).get(provider) or {}
+        is_local = bool(active_cfg.get("is_local", provider in local_providers))
+    else:
+        active_cfg = {}
+        is_local = provider in local_providers
+
+    parts = [f"active={provider}", f"air-gap={air_gap}", f"codesign={codesign}", f"cloud={cloud}"]
+    if settings_note:
+        parts.append(settings_note)
+    if cloud_fallback and is_local:
+        parts.append("cloud_fallback=active")
+
+    ok = True
+    if is_local:
+        base_url = str(active_cfg.get("base_url") or "").strip()
+        if not base_url:
+            env_names = {
+                "strata": ("STRATA_BASE_URL", "http://127.0.0.1:47831/v1"),
+                "omlx": ("OMLX_BASE_URL", "http://127.0.0.1:8787/v1"),
+                "ollama": ("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1"),
+                "lmstudio": ("LMSTUDIO_BASE_URL", "http://127.0.0.1:1234/v1"),
+            }
+            env_name, fallback = env_names.get(provider, ("", ""))
+            base_url = (os.environ.get(env_name, "").strip() if env_name else "") or fallback
+        if base_url:
+            parsed = urllib.parse.urlparse(base_url)
+            probe_url = base_url.rstrip("/") + "/models"
+            headers = {}
+            host = (parsed.hostname or "").lower()
+            if host == "host.docker.internal":
+                # Mirror the Go guarded HTTP client: host-local engines may
+                # reject the Docker alias Host header with 403 bad-host.
+                alias = "localhost" + (f":{parsed.port}" if parsed.port else "")
+                headers["Host"] = alias
+            req = urllib.request.Request(probe_url, headers=headers, method="GET")
+            try:
+                with urllib.request.urlopen(req, timeout=1.5) as resp:
+                    resp.read(256)
+                    if 200 <= resp.status < 300:
+                        parts.append(f"local={base_url} reachable")
+                    else:
+                        ok = False
+                        parts.append(f"local={base_url} UNREACHABLE (HTTP {resp.status})")
+            except urllib.error.HTTPError as e:
+                ok = False
+                detail = ""
+                try:
+                    detail = e.read(160).decode("utf-8", errors="replace").strip()
+                except Exception:  # noqa: BLE001
+                    pass
+                http_hint = "bad-host rejected; host alias applied" if host == "host.docker.internal" else ""
+                reason = f"HTTP {e.code}" + (f": {detail}" if detail else "")
+                if http_hint:
+                    reason += f" ({http_hint})"
+                parts.append(f"local={base_url} UNREACHABLE ({reason})")
+            except Exception as e:  # noqa: BLE001
+                ok = False
+                parts.append(f"local={base_url} UNREACHABLE ({e})")
+            if not ok:
+                parts.append(
+                    "remediation: start the local engine or configure a reachable provider; "
+                    "cloud fallback requires KUBONA_LLM_CLOUD=1 (see docs/local-deployment.md#4-local-llm-default)"
+                )
+    return "; ".join(parts), ok
 
 def _doctor_keys() -> tuple[str, bool]:
     """Presence/shape only — never print key values."""

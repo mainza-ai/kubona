@@ -400,10 +400,11 @@ def run_offline_sqd(
     uncertainty = float(sqd_res.get("uncertainty") or 0.0)
     delta = abs(energy - e_ref)
     chemical_accuracy = bool(math.isfinite(energy) and delta <= 1.6e-3)
-    # Claimable only when the SQD energy hits the active-space CASCI anchor and
-    # inter-batch uncertainty is consistent with the 1.6 mHa bar (or zero for a
-    # single-batch deterministic subspace).
-    claimable = bool(chemical_accuracy and uncertainty <= 1.6e-3)
+    # Offline simulator result: chemical_accuracy reports the numerical gap to
+    # the active-space CASCI anchor, but it is never a claimable quantum or
+    # hardware claim. Claimability requires an approved claim gate outside
+    # this offline rail (shared contract chemistry-claim-policy-v1.json).
+    claimable = False
     out: dict[str, Any] = {
         "success": True,
         "kind": "sqd_offline",

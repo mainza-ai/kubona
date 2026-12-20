@@ -73,7 +73,7 @@ func TestErrorRegistryMatchesCatalog(t *testing.T) {
 		"request_in_progress", "storage_blocked", "resource_constraint",
 		"not_ready", "bridge_unavailable", "bridge_busy", "cancelled", "llm_unavailable",
 		"unknown_tool", "internal", "server_misconfigured",
-		"not_found", "unpriced_model",
+		"not_found", "needs_evaluation", "unpriced_model",
 	} {
 		if !seen[code] {
 			t.Fatalf("registry code %q missing from catalog", code)
@@ -101,8 +101,8 @@ func TestErrorCatalogShape(t *testing.T) {
 			lines++
 		}
 	}
-	if lines != 73 { // header + 72 codes (trailing newline is uncounted)
-		t.Fatalf("catalog must carry header + 72 codes, got %d lines", lines)
+	if lines != 74 { // header + 73 codes (trailing newline is uncounted)
+		t.Fatalf("catalog must carry header + 73 codes, got %d lines", lines)
 	}
 	_ = http.StatusOK
 }

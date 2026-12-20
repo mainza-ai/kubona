@@ -108,6 +108,13 @@ def build_chemistry_publication_bundle(
         "signature_note": "Bundle hash is deterministic; signing/deposit is performed by the governed ledger/manuscript pipeline.",
     }
     manifest["bundle_sha256"] = sha256_hex(canonical_json_bytes({k: v for k, v in manifest.items() if k != "bundle_sha256"}))
+    # Never return a bundle that the authoritative verifier rejects (e.g. an
+    # offline kind claiming claimable=true). Build and verify share one gate.
+    check = verify_chemistry_publication_bundle(manifest)
+    if not check.get("ok"):
+        detail = "; ".join(str(e) for e in (check.get("errors") or ["bundle verification failed"]))
+        code = str(check.get("error_code") or "invalid_bundle")
+        raise PublicationBundleError(code, detail)
     return manifest
 
 
@@ -158,13 +165,10 @@ def verify_chemistry_publication_bundle(bundle: dict[str, Any]) -> dict[str, Any
 
 
 def importable_result_kind_forbidden_claim(bundle: dict[str, Any]) -> bool:
+    from .claim_policy import is_non_claimable_kind
     sections = bundle.get("sections") if isinstance(bundle.get("sections"), dict) else {}
     env = sections.get("result_envelope") if isinstance(sections.get("result_envelope"), dict) else {}
-    kind = str(env.get("kind") or "")
-    return kind in {
-        "classical_challenger", "chemistry_active_space", "periodic_band_gap",
-        "sqd_offline", "qse_offline", "chemistry_export", "chem_bio_lead",
-    }
+    return is_non_claimable_kind(str(env.get("kind") or ""))
 
 
 

@@ -3,6 +3,7 @@ package llm
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -40,6 +41,33 @@ func IsLocalHost(rawHost string) bool {
 	}
 	cgnat := netip.MustParsePrefix("100.64.0.0/10")
 	return cgnat.Contains(addr)
+}
+
+// LocalAliasHostHeader returns the loopback-consistent Host header for a
+// host-local engine reached through Docker's host.docker.internal alias.
+// Host-side inference servers (oMLX, Strata, Ollama configs) may enforce
+// loopback Host/origin checks and reject the container alias with 403
+// bad-host; the TCP destination stays host.docker.internal. Non-alias hosts
+// return "" and are left untouched.
+func LocalAliasHostHeader(u *url.URL) string {
+	if u == nil || !strings.EqualFold(u.Hostname(), "host.docker.internal") {
+		return ""
+	}
+	if port := u.Port(); port != "" {
+		return "localhost:" + port
+	}
+	return "localhost"
+}
+
+// ApplyLocalAliasHost sets the loopback Host header only for the Docker host
+// alias; callers probing/building requests to host-local engines use it.
+func ApplyLocalAliasHost(req *http.Request) {
+	if req == nil {
+		return
+	}
+	if h := LocalAliasHostHeader(req.URL); h != "" {
+		req.Host = h
+	}
 }
 
 // IsLocalEndpoint reports whether a URL points to a local or LAN host.

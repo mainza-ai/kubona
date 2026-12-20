@@ -371,3 +371,21 @@ def test_poll_open_plan_prices_free_usage_at_zero(monkeypatch):
     assert out["status"] == "completed", out
     assert out["result"]["usage_seconds"] == 2.0, out
     assert out["result"]["actual_usd"] == 0.0, out
+
+
+def test_logical_catalog_device_name_is_rejected_with_real_backend_hint(monkeypatch):
+    from types import SimpleNamespace
+    from kubona.providers import get_provider
+    from kubona.providers.base import ProviderError
+
+    provider = get_provider("ibm-qiskit")
+    # Constructor/attribute override: call resolution directly with a logical name.
+    monkeypatch.setattr(provider, "_backend_name", "ibm_heron")
+    try:
+        provider._resolve_backend(service=SimpleNamespace(backend=lambda n: (_ for _ in ()).throw(RuntimeError("must not dial"))))
+    except ProviderError as exc:
+        msg = str(exc)
+    else:
+        raise AssertionError("logical ibm_heron catalog device must not be dialed as a provider backend")
+    assert "logical fidelity catalog name" in msg
+    assert "ibm_fez" in msg and "ibm_kingston" in msg

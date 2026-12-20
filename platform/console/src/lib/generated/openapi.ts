@@ -1282,6 +1282,14 @@ export type LlmDiscover = {
   "source": string;
 }[];
   "ports_scanned": number[];
+  "probes"?: {
+  "host": string;
+  "port": number;
+  "source": string;
+  "reachable": boolean;
+  "http_status"?: number;
+  "reason"?: string;
+}[];
   "checked_at": string;
 };
 
@@ -1808,6 +1816,514 @@ export type ObservationsDetail = {
   "observation_id"?: string;
   "tool"?: string;
   "data"?: unknown;
+};
+
+export type ChemistryAnchor = {
+  "ok": boolean;
+  "anchor_computed"?: boolean;
+  "molecule"?: string;
+  "basis"?: string;
+  "bond_distance_angstrom"?: number;
+  "method"?: string;
+  "rhf_hartree"?: number | null;
+  "fci_hartree"?: number | null;
+  "fci_exact_energy"?: number | null;
+  "rhf_energy_hartree"?: number | null;
+  "fci_exact_energy_hartree"?: number | null;
+  "limitations"?: string;
+};
+
+export type ChemistryExport = {
+  "success": boolean;
+  "kind"?: string;
+  "format"?: string;
+  "format_version"?: string;
+  "content"?: string;
+  "content_sha256"?: string;
+  "size_bytes"?: number;
+  "artifact"?: unknown;
+  "parsed"?: unknown;
+  "export"?: unknown;
+  "method"?: string;
+  "measured"?: boolean;
+  "hardware"?: boolean;
+  "claimable"?: boolean;
+  "evidence_class"?: string;
+  "limitations"?: string;
+  "error"?: string;
+  "error_code"?: string;
+};
+
+export type ChemistryArtifact = {
+  "success": boolean;
+  "kind"?: string;
+  "sha256"?: string;
+  "size_bytes"?: number;
+  "content_b64"?: string;
+  "error"?: string;
+  "error_code"?: string;
+};
+
+export type ChemistryBundle = {
+  "success": boolean;
+  "kind"?: string;
+  "manifest_hash"?: string;
+  "entry_count"?: number;
+  "total_bytes"?: number;
+  "artifacts"?: unknown[];
+  "verified"?: boolean;
+  "error"?: string;
+  "error_code"?: string;
+};
+
+export type ChemistryCost = {
+  "success": boolean;
+  "kind"?: string;
+  "estimated"?: unknown;
+  "cheaper_estimate"?: string;
+  "break_even_qpu_usd_per_second"?: number | null;
+  "classical"?: unknown;
+  "quantum"?: unknown;
+  "assumptions"?: unknown[];
+  "limitations"?: string;
+  "error"?: string;
+  "error_code"?: string;
+};
+
+export type ChemistryProtocolCheck = {
+  "success": boolean;
+  "kind"?: string;
+  "ok": boolean;
+  "consistent": boolean;
+  "allowed": boolean;
+  "error_code"?: string | null;
+  "error"?: string;
+  "expected_policy_hash"?: string;
+  "policy_hashes"?: unknown[];
+  "protocol_diff"?: unknown;
+};
+
+export type ChemistryMlip = {
+  "success": boolean;
+  "ok": boolean;
+  "kind"?: string;
+  "model"?: string;
+  "model_hash"?: string;
+  "training_count"?: number;
+  "predictions"?: unknown[];
+  "quantum_kernel"?: unknown;
+  "advisory_only"?: boolean;
+  "anchored"?: boolean;
+  "measured"?: boolean;
+  "hardware"?: boolean;
+  "claimable"?: boolean;
+  "limitations"?: string;
+  "error"?: string;
+  "error_code"?: string;
+};
+
+export type ChemistryWorkerBatch = {
+  "success": boolean;
+  "ok"?: boolean;
+  "kind"?: string;
+  "worker_mode"?: string;
+  "distributed"?: boolean;
+  "count"?: number;
+  "ok_count"?: number;
+  "failed_count"?: number;
+  "results"?: unknown[];
+  "operation"?: string;
+  "energy_hartree"?: number;
+  "dim"?: number;
+  "iterations"?: number;
+  "exact_full_spectrum"?: boolean;
+  "residual_norm"?: number;
+  "error"?: string;
+  "error_code"?: string;
+};
+
+export type ChemistryPublicationBuild = {
+  "success": boolean;
+  "kind"?: string;
+  "bundle"?: unknown;
+  "bundle_sha256"?: string;
+  "signed"?: boolean;
+  "verified"?: boolean;
+  "error"?: string;
+  "error_code"?: string;
+};
+
+export type ChemistryPublicationVerify = {
+  "success": boolean;
+  "kind"?: string;
+  "ok"?: boolean;
+  "verified"?: boolean;
+  "signature_verified"?: boolean;
+  "bundle_verified"?: boolean;
+  "errors"?: unknown[];
+  "schema"?: string;
+  "signed"?: boolean;
+  "bundle_sha256"?: string;
+  "error_code"?: string | null;
+  "error"?: string;
+};
+
+export type ChemistryPublicationSign = {
+  "success": boolean;
+  "kind"?: string;
+  "signed_bundle"?: unknown;
+  "bundle_sha256"?: string;
+  "signature_domain"?: string;
+  "signature"?: unknown;
+  "signer_ed25519_pubkey_hex"?: string;
+  "signer_mldsa65_pubkey_hex"?: string;
+  "kid"?: string;
+  "ledger_event_id"?: number;
+  "signature_verified"?: boolean;
+  "measured"?: boolean;
+  "hardware"?: boolean;
+  "claimable"?: boolean;
+  "evidence_class"?: string;
+  "limitations"?: string;
+  "error"?: string;
+  "error_code"?: string;
+};
+
+export type ChemistrySolver = {
+  "success": boolean;
+  "kind"?: string;
+  "ok"?: boolean;
+  "schema_version"?: string;
+  "evidence_class"?: string;
+  "measured"?: boolean;
+  "simulated"?: boolean;
+  "hardware"?: boolean;
+  "claimable"?: boolean;
+  "provenance_schema"?: string;
+  "deterministic_result_sha256"?: string;
+  "problem_hash"?: string;
+  "environment_hash"?: string;
+  "active_space_policy_hash"?: string;
+  "artifact_manifest_hash"?: string;
+  "artifact_manifest"?: unknown[];
+  "limitations"?: string;
+  "error"?: string;
+  "error_code"?: string;
+  "allowed"?: boolean;
+  "verdict"?: string;
+  "blockers"?: unknown[];
+  "checks"?: unknown;
+  "circuit"?: unknown;
+};
+
+export type SystemHealth = {
+  "status": string;
+  "service"?: string;
+  "version"?: string;
+  "timestamp"?: string;
+  "commit"?: string;
+  "built_at"?: string;
+  "disk_level"?: string;
+  "disk_avail_bytes"?: string;
+  "disk_reason"?: string;
+};
+
+export type SystemReady = {
+  "ready": boolean;
+  "degraded_capabilities"?: unknown[];
+};
+
+export type LiteratureMapStatus = {
+  "lacuna_enabled": boolean;
+  "lacuna_env_opt_in"?: boolean;
+  "air_gapped": boolean;
+  "default_posture"?: string;
+  "lacuna_default_posture"?: string;
+  "redaction_active"?: boolean;
+  "grounding_redaction_active"?: boolean;
+  "grounding_air_gap_enforced"?: boolean;
+  "cache_ttl_hours"?: number;
+  "quantum_rerank"?: boolean;
+  "bridge_connected"?: boolean;
+  "grounding_sources"?: string[];
+  "alien_sampler_ready"?: boolean;
+  "mcp_literature_tools"?: number;
+};
+
+export type SamplerPropose = {
+  "tenant_id": string;
+  "atom_count"?: number;
+  "document_count"?: number;
+  "beta"?: number;
+  "atoms": unknown[];
+  "proposals": unknown[];
+  "vendi_diversity"?: number;
+  "corpus_vendi_diversity"?: number;
+  "unique_document_ratio"?: number;
+  "mean_cognitive_availability"?: number;
+  "mode_collapse_warning"?: boolean;
+  "mode_collapse_reasons"?: string[];
+};
+
+export type CampaignFlightRecorder = {
+  "ok": boolean;
+  "session_id": string;
+  "tenant_id"?: string;
+  "terminal_verdict": string;
+  "spent_usd"?: number;
+  "spend_limit_usd"?: number;
+  "duration_seconds"?: number;
+  "step_count"?: number;
+  "total_events"?: number;
+  "limit"?: number;
+  "offset"?: number;
+  "event_type"?: string;
+  "has_more"?: boolean;
+  "stop_reason"?: string;
+  "last_claims"?: unknown[];
+  "recent_events"?: unknown[];
+  "campaign_state"?: unknown;
+  "domain_best"?: unknown;
+};
+
+export type ProposalDetail = {
+  "ok": boolean;
+  "proposal": unknown;
+};
+
+export type JobDirect = {
+  "id": string;
+  "session_id": string;
+  "status": string;
+  "status_code"?: number;
+  "job_type"?: string;
+  "params_json"?: unknown;
+  "result_json"?: unknown;
+  "created_at"?: string;
+  "completed_at"?: string;
+  "compiler_used"?: string;
+  "fallback_estimate"?: boolean;
+  "mandate_ref"?: string;
+  "request_id"?: string;
+  "need"?: unknown;
+  "error"?: string;
+};
+
+export type JobCancel = {
+  "job_id": string;
+  "cancelled": boolean;
+  "already_terminal"?: boolean;
+  "job"?: unknown;
+};
+
+export type JobResolve = {
+  "status": string;
+  "job": unknown;
+};
+
+export type LoopRegister = {
+  "id": string;
+  "session_id": string;
+  "status": string;
+  "step_count"?: number;
+  "max_steps"?: number;
+};
+
+export type MemoryConsolidate = {
+  "moved"?: unknown;
+  "count": number;
+};
+
+export type CryptoAuditCreate = {
+  "ok": boolean;
+  "dedup"?: boolean;
+  "report"?: unknown;
+  "ledger_event"?: number;
+};
+
+export type HarnessesList = {
+  "harnesses": unknown[];
+};
+
+export type MissionsSchemas = {
+  "schemas": Record<string, unknown>;
+  "domains": string[];
+};
+
+export type LlmRoute = {
+  "role": string;
+  "model": string;
+  "provider": string;
+  "score"?: number;
+  "reason"?: string;
+  "candidates"?: unknown[];
+};
+
+export type A2aRpc = {
+  "jsonrpc": string;
+  "id"?: unknown;
+  "result"?: unknown;
+  "error"?: unknown;
+};
+
+export type A2aChallenge = {
+  "scheme"?: string;
+  "network"?: string;
+  "token"?: string;
+  "amount"?: string;
+  "recipient"?: string;
+  "nonce"?: string;
+  "expires_at"?: string;
+};
+
+export type AgentCard = {
+  "name": string;
+  "description"?: string;
+  "version"?: string;
+  "protocols": unknown;
+  "invariants"?: string[];
+};
+
+export type OpenapiDocument = {
+  "openapi": string;
+  "info"?: unknown;
+  "paths": unknown;
+  "components"?: unknown;
+};
+
+export type ObservatoryWebhook = {
+  "ok": boolean;
+  "duplicate"?: boolean;
+  "attributed"?: boolean;
+  "resolved"?: boolean;
+  "error"?: string;
+  "session_id"?: string;
+  "operation_id"?: string;
+  "state"?: string;
+};
+
+export type OperationsStatus = {
+  "request_id": string;
+  "status": string;
+  "status_code"?: number;
+  "rail"?: string;
+  "updated_at"?: string;
+  "disposition"?: string;
+  "reason"?: string;
+  "receipt"?: unknown;
+};
+
+export type MandatesPqcKey = {
+  "fingerprint": string;
+  "kid": string;
+  "alg"?: string[];
+  "x25519_pk"?: string;
+  "mlkem768_pk"?: string;
+  "recipient"?: unknown;
+  "encapsulation_key_hex"?: string;
+  "legacy_fingerprint"?: string;
+  "algorithm": string;
+  "standard"?: string;
+};
+
+export type MandatesPqcVerify = {
+  "valid": boolean;
+  "tenant_id"?: string;
+  "job_hash"?: string;
+  "pqc_verified"?: boolean;
+  "replayed"?: boolean;
+  "dual_verified"?: boolean;
+  "receipt"?: unknown;
+  "recipient_fingerprint"?: string;
+  "recipient_kid"?: string;
+  "algorithm"?: string;
+  "error"?: string;
+};
+
+export type CodesignTq = {
+  "toffoli": number;
+  "qubits": number;
+  "kappa": number;
+  "tq": number;
+  "golden_check"?: boolean;
+};
+
+export type CodesignFrontier = {
+  "kappa": number;
+  "cells"?: number;
+  "best"?: unknown;
+  "entries": unknown[];
+};
+
+export type CodesignRun = {
+  "run": unknown;
+};
+
+export type CodesignPackPromote = {
+  "ok": boolean;
+  "name"?: string;
+  "status"?: string;
+  "ledger_event_recorded"?: boolean;
+  "resolved_refs"?: Record<string, unknown>;
+  "error"?: string;
+};
+
+export type CodesignQecJoint = {
+  "ok": boolean;
+  "error"?: string;
+};
+
+export type KrylovSolve = {
+  "ok"?: boolean;
+  "energy"?: number;
+  "job_id": string;
+  "error"?: string;
+};
+
+export type MitigationApply = {
+  "ok"?: boolean;
+  "energy"?: number;
+  "mitigated_energy"?: number;
+  "job_id": string;
+  "error"?: string;
+};
+
+export type CostSettle = {
+  "settled": boolean;
+  "simulated"?: boolean;
+  "reference"?: string;
+  "network"?: string;
+  "error"?: string;
+};
+
+export type HfDownloadDetail = {
+  "ok": boolean;
+  "task": unknown;
+};
+
+export type UcanGrantsList = {
+  "grants": unknown[];
+  "count": number;
+};
+
+export type GrantsRegister = {
+  "ok": boolean;
+  "root_cid"?: string;
+  "leaf_cid"?: string;
+  "granting_tenant"?: string;
+  "target_tenant"?: string;
+  "max_budget_usd"?: number;
+  "scopes"?: string[];
+  "ledger_receipt"?: string;
+  "error"?: string;
+};
+
+export type GrantsRevoke = {
+  "ok": boolean;
+  "root_cid"?: string;
+  "leaf_cid"?: string;
+  "ledger_receipt"?: string;
+  "error"?: string;
 };
 
 export type ApiOperationResponse = {

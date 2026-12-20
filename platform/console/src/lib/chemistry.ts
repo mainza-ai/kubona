@@ -1,3 +1,4 @@
+import { CHEMISTRY_NON_CLAIMABLE_KINDS } from './generated/chemistryClaimPolicy';
 import { apiFetch, authHeaders } from '@/lib/api';
 import { formatDecimal } from '@/lib/format-science';
 
@@ -139,13 +140,7 @@ export function decodeChemistryResult(expectedKind: string, payload: unknown): {
   const hardware = rec.hardware === true;
   // Fail-closed overclaim lock: no advisory/classical/offline solver kind may
   // claim claimable=true (including DMET/SQD/QSE/QPE/AIMD/NMR/PBC/plane-wave).
-  const advisoryKinds = new Set([
-    'classical_challenger', 'chemistry_active_space', 'periodic_band_gap',
-    'sqd_offline', 'qse_offline', 'chemistry_export', 'chem_bio_lead',
-    'chemistry_qpe', 'chemistry_aimd', 'chemistry_sqdrift', 'chemistry_nmr',
-    'periodic_pbc_dft', 'chemistry_pbc_dft', 'plane_wave_dft',
-    'embedding_offline', 'vibrational_analysis', 'qec_chemistry',
-  ]);
+  const advisoryKinds = new Set<string>(CHEMISTRY_NON_CLAIMABLE_KINDS);
   if (advisoryKinds.has(kind) && claimable) {
     return { ok: false, error: `${kind} overclaim rejected: claimable=true is not permitted for this evidence class` };
   }

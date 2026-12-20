@@ -1,0 +1,27 @@
+{
+  "schema": "kubona.chemistry.claim-policy/v1",
+  "policy_version": "2026-12-20",
+  "note": "Offline/simulated chemistry solver kinds are never claimable=true; measured simulation may stay measured=true, but quantum/hardware claims require an explicit approved claim gate outside these offline rails.",
+  "offline_claimable": false,
+  "non_claimable_kinds": [
+    "chem_bio_lead",
+    "chemistry_active_space",
+    "chemistry_aimd",
+    "chemistry_export",
+    "chemistry_harness",
+    "chemistry_nmr",
+    "chemistry_pbc_dft",
+    "chemistry_qpe",
+    "chemistry_skqd",
+    "chemistry_sqdrift",
+    "classical_challenger",
+    "embedding_offline",
+    "periodic_band_gap",
+    "periodic_pbc_dft",
+    "plane_wave_dft",
+    "qec_chemistry",
+    "qse_offline",
+    "sqd_offline",
+    "vibrational_analysis"
+  ]
+}

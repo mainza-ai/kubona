@@ -35,7 +35,11 @@ func TestLLMRouteRefusesWithoutEvalCards(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/llm/route", strings.NewReader(`{"role":"critic"}`))
 	rec := httptest.NewRecorder()
 	s.handleLLMRoute(rec, req)
-	if rec.Code != http.StatusNotFound {
+	if rec.Code != http.StatusConflict {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"code":"needs_evaluation"`) ||
+		!strings.Contains(rec.Body.String(), `"command":"kubonad eval-llm --role critic`) {
+		t.Fatalf("typed readiness body=%s", rec.Body.String())
 	}
 }

@@ -16,6 +16,8 @@ const CONSOLE = path.join(ROOT, 'platform', 'console');
 const INVENTORY = path.join(ROOT, 'platform', 'contracts', 'console-contract-inventory.json');
 const CONTRACT = path.join(CONSOLE, 'src', 'lib', 'responseContract.ts');
 const READINESS_CONTRACT = path.join(CONSOLE, 'src', 'lib', 'readinessContracts.ts');
+const CHEMISTRY_OPERATIONS = path.join(ROOT, 'platform', 'contracts', 'chemistry-openapi-operations-v1.json');
+const SERVER_OPERATIONS = path.join(ROOT, 'platform', 'contracts', 'server-openapi-operations-v1.json');
 const OUT = path.join(ROOT, 'platform', 'contracts', 'console-openapi.json');
 const TS_OUT = path.join(CONSOLE, 'src', 'lib', 'generated', 'openapi.ts');
 const require = createRequire(path.join(CONSOLE, 'package.json'));
@@ -264,6 +266,12 @@ const REQUEST_BODY_SCHEMAS = {
 
 function main() {
   const inventory = JSON.parse(fs.readFileSync(INVENTORY, 'utf8'));
+  if (fs.existsSync(CHEMISTRY_OPERATIONS)) {
+    const manifest = JSON.parse(fs.readFileSync(CHEMISTRY_OPERATIONS, 'utf8'));
+    for (const op of manifest.operations || []) {
+      if (op.request_schema) REQUEST_BODY_SCHEMAS[`${String(op.method).toUpperCase()} ${op.path}`] = op.request_schema;
+    }
+  }
   const schemas = loadSchemas();
   const components = {};
   for (const [name, schema] of Object.entries(schemas)) components[name] = toJsonSchema(schema);
@@ -321,6 +329,80 @@ function main() {
         },
       },
     };
+  }
+
+  // Server-only routes (bearer/public rails the Console does not call
+  // directly) are documented from the reviewed server manifest so the route
+  // coverage gate can require every registered route to appear in OpenAPI.
+  if (fs.existsSync(SERVER_OPERATIONS)) {
+    const manifest = JSON.parse(fs.readFileSync(SERVER_OPERATIONS, 'utf8'));
+    if (manifest.schema !== 'kubona.server.openapi-operations/v1') {
+      throw new Error('console-openapi: unsupported server operation manifest schema');
+    }
+    const seenIds = new Set(operations.map((op) => op.operationId));
+    for (const op of manifest.operations || []) {
+      const method = String(op.method || '').toLowerCase();
+      const openapiPath = String(op.path || '');
+      const opId = String(op.operation_id || '');
+      if (!opId || !openapiPath.startsWith('/') || !['get', 'post', 'put', 'patch', 'delete'].includes(method)) {
+        throw new Error(`console-openapi: malformed server operation ${JSON.stringify(op)}`);
+      }
+      if (seenIds.has(opId)) {
+        throw new Error(`console-openapi: duplicate operationId ${opId}`);
+      }
+      seenIds.add(opId);
+      paths[openapiPath] ??= {};
+      if (paths[openapiPath][method]) {
+        const existing = paths[openapiPath][method];
+        if (existing['x-contract'] !== op.contract) {
+          throw new Error(`console-openapi: ${method.toUpperCase()} ${openapiPath} conflicts with existing operation`);
+        }
+        continue;
+      }
+      const params = [...openapiPath.matchAll(/\{([^}]+)\}/g)].map((m) => ({
+        name: m[1],
+        in: 'path',
+        required: true,
+        schema: { type: 'string' },
+      }));
+      const reqSchema = op.request_schema || REQUEST_BODY_SCHEMAS[`${method.toUpperCase()} ${openapiPath}`];
+      let response;
+      if (op.contract) {
+        response = {
+          description: `Response contract: ${op.contract}`,
+          content: {
+            'application/json': {
+              schema: { $ref: `#/components/schemas/${op.contract}` },
+            },
+          },
+        };
+      } else if (op.response_content_type && op.response_schema) {
+        response = {
+          description: `Non-JSON response (${op.response_content_type})`,
+          content: {
+            [op.response_content_type]: { schema: op.response_schema },
+          },
+        };
+      } else {
+        throw new Error(`console-openapi: server operation ${opId} needs contract or response_content_type+response_schema`);
+      }
+      paths[openapiPath][method] = {
+        operationId: opId,
+        tags: [openapiPath.split('/')[2] || 'api'],
+        ...(params.length ? { parameters: params } : {}),
+        ...(reqSchema
+          ? {
+              requestBody: {
+                required: true,
+                content: { 'application/json': { schema: reqSchema } },
+              },
+            }
+          : {}),
+        responses: { '200': response },
+        ...(op.contract ? { 'x-contract': op.contract } : {}),
+      };
+      operations.push({ operationId: opId, method, path: openapiPath, contract: op.contract || null });
+    }
   }
 
   const doc = {

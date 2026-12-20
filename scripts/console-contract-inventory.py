@@ -26,6 +26,7 @@ CONTRACT = ROOT / "platform" / "console" / "src" / "lib" / "responseContract.ts"
 READINESS_CONTRACT = ROOT / "platform" / "console" / "src" / "lib" / "readinessContracts.ts"
 OUT = ROOT / "platform" / "contracts" / "console-contract-inventory.json"
 GENERATED = ROOT / "platform" / "console" / "src" / "lib" / "generated" / "openapi.ts"
+CHEMISTRY_OPERATIONS = ROOT / "platform" / "contracts" / "chemistry-openapi-operations-v1.json"
 
 FUNC_RE = re.compile(r"export\s+(?:async\s+)?function\s+(\w+)\s*\(")
 NEXT_EXPORT_RE = re.compile(r"\nexport\s+(?:async\s+)?(?:function|const|interface|type|class)\s+")
@@ -137,7 +138,45 @@ def api_functions() -> list[dict[str, object]]:
                     "contract": contract_match.group(1) if contract_match else (generated_op["contract"] if generated_op else None),
                 }
             )
+    # Chemistry HTTP operations are dispatched dynamically by
+    # postChemistryJson in components/lib rather than by a generated wrapper
+    # in api.ts. Load their reviewed manifest so every registered chemistry
+    # route is modeled instead of silently 0-unmodeled.
+    if CHEMISTRY_OPERATIONS.exists():
+        manifest = json.loads(CHEMISTRY_OPERATIONS.read_text(encoding="utf-8"))
+        if manifest.get("schema") != "kubona.console.chemistry-openapi-operations/v1":
+            raise SystemExit("console-contract-inventory: unsupported chemistry operation manifest schema")
+        ops = manifest.get("operations")
+        if not isinstance(ops, list) or not ops:
+            raise SystemExit("console-contract-inventory: chemistry operation manifest is empty")
+        seen_ops: set[str] = set()
+        for op in ops:
+            if not isinstance(op, dict):
+                raise SystemExit("console-contract-inventory: chemistry operation must be an object")
+            fn = str(op.get("operation_id") or "").strip()
+            path = str(op.get("path") or "").strip()
+            method = str(op.get("method") or "").strip().upper()
+            contract = str(op.get("contract") or "").strip()
+            if not fn or not path.startswith("/api/chemistry") or method not in ("GET", "POST") or not contract:
+                raise SystemExit(f"console-contract-inventory: malformed chemistry operation {op!r}")
+            if fn in seen_ops:
+                raise SystemExit(f"console-contract-inventory: duplicate chemistry operation id {fn}")
+            seen_ops.add(fn)
+            out.append({"function": fn, "path": path, "method": method, "contract": contract})
     return out
+
+
+SERVER_OPERATIONS = ROOT / "platform" / "contracts" / "server-openapi-operations-v1.json"
+
+
+def server_manifest_contracts() -> set[str]:
+    """Contracts used by documented server-only routes (OpenAPI inventory)."""
+    if not SERVER_OPERATIONS.exists():
+        return set()
+    manifest = json.loads(SERVER_OPERATIONS.read_text(encoding="utf-8"))
+    if manifest.get("schema") != "kubona.server.openapi-operations/v1":
+        raise SystemExit("console-contract-inventory: unsupported server operation manifest schema")
+    return {str(op.get("contract")) for op in manifest.get("operations", []) if op.get("contract")}
 
 
 def schema_names() -> list[str]:
@@ -160,7 +199,9 @@ def build() -> dict[str, object]:
     unknown = sorted(set(contracts) - set(schemas))
     if unknown:
         raise SystemExit(f"console-contract-inventory: contracts without schemas: {', '.join(unknown)}")
-    unused = sorted(set(schemas) - set(contracts))
+    # Console callers and the documented server-only route manifest are both
+    # legitimate consumers of a response schema; anything else is dead weight.
+    unused = sorted(set(schemas) - set(contracts) - server_manifest_contracts())
     if unused:
         raise SystemExit(f"console-contract-inventory: schemas with no API caller: {', '.join(unused)}")
     modeled = sorted((f for f in funcs if f["contract"]), key=lambda f: str(f["function"]))

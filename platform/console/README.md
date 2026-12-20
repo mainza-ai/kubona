@@ -46,8 +46,17 @@ Golden rule: if the Action Gate appears during testing, deny it or leave it pend
   copilot reads a body through the tool-gated `load_skill` rail, optionally
   scoped to a section heading.
 - `kubonad eval-llm --role copilot --predictions recorded.json` scores
-  sha-pinned decision fixtures with Brier/ECE; `GET /api/evals/llm` and the
-  model picker show `evaluated`/`unevaluated`/`stale`.
+  sha-pinned decision fixtures with Brier/ECE; the bounded live path
+  `kubonad eval-llm --role copilot --live --provider <provider> --model <model>
+  --db <kubona.db>` calls only the scored fixtures (<=10 calls, explicit
+  provider/model/token cap) and stores the measured report.
+  `GET /api/evals/llm` and the model picker show
+  `evaluated`/`unevaluated`/`stale`; on a fresh install `POST /api/llm/route`
+  returns typed `409 needs_evaluation` with remediation and the onboarding
+  checklist shows `llm_eval` warn until that eval is recorded.
+- Local LLM discovery returns per-probe `http_status`/`reason` diagnostics;
+  the scan panel shows failed probe reasons (e.g. host-header 403 bad-host)
+  instead of an unexplained empty server list.
 
 ## Layout
 

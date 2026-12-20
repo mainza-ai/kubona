@@ -50,11 +50,29 @@ type DiscoveredLocalServer struct {
 	Source         string   `json:"source"`
 }
 
+// DiscoveredLocalProbe is one port-probe diagnostic (no secrets). It makes
+// failures explicit — e.g. an HTTP 403 bad-host from a host-running engine —
+// instead of an unexplained empty server list.
+type DiscoveredLocalProbe struct {
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	Source     string `json:"source"`
+	Reachable  bool   `json:"reachable"`
+	HTTPStatus int    `json:"http_status,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+}
+
 // DiscoverLocalResult is the typed payload returned by GET /api/llm/discover.
 type DiscoverLocalResult struct {
 	Servers      []DiscoveredLocalServer `json:"servers"`
 	PortsScanned []int                   `json:"ports_scanned"`
+	Probes       []DiscoveredLocalProbe  `json:"probes,omitempty"`
 	CheckedAt    string                  `json:"checked_at"`
+}
+
+type localProbeOutcome struct {
+	Status int
+	Reason string
 }
 
 // DiscoverLocalProviders probes common localhost inference ports (plus the
@@ -86,6 +104,7 @@ func DiscoverLocalProviders(ctx context.Context) DiscoverLocalResult {
 				res.Servers = append(res.Servers, srv)
 			}
 		}
+		res.Probes = append(res.Probes, hostRes.Probes...)
 	}
 	return res
 }
@@ -126,17 +145,26 @@ func discoverLocalWithTargets(ctx context.Context, host string, hints []localPor
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	found := make([]DiscoveredLocalServer, 0)
+	probes := make([]DiscoveredLocalProbe, 0, len(targets))
 	for _, tgt := range targets {
 		wg.Add(1)
 		go func(t probeTarget) {
 			defer wg.Done()
-			srv, ok := probeOneLocalTarget(ctx, cli, t.baseURL, t.hint, t.source)
-			if !ok {
-				return
+			outcome := &localProbeOutcome{}
+			srv, ok := probeOneLocalTarget(ctx, cli, t.baseURL, t.hint, t.source, outcome)
+			host := host
+			if u, perr := url.Parse(t.baseURL); perr == nil && u.Hostname() != "" {
+				host = u.Hostname()
 			}
 			mu.Lock()
-			found = append(found, srv)
-			mu.Unlock()
+			defer mu.Unlock()
+			probes = append(probes, DiscoveredLocalProbe{
+				Host: host, Port: t.hint.Port, Source: t.source,
+				Reachable: ok, HTTPStatus: outcome.Status, Reason: outcome.Reason,
+			})
+			if ok {
+				found = append(found, srv)
+			}
 		}(tgt)
 	}
 	wg.Wait()
@@ -147,47 +175,112 @@ func discoverLocalWithTargets(ctx context.Context, host string, hints []localPor
 		}
 		return found[i].BaseURL < found[j].BaseURL
 	})
+	sort.Slice(probes, func(i, j int) bool {
+		if probes[i].Host != probes[j].Host {
+			return probes[i].Host < probes[j].Host
+		}
+		if probes[i].Port != probes[j].Port {
+			return probes[i].Port < probes[j].Port
+		}
+		return probes[i].Source < probes[j].Source
+	})
 	if scanned == nil {
 		scanned = []int{}
 	}
 	return DiscoverLocalResult{
 		Servers:      found,
 		PortsScanned: scanned,
+		Probes:       probes,
 		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
 }
 
-func probeOneLocalTarget(ctx context.Context, cli *http.Client, baseURL string, hint localPortHint, source string) (DiscoveredLocalServer, bool) {
+func probeOneLocalTarget(ctx context.Context, cli *http.Client, baseURL string, hint localPortHint, source string, outcome *localProbeOutcome) (DiscoveredLocalServer, bool) {
 	probeCtx, cancel := context.WithTimeout(ctx, discoverProbeTimeout)
 	defer cancel()
 
 	// Try Ollama native /api/tags first when port is 11434 or default probe.
-	if srv, ok := probeOllamaEndpoint(probeCtx, cli, baseURL, hint.Port, source); ok {
+	ollamaOut := &localProbeOutcome{}
+	if srv, ok := probeOllamaEndpoint(probeCtx, cli, baseURL, hint.Port, source, ollamaOut); ok {
+		if outcome != nil {
+			*outcome = localProbeOutcome{Status: 200}
+		}
 		return srv, true
 	}
-	// Fallback to OpenAI-compatible /v1/models.
-	if srv, ok := probeOpenAICompatEndpoint(probeCtx, cli, baseURL, hint, source); ok {
+	// Fallback to OpenAI-compatible /v1/models (applies loopback Host alias
+	// for host.docker.internal so host engines do not reject bad-host).
+	openaiOut := &localProbeOutcome{}
+	if srv, ok := probeOpenAICompatEndpoint(probeCtx, cli, baseURL, hint, source, openaiOut); ok {
+		if outcome != nil {
+			*outcome = localProbeOutcome{Status: 200}
+		}
 		return srv, true
+	}
+	if outcome != nil {
+		// Prefer the more informative non-404 status/reason; keep both in the
+		// diagnostic so a 403 bad-host is not hidden behind a 404.
+		reason := ""
+		switch {
+		case ollamaOut.Reason != "" && openaiOut.Reason != "":
+			reason = "ollama: " + ollamaOut.Reason + "; openai: " + openaiOut.Reason
+		case ollamaOut.Reason != "":
+			reason = "ollama: " + ollamaOut.Reason
+		default:
+			reason = "openai: " + openaiOut.Reason
+		}
+		status := ollamaStatus(ollamaOut.Status, openaiOut.Status)
+		outcome.Status = status
+		outcome.Reason = reason
 	}
 	return DiscoveredLocalServer{}, false
 }
 
-func probeOllamaEndpoint(ctx context.Context, cli *http.Client, baseURL string, port int, source string) (DiscoveredLocalServer, bool) {
+func ollamaStatus(a, b int) int {
+	if a >= 400 && a != 404 {
+		return a
+	}
+	if b >= 400 && b != 404 {
+		return b
+	}
+	if a != 0 {
+		return a
+	}
+	return b
+}
+
+func probeOllamaEndpoint(ctx context.Context, cli *http.Client, baseURL string, port int, source string, outcome *localProbeOutcome) (DiscoveredLocalServer, bool) {
 	tagsURL := strings.TrimRight(baseURL, "/") + "/api/tags"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, tagsURL, nil)
 	if err != nil {
+		if outcome != nil {
+			outcome.Reason = err.Error()
+		}
 		return DiscoveredLocalServer{}, false
 	}
+	ApplyLocalAliasHost(req)
 	resp, err := cli.Do(req)
 	if err != nil {
+		if outcome != nil {
+			outcome.Reason = err.Error()
+		}
 		return DiscoveredLocalServer{}, false
 	}
 	defer resp.Body.Close()
+	if outcome != nil {
+		outcome.Status = resp.StatusCode
+	}
 	if resp.StatusCode != http.StatusOK {
+		_, _ = readBoundedBody(resp.Body)
+		if outcome != nil {
+			outcome.Reason = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		}
 		return DiscoveredLocalServer{}, false
 	}
 	body, err := readBoundedBody(resp.Body)
 	if err != nil {
+		if outcome != nil {
+			outcome.Reason = err.Error()
+		}
 		return DiscoveredLocalServer{}, false
 	}
 	var parsed struct {
@@ -196,11 +289,10 @@ func probeOllamaEndpoint(ctx context.Context, cli *http.Client, baseURL string, 
 			Model string `json:"model"`
 		} `json:"models"`
 	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return DiscoveredLocalServer{}, false
-	}
-	// Require JSON "models" key presence cleanly by verifying unmarshal + not random HTML.
-	if !bytes.Contains(body, []byte(`"models"`)) {
+	if err := json.Unmarshal(body, &parsed); err != nil || parsed.Models == nil {
+		if outcome != nil {
+			outcome.Reason = "unrecognized Ollama /api/tags response"
+		}
 		return DiscoveredLocalServer{}, false
 	}
 	models := make([]string, 0, len(parsed.Models))
@@ -240,6 +332,7 @@ func inspectOllamaNumCtx(ctx context.Context, cli *http.Client, baseURL string, 
 		return 0, ""
 	}
 	req.Header.Set("Content-Type", "application/json")
+	ApplyLocalAliasHost(req)
 	resp, err := cli.Do(req)
 	if err != nil {
 		return 0, "Ollama default num_ctx is typically 2048-4096 when unset; configure num_ctx >= 8192 for reliable agent/tribunal prompts."
@@ -269,25 +362,52 @@ func inspectOllamaNumCtx(ctx context.Context, cli *http.Client, baseURL string, 
 	return 0, fmt.Sprintf("Ollama model %s does not explicitly set num_ctx (defaults to 2048-4096); recommend num_ctx >= 8192.", models[0])
 }
 
-func probeOpenAICompatEndpoint(ctx context.Context, cli *http.Client, baseURL string, hint localPortHint, source string) (DiscoveredLocalServer, bool) {
+func probeOpenAICompatEndpoint(ctx context.Context, cli *http.Client, baseURL string, hint localPortHint, source string, outcome *localProbeOutcome) (DiscoveredLocalServer, bool) {
 	modelsURL := strings.TrimRight(baseURL, "/") + "/v1/models"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsURL, nil)
 	if err != nil {
+		if outcome != nil {
+			outcome.Reason = err.Error()
+		}
 		return DiscoveredLocalServer{}, false
 	}
+	ApplyLocalAliasHost(req)
 	resp, err := cli.Do(req)
 	if err != nil {
+		if outcome != nil {
+			outcome.Reason = err.Error()
+		}
 		return DiscoveredLocalServer{}, false
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return DiscoveredLocalServer{}, false
+	if outcome != nil {
+		outcome.Status = resp.StatusCode
 	}
 	body, err := readBoundedBody(resp.Body)
 	if err != nil {
+		if outcome != nil {
+			outcome.Reason = err.Error()
+		}
+		return DiscoveredLocalServer{}, false
+	}
+	if resp.StatusCode != http.StatusOK {
+		if outcome != nil {
+			snippet := strings.TrimSpace(string(body))
+			if len(snippet) > 160 {
+				snippet = snippet[:160]
+			}
+			if snippet != "" {
+				outcome.Reason = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, snippet)
+			} else {
+				outcome.Reason = fmt.Sprintf("HTTP %d", resp.StatusCode)
+			}
+		}
 		return DiscoveredLocalServer{}, false
 	}
 	if !bytes.Contains(body, []byte(`"data"`)) {
+		if outcome != nil {
+			outcome.Reason = "unrecognized OpenAI-compatible /v1/models response"
+		}
 		return DiscoveredLocalServer{}, false
 	}
 	var parsed struct {
@@ -299,6 +419,9 @@ func probeOpenAICompatEndpoint(ctx context.Context, cli *http.Client, baseURL st
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
+		if outcome != nil {
+			outcome.Reason = err.Error()
+		}
 		return DiscoveredLocalServer{}, false
 	}
 	models := make([]string, 0, len(parsed.Data))

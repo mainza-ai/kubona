@@ -3099,6 +3099,15 @@ export interface DiscoveredLocalServer {
   source: string;
 }
 
+export interface DiscoveredLocalProbe {
+  host: string;
+  port: number;
+  source: string;
+  reachable: boolean;
+  http_status?: number;
+  reason?: string;
+}
+
 export interface VerifyProviderResult {
   ok: boolean;
   provider: string;
@@ -3165,6 +3174,7 @@ export async function verifyLLMProvider(
 export async function discoverLocalLLMProviders(): Promise<{
   servers: DiscoveredLocalServer[];
   ports_scanned: number[];
+  probes: DiscoveredLocalProbe[];
   checked_at: string;
   error?: string;
 }> {
@@ -3175,22 +3185,25 @@ export async function discoverLocalLLMProviders(): Promise<{
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      return { servers: [], ports_scanned: [], checked_at: '', error: text || `HTTP ${res.status}` };
+      return { servers: [], ports_scanned: [], probes: [], checked_at: '', error: text || `HTTP ${res.status}` };
     }
     const data = contract('llm.discover', (await res.json()) as Record<string, unknown>) as {
       servers?: DiscoveredLocalServer[];
       ports_scanned?: number[];
+      probes?: DiscoveredLocalProbe[];
       checked_at?: string;
     };
     return {
       servers: Array.isArray(data.servers) ? data.servers : [],
       ports_scanned: Array.isArray(data.ports_scanned) ? data.ports_scanned : [],
+      probes: Array.isArray(data.probes) ? data.probes : [],
       checked_at: typeof data.checked_at === 'string' ? data.checked_at : '',
     };
   } catch (err) {
     return {
       servers: [],
       ports_scanned: [],
+      probes: [],
       checked_at: '',
       error: err instanceof Error ? err.message : String(err),
     };

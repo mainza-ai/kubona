@@ -379,6 +379,19 @@ If the configured local engine is not running or no model is configured, LLM
 features refuse rather than inventing output. The deterministic simulator,
 ledger, QPU bridge, and backup paths still work.
 
+Inside Compose, the Go LLM HTTP client rewrites the `Host` header to
+`localhost:<port>` only for requests whose destination URL is
+`host.docker.internal` (the dial destination stays the host alias), so local
+engines that enforce loopback Host/origin checks accept the request. The
+rewrite is not applied to cloud or loopback destinations. `GET
+/api/llm/discover` now returns per-probe `http_status`/`reason` diagnostics for
+every scanned target instead of silently returning `servers:[]`; the LLM
+Settings scan panel renders the first failed probe reasons. `kubona doctor`
+probes the active local engine's `/v1/models` endpoint and reports
+`reachable` or the typed HTTP/transport failure (with remediation). An
+unreachable local engine never triggers silent cloud egress: cloud fallback
+still requires `KUBONA_LLM_CLOUD=1` in production.
+
 ## 5. Cloud LLM (optional, BYOK)
 
 Cloud LLM is an explicit exception, not a default.
@@ -483,12 +496,15 @@ In `compose.prod.yml`, `mcp` reaches `kubonad` via `KUBONA_CORE_URL=http://kubon
 (with `KUBONA_ALLOWED_HOSTS=${KUBONA_ALLOWED_HOSTS:-kubonad}` on `kubonad`),
 mounts `../../skills:/app/skills:ro` and the shared state volume. Production
 disables the static `KUBONA_API_TOKEN` bearer by default, so the gateway
-auto-provisions an owner-bound opaque service principal (`agp_mcp_gateway`,
-scopes `api:read` + `api:write`) and rotates its 24h token into the 0600
-`mcp_service_token.json` state document (`KUBONA_MCP_SERVICE_AUTO=1`; set
-`KUBONA_MCP_TOKEN` to use an operator-issued token instead, or `0` for legacy
-break-glass). If the service principal is suspended or revoked, tool calls
-fail closed rather than re-minting authority.
+auto-provisions an owner-bound opaque service principal (`agp_mcp_gateway`)
+with core `api:read`/`api:write` plus the explicit union of every reviewed MCP
+tool scope (no wildcard), and a background rotator renews its 24h token before
+expiry into the 0600 `mcp_service_token.json` state document
+(`KUBONA_MCP_SERVICE_AUTO=1`; set `KUBONA_MCP_TOKEN` to use an operator-issued
+token instead, or `0` for legacy break-glass). `/health` on `:8123` reports
+non-secret token expiry/validity/renewal status. Active legacy service
+principals are upgraded atomically to the required scopes; a suspended or
+revoked principal fails closed rather than being re-activated.
 
 ## 7. Data, secrets, and backup
 
@@ -584,10 +600,16 @@ shows the mismatch banner. No data is deleted automatically.
 It checks the state root/ledger, provider inventory, event taxonomy, rate-card
 freshness, FK orphan count on `~/.kubona/kubona.db`, configured backup
 freshness/last failure, reviewer/operator/QPU key presence, effective
-LLM/air-gap posture, bridge configuration, and daemon readiness. A stopped
-daemon is reported, not treated as a failure; an absent backup directory is
-reported as optional, while a configured-but-empty/stale/failed backup set is
-a `--strict` failure.
+LLM/air-gap posture (including a live `/v1/models` probe of the configured
+local engine with HTTP/reason diagnostics and fail-closed cloud opt-in status),
+bridge configuration, and daemon readiness. A stopped daemon is reported, not
+treated as a failure; an absent backup directory is reported as optional,
+while a configured-but-empty/stale/failed backup set is a `--strict` failure.
+Fresh-install LLM routing readiness is also exposed by
+`GET /api/onboarding/checklist` (`llm_eval`) and typed `409 needs_evaluation`
+from `POST /api/llm/route`; record a bounded live eval with
+`kubonad eval-llm --role copilot --live --provider <provider> --model <model>
+--db <kubona.db>` (or a recorded prediction file) to get a measured route.
 
 `kubonad preflight` is the stack-start gate (compose runs it before kubonad).
 It checks the same rate-card/ledger/FK/backup conditions. Set

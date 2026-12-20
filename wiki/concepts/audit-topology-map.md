@@ -2,7 +2,7 @@
 type: concept
 name: Audit Topology & Live Verification Map
 date: 2026-10-21
-updated: 2026-12-17
+updated: 2026-12-20
 tags: [architecture, diagram, deployment, verification, audit]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-llm-circuit-codesign-2026]
 status: living
@@ -10,8 +10,19 @@ status: living
 
 # Audit Topology & Live Verification Map
 
-> ⚑ **Correction (2026-12-17, `471c1457` on `origin/develop` and
-> `origin/main`):** current edge is **200** route patterns / **234** OpenAPI
+> ⚑ **Correction (2026-12-20, live-audit remediation):** current edge is
+> **225** route patterns / **299** OpenAPI paths / **357** operations on
+> ledger schema **36**, with **9** MCP servers / **96** tools (including
+> `crypto_audit` and default-off `literature`), **62** Go packages / **1,597**
+> Go tests, **313** Python + **10** bridge test files, **239** console files /
+> **1,364** cases, and **36** Rust tests. Production MCP uses explicit
+> least-privilege service scopes with background token rotation; the gateway
+> is reachable in Compose with the loopback Host alias and per-probe discovery
+> diagnostics. The live Compose deployment still needs the L-04 preserve/
+> deploy/check step; see [[live-audit-remediation-plan-2026-12-20]].
+>
+> **Previous correction (2026-12-17, `471c1457` on `origin/develop` and
+> `origin/main`):** edge was **200** route patterns / **234** OpenAPI
 > paths / **280** operations on ledger schema **36**, with **9** MCP servers /
 > **69** tools (including `crypto_audit` and default-off `literature`), **60**
 > Go packages / **1,553** Go tests, **269** Python + **10** bridge test files,
@@ -140,9 +151,9 @@ flowchart TB
 
     subgraph DOCKER["compose.prod.yml — kubona-prod (default services)"]
         CONSOLE["console :3000<br/>127.0.0.1:3000 static Next.js bundle<br/>no secrets baked"]
-        KUBONAD["kubonad :8080<br/>127.0.0.1:8080 · 200 routes · schema 36<br/>bearer/session/OAuth/opaque token auth<br/>jobs · governance · research · QEC/lab · missions<br/>ledger · transparency · dual signatures"]
+        KUBONAD["kubonad :8080<br/>127.0.0.1:8080 · 225 routes · schema 36<br/>bearer/session/OAuth/opaque token auth<br/>jobs · governance · research · QEC/lab · missions<br/>ledger · transparency · dual signatures"]
         BRIDGE["bridge UDS only<br/>unix:///run/kubona/bridge.sock<br/>no TCP listener in production<br/>Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1<br/>PySCF · PennyLane · Stim · RDKit · quimb · QEM"]
-        MCPGATE["mcp :8123<br/>127.0.0.1:8123 slim kubona/mcp:prod<br/>9 servers / 69 tools<br/>/mcp profiles + legacy /rpc"]
+        MCPGATE["mcp :8123<br/>127.0.0.1:8123 slim kubona/mcp:prod<br/>9 servers / 96 tools · rotating scoped token<br/>/mcp profiles + legacy /rpc"]
         PREFLIGHT["preflight one-shot<br/>ledger chain/schema + backup + CBOM gate<br/>must exit 0 before kubonad"]
         STATE["kubona-state volume<br/>kubona.db SQLite WAL schema 36<br/>tokens/principals · sealed keys"]
         BACKUPVOL["kubona-backups volume<br/>hybrid .kbenv verified backups"]

@@ -273,7 +273,7 @@ export function summarizeJob(job: Job): string | null {
       if (e === null || exact === null) return null;
       const delta = num(r.delta_mha);
       const method = str(asRecord(r.sqd).subspace_method) || str(r.subspace_method) || 'score';
-      return `offline SQD ${formatDecimal(e, 6)} Ha vs active-space CASCI ${formatDecimal(exact, 6)}${delta !== null ? ` · Δ ${formatDecimal(delta, 3)} mHa` : ''} · ${method} · ${r.claimable === true ? 'claimable' : 'not claimable'} · job ${short}`;
+      return `offline SQD ${formatDecimal(e, 6)} Ha vs active-space CASCI ${formatDecimal(exact, 6)}${delta !== null ? ` · Δ ${formatDecimal(delta, 3)} mHa` : ''} · ${method} · simulated, not claimable · job ${short}`;
     }
     default:
       return null;

@@ -44,7 +44,11 @@ Use `science` MCP tools (or Go HTTP API):
   blocks unapproved active-space changes), `estimate_chemistry_resources`
   (estimate_only), and `screen_chemistry_safety` (block/escalate/allow hazard/
   action/precursor gate). Chemistry results carry provenance/artifact hashes;
-  `claimable=false` for classical/advisory/active-space/periodic outputs.
+  `claimable=false` for classical/advisory/active-space/periodic outputs;
+  offline SQD (`sqd_offline`), SKQD (`chemistry_skqd`), SqDRIFT and other
+  simulator solver kinds are always `claimable=false` (even when measured
+  simulation), and publication bundles self-verify against the shared
+  `chemistry-claim-policy-v1.json` contract before returning.
   Artifact/export/bundle routes require bearer auth; treat retrieved chemical
   data as caller-sensitive and never log payloads.
 - **Chemistry solver/workflow routes (offline/local, bearer-gated; no QPU spend):**

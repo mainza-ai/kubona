@@ -1,0 +1,840 @@
+{
+  "schema": "kubona.server.openapi-operations/v1",
+  "note": "Reviewed OpenAPI operations for registered server routes that the Console client does not call directly (2026-12-20 audit L-07). Consumed by scripts/console-openapi.mjs and the Go route-coverage gate; every registered route must be documented here or by console-contract-inventory.py.",
+  "operations": [
+    {
+      "operation_id": "getHealth",
+      "method": "GET",
+      "path": "/api/health",
+      "contract": "system.health"
+    },
+    {
+      "operation_id": "getMetrics",
+      "method": "GET",
+      "path": "/metrics",
+      "response_content_type": "text/plain",
+      "response_schema": {
+        "type": "string"
+      }
+    },
+    {
+      "operation_id": "getReady",
+      "method": "GET",
+      "path": "/api/ready",
+      "contract": "system.ready"
+    },
+    {
+      "operation_id": "getLiteratureMapStatus",
+      "method": "GET",
+      "path": "/api/literature/map/status",
+      "contract": "literature.map.status"
+    },
+    {
+      "operation_id": "proposeAlienSampler",
+      "method": "POST",
+      "path": "/api/sampler/propose",
+      "contract": "sampler.propose",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "k": {
+            "type": "integer"
+          },
+          "beta": {
+            "type": "number"
+          },
+          "budget_usd": {
+            "type": "number"
+          },
+          "max_qubits": {
+            "type": "integer"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "focus_atom_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "getCampaignFlightRecorder",
+      "method": "GET",
+      "path": "/api/campaigns/{sessionId}/flight-recorder",
+      "contract": "campaign.flight_recorder"
+    },
+    {
+      "operation_id": "getProposalByID",
+      "method": "GET",
+      "path": "/api/proposals/{id}",
+      "contract": "proposal.detail"
+    },
+    {
+      "operation_id": "dispatchJob",
+      "method": "POST",
+      "path": "/api/jobs",
+      "contract": "job.direct",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "qasm": {
+            "type": "string"
+          },
+          "backend": {
+            "type": "string"
+          },
+          "shots": {
+            "type": "integer"
+          },
+          "budget_usd": {
+            "type": "number"
+          },
+          "mandate_ref": {
+            "type": "string"
+          },
+          "grant_chain": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "input_labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "caller_jurisdictions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "caller_export_class": {
+            "type": "string"
+          },
+          "export_reviewed": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "qasm"
+        ]
+      }
+    },
+    {
+      "operation_id": "cancelJob",
+      "method": "POST",
+      "path": "/api/jobs/{id}/cancel",
+      "contract": "job.cancel",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "resolveJobOutcome",
+      "method": "POST",
+      "path": "/api/jobs/{id}/resolve",
+      "contract": "job.resolve",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "vendor_ref": {
+            "type": "string"
+          },
+          "actual_usd": {
+            "type": "number"
+          },
+          "action": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "outcome",
+          "action"
+        ]
+      }
+    },
+    {
+      "operation_id": "registerLoop",
+      "method": "POST",
+      "path": "/api/loops",
+      "contract": "loop.register",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "max_steps": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "max_steps"
+        ]
+      }
+    },
+    {
+      "operation_id": "consolidateMemory",
+      "method": "POST",
+      "path": "/api/memory/consolidate",
+      "contract": "memory.consolidate",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "episodic_age": {
+            "type": "string"
+          },
+          "semantic_age": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "episodic_age",
+          "semantic_age"
+        ]
+      }
+    },
+    {
+      "operation_id": "uploadCryptoAuditReport",
+      "method": "POST",
+      "path": "/api/crypto/audit/reports",
+      "contract": "crypto.audit.create",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "object"
+          },
+          "report_canonical": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "object"
+          },
+          "signer": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "report"
+        ]
+      }
+    },
+    {
+      "operation_id": "listHarnesses",
+      "method": "GET",
+      "path": "/api/harnesses",
+      "contract": "harnesses.list"
+    },
+    {
+      "operation_id": "getMissionSchemas",
+      "method": "GET",
+      "path": "/api/missions/schemas",
+      "contract": "missions.schemas"
+    },
+    {
+      "operation_id": "getAutoresearchLoop",
+      "method": "GET",
+      "path": "/api/autoresearch/loops/{id}",
+      "contract": "autoresearch.loop"
+    },
+    {
+      "operation_id": "putLLMSettings",
+      "method": "PUT",
+      "path": "/api/llm/settings",
+      "contract": "settings.update",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "active_provider": {
+            "type": "string"
+          },
+          "active_model": {
+            "type": "string"
+          },
+          "air_gapped": {
+            "type": "boolean"
+          },
+          "providers": {
+            "type": "object"
+          },
+          "role_assignments": {
+            "type": "object"
+          },
+          "expected_revision": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "routeLLMRole",
+      "method": "POST",
+      "path": "/api/llm/route",
+      "contract": "llm.route",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "min_score": {
+            "type": "number"
+          },
+          "require_local": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "role"
+        ]
+      }
+    },
+    {
+      "operation_id": "postQuantumSettings",
+      "method": "POST",
+      "path": "/api/quantum/settings",
+      "contract": "settings.update",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "default_backend": {
+            "type": "string"
+          },
+          "harness_backends": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "a2aDispatch",
+      "method": "POST",
+      "path": "/api/a2a/v1",
+      "contract": "a2a.rpc",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "jsonrpc": {
+            "type": "string"
+          },
+          "id": {},
+          "method": {
+            "type": "string"
+          },
+          "params": {}
+        },
+        "required": [
+          "jsonrpc",
+          "method"
+        ]
+      }
+    },
+    {
+      "operation_id": "a2aChallenge",
+      "method": "GET",
+      "path": "/api/a2a/v1/challenge",
+      "contract": "a2a.challenge"
+    },
+    {
+      "operation_id": "getAgentCard",
+      "method": "GET",
+      "path": "/.well-known/agent.json",
+      "contract": "agent.card"
+    },
+    {
+      "operation_id": "getLLMsTxt",
+      "method": "GET",
+      "path": "/llms.txt",
+      "response_content_type": "text/plain",
+      "response_schema": {
+        "type": "string"
+      }
+    },
+    {
+      "operation_id": "getOpenAPIDocument",
+      "method": "GET",
+      "path": "/api/openapi.json",
+      "contract": "openapi.document"
+    },
+    {
+      "operation_id": "streamEvents",
+      "method": "GET",
+      "path": "/api/events/stream",
+      "response_content_type": "text/event-stream",
+      "response_schema": {
+        "type": "string"
+      }
+    },
+    {
+      "operation_id": "postCanvasLayout",
+      "method": "POST",
+      "path": "/api/canvas/layout",
+      "contract": "canvas.saved",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "postWorkbenchLayout",
+      "method": "POST",
+      "path": "/api/workbench/layout",
+      "contract": "workbench.save",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "integer"
+          },
+          "document": {
+            "type": "object"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "document"
+        ]
+      }
+    },
+    {
+      "operation_id": "postWorkbenchView",
+      "method": "POST",
+      "path": "/api/workbench/view",
+      "contract": "workbench.view.save",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "view_revision": {
+            "type": "integer"
+          },
+          "view": {
+            "type": "object"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "view_revision",
+          "view"
+        ]
+      }
+    },
+    {
+      "operation_id": "getOperationStatus",
+      "method": "GET",
+      "path": "/api/operations/{requestId}",
+      "contract": "operations.status"
+    },
+    {
+      "operation_id": "getObservatoryLensImage",
+      "method": "GET",
+      "path": "/api/observatory/lens/image",
+      "response_content_type": "image/*",
+      "response_schema": {
+        "type": "string",
+        "format": "binary"
+      }
+    },
+    {
+      "operation_id": "postObservatoryWebhook",
+      "method": "POST",
+      "path": "/api/observatory/webhooks",
+      "contract": "observatory.webhook",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "getDiscoveryPipeline",
+      "method": "GET",
+      "path": "/api/discovery/pipeline",
+      "contract": "discovery"
+    },
+    {
+      "operation_id": "putDiscoveryPipeline",
+      "method": "PUT",
+      "path": "/api/discovery/pipeline",
+      "contract": "discovery",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "getQecRun",
+      "method": "GET",
+      "path": "/api/qec/runs/{runId}",
+      "contract": "qec.run.record"
+    },
+    {
+      "operation_id": "getPqcPublicKey",
+      "method": "GET",
+      "path": "/api/mandates/pqc-key",
+      "contract": "mandates.pqc_key"
+    },
+    {
+      "operation_id": "verifyPqcMandate",
+      "method": "POST",
+      "path": "/api/mandates/pqc-verify",
+      "contract": "mandates.pqc_verify",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "job_hash": {
+            "type": "string"
+          },
+          "max_budget_usd": {
+            "type": "number"
+          },
+          "public_key_hex": {
+            "type": "string"
+          },
+          "signature_hex": {
+            "type": "string"
+          },
+          "recipient_fingerprint": {
+            "type": "string"
+          },
+          "envelope": {
+            "type": "object"
+          },
+          "encapsulated_key": {
+            "type": "string"
+          },
+          "ciphertext": {
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "getCodesignTQ",
+      "method": "GET",
+      "path": "/api/codesign/tq",
+      "contract": "codesign.tq"
+    },
+    {
+      "operation_id": "getCodesignFrontier",
+      "method": "POST",
+      "path": "/api/codesign/frontier",
+      "contract": "codesign.frontier",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "kappa": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "getCodesignRun",
+      "method": "GET",
+      "path": "/api/codesign/runs/{runId}",
+      "contract": "codesign.run"
+    },
+    {
+      "operation_id": "postCodesignPacks",
+      "method": "POST",
+      "path": "/api/codesign/packs",
+      "contract": "codesign.packs",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "promoteCodesignPack",
+      "method": "POST",
+      "path": "/api/codesign/packs/{name}/promote",
+      "contract": "codesign.pack_promote",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "anchor_ref": {
+            "type": "string"
+          },
+          "proof_ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "anchor_ref",
+          "proof_ref"
+        ]
+      }
+    },
+    {
+      "operation_id": "postCodesignQecJoint",
+      "method": "POST",
+      "path": "/api/codesign/qec-joint",
+      "contract": "codesign.qec_joint",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "circuit": {
+            "type": "object"
+          },
+          "code": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "solveKrylov",
+      "method": "POST",
+      "path": "/api/krylov/solve",
+      "contract": "krylov.solve",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "molecule": {
+            "type": "string"
+          },
+          "bond_distance": {
+            "type": "number"
+          },
+          "subspace_dimension": {
+            "type": "integer"
+          },
+          "time_step": {
+            "type": "number"
+          },
+          "shots": {
+            "type": "integer"
+          },
+          "max_cost_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "session_id"
+        ]
+      }
+    },
+    {
+      "operation_id": "applyMitigation",
+      "method": "POST",
+      "path": "/api/mitigation/apply",
+      "contract": "mitigation.apply",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "qasm": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "scale_factors": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "shots": {
+            "type": "integer"
+          },
+          "max_cost_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "session_id",
+          "qasm"
+        ]
+      }
+    },
+    {
+      "operation_id": "settleCostPayment",
+      "method": "POST",
+      "path": "/api/cost/settle",
+      "contract": "cost.settle",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "receipt": {
+            "type": "object"
+          },
+          "network": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt"
+        ]
+      }
+    },
+    {
+      "operation_id": "getHFDownload",
+      "method": "GET",
+      "path": "/api/hf/downloads/{taskId}",
+      "contract": "hf.download.detail"
+    },
+    {
+      "operation_id": "listUcanGrants",
+      "method": "GET",
+      "path": "/api/grants",
+      "contract": "ucan.grants.list"
+    },
+    {
+      "operation_id": "registerUcanGrant",
+      "method": "POST",
+      "path": "/api/grants/register",
+      "contract": "grants.register",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "chain"
+        ]
+      }
+    },
+    {
+      "operation_id": "revokeUcanGrant",
+      "method": "POST",
+      "path": "/api/grants/revoke",
+      "contract": "grants.revoke",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "root_cid": {
+            "type": "string"
+          },
+          "leaf_cid": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "action": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "getObservatoryLocalFrame",
+      "method": "GET",
+      "path": "/api/observatory/lens/local",
+      "response_content_type": "image/png",
+      "response_schema": {
+        "type": "string",
+        "format": "binary"
+      }
+    }
+  ]
+}

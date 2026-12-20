@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -75,7 +76,15 @@ func (s *Server) handleLLMRoute(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if len(cards) == 0 {
-		WriteAPIError(w, "not_found", "no evaluated model cards exist for this role; run an eval first", nil)
+		WriteAPIError(w, "needs_evaluation",
+			fmt.Sprintf("no evaluated model cards exist for role %q; run a bounded decision eval first", req.Role),
+			map[string]any{
+				"readiness": "needs_evaluation",
+				"role":      req.Role,
+				"required":  []string{"role", "provider", "model"},
+				"command":   "kubonad eval-llm --role " + req.Role + " --live --provider <provider> --model <model> --db <kubona.db>",
+				"docs":      "platform/console/README.md",
+			})
 		return
 	}
 	decision, err := research.RouteRole(research.RouteRequest{

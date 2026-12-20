@@ -124,6 +124,30 @@ async function signInIfPossible(page: Page): Promise<{ labId: string; sessionId:
 }
 
 test.describe('live audit: every primary surface', () => {
+  test('anonymous local-private boot is quiet across every surface', async ({ page }) => {
+    test.setTimeout(300_000);
+    const anonymousObservations: Observation[] = [];
+    for (const { surface, tabs } of SURFACES) {
+      for (const tab of tabs) {
+        const obs = await probe(page, surface, tab);
+        anonymousObservations.push(obs);
+        expect(obs.errorBoundary, `${obs.url} hit the surface error boundary`).toBe(false);
+        expect(obs.pageErrors, `${obs.url} page errors`).toEqual([]);
+        expect(obs.consoleErrors, `${obs.url} console errors`).toEqual([]);
+        expect(obs.authErrors, `${obs.url} unexpected 401s`).toEqual([]);
+        expect(obs.serverErrors, `${obs.url} unexpected 5xx`).toEqual([]);
+        expect(obs.buttons, `${obs.url} rendered no controls`).toBeGreaterThan(0);
+      }
+    }
+    const report = path.join(OUT, 'results', 'anonymous-surface-sweep.json');
+    fs.writeFileSync(report, JSON.stringify(anonymousObservations, null, 2));
+    // A clear sign-in CTA remains reachable in the Labs surface even in
+    // local-private mode (reads stay open; writes require a lab session).
+    await page.goto('/?surface=mesh&tab=labs', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#kubona-main')).toBeVisible();
+    await expect.poll(() => page.locator('body').innerText()).toMatch(/Sign in|Lab session/i);
+  });
+
   test('no surface crashes and every tab is addressable', async ({ page }) => {
     test.setTimeout(300_000);
     const auth = await signInIfPossible(page);
@@ -137,6 +161,9 @@ test.describe('live audit: every primary surface', () => {
         observations.push(obs);
         expect(obs.errorBoundary, `${obs.url} hit the surface error boundary`).toBe(false);
         expect(obs.pageErrors, `${obs.url} page errors`).toEqual([]);
+        expect(obs.consoleErrors, `${obs.url} console errors`).toEqual([]);
+        expect(obs.authErrors, `${obs.url} unexpected 401s`).toEqual([]);
+        expect(obs.serverErrors, `${obs.url} unexpected 5xx`).toEqual([]);
         expect(obs.buttons, `${obs.url} rendered no controls`).toBeGreaterThan(0);
       }
     }

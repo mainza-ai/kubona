@@ -30,6 +30,7 @@ import {
   fetchLLMModels,
   testLLM,
   verifyLLMProvider,
+  type DiscoveredLocalProbe,
   type DiscoveredLocalServer,
   type VerifyProviderResult,
 } from '@/lib/api';
@@ -262,6 +263,7 @@ export function LLMSettings() {
   const [discovering, setDiscovering] = useState(false);
   const [discoveredServers, setDiscoveredServers] = useState<DiscoveredLocalServer[] | null>(null);
   const [discoveredPorts, setDiscoveredPorts] = useState<number[]>([]);
+  const [discoveredProbes, setDiscoveredProbes] = useState<DiscoveredLocalProbe[]>([]);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
 
   const [expandedRoles, setExpandedRoles] = useState<Record<string, boolean>>({});
@@ -537,6 +539,7 @@ export function LLMSettings() {
       }
       setDiscoveredServers(res.servers ?? []);
       setDiscoveredPorts(res.ports_scanned ?? []);
+      setDiscoveredProbes(res.probes ?? []);
     } catch (err) {
       setDiscoverError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -970,9 +973,18 @@ export function LLMSettings() {
         )}
 
         {discoveredServers !== null && discoveredServers.length === 0 && !discoverError && (
-          <p className="text-label text-muted font-mono">
-            No local servers answered on ports {discoveredPorts.join(', ')}.
-          </p>
+          <div className="space-y-1 text-label font-mono text-muted">
+            <p>No local servers answered on ports {discoveredPorts.join(', ')}.</p>
+            {discoveredProbes.filter((probe) => probe.reason).length > 0 && (
+              <ul data-testid="discovered-probe-diagnostics" className="space-y-0.5 text-caption text-danger-ink">
+                {discoveredProbes.filter((probe) => probe.reason).slice(0, 4).map((probe) => (
+                  <li key={`${probe.host}:${probe.port}:${probe.source}`}>
+                    {probe.host}:{probe.port} — {probe.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
 
         {discoveredServers && discoveredServers.length > 0 && (

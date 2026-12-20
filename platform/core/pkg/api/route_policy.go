@@ -252,7 +252,7 @@ var RoutePolicies = []RoutePolicy{
 	{Pattern: "/api/mandates/pqc-verify", Methods: "POST", Class: RouteAuthBearer},
 	{Pattern: "/api/qir/compile", Methods: "POST", Class: RouteAuthOpenWrite, Rationale: "Pure local circuit analysis (no bridge, no QPU, no spend, no jobs); empty input refused; bounded input."},
 	{Pattern: "/api/codesign/tq", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Read-only pre-scored entries; validity stays Python-owned."},
-	{Pattern: "/api/codesign/frontier", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Read-only pre-scored entries; validity stays Python-owned."},
+	{Pattern: "/api/codesign/frontier", Methods: "POST", Class: RouteAuthOpenWrite, Rationale: "Stateless bounded MAP-Elites frontier scoring (<=64 entries); no spend, no jobs, no ledger writes; validity stays Python-owned."},
 	{Pattern: "/api/codesign/evaluate", Methods: "POST", Class: RouteAuthOpenWrite, Rationale: "Stateless evaluator proxy (bounded body, ctx timeout); Python owns validation; optional session_id persists durable receipt."},
 	{Pattern: "/api/codesign/evaluate-batch", Methods: "POST", Class: RouteAuthOpenWrite, Rationale: "Batch twin of evaluate: same stateless proxy posture."},
 	{Pattern: "/api/codesign/runs", Methods: "GET", Class: RouteAuthPublicRead, Rationale: "Session-scoped read of durable codesign evaluation receipts (authorizeKnownSession enforced)."},

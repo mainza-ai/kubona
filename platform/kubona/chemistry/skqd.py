@@ -363,7 +363,9 @@ def run_skqd(
         "delta_mha": delta * 1000.0,
         "chemical_accuracy": chemical_accuracy,
         "chemical_accuracy_limit_mha": 1.6,
-        "claimable": bool(chemical_accuracy),
+        # Offline circuit simulation: never a claimable quantum/hardware claim;
+        # the shared chemistry claim-policy contract is authoritative.
+        "claimable": False,
         "subspace": {
             "method": "skqd_time_evolution_samples",
             "energy": energy,

@@ -9,7 +9,7 @@ status: living
 
 # Roadmap — Kubona Phases & Acceptance Gates
 
-> ## How to read this page (current: 2026-12-17)
+> ## How to read this page (current: 2026-12-20)
 > **These are acceptance criteria for the blueprint, not a progress bar.** A phase gate
 > marked *proven* means a prototype test exercises that mechanism and passes — most of
 > them on simulators, a weaker evidence class than the gate text demands. Current
@@ -17,24 +17,27 @@ status: living
 > `tracked` 73 · `reference` 12 · `source` 18 · `living` 10, **0 `open-question`**
 > ([[index]] §status legend). Read it as *decidedness*, never as completion.
 >
-> **Prototype state (2026-12-17, `471c1457` on `develop` and `main`; documentation/wiki audit refresh follows):**
-> generated counts in `docs/repo-counts.md` (200 HTTP route patterns, 234 OpenAPI
-> paths / 280 operations, 60 Go packages / 1,553 Go tests, 269 Python + 10 bridge
-> test files, 235 console test files / 1,318 cases, 36 Rust tests, 9 MCP servers /
-> 69 tools, 211 wiki pages, ledger schema 36). Hosted CI `49986085194` and Console
-> E2E `49986085261` are green on `main` at `471c1457`; `develop` runs
-> `49984342741` / `49984342891` are also green (release dry-run + gVisor host
-> smoke + all console/E2E gates), and live `kubona-prod` was verified healthy at
-> `471c1457` on existing volumes with hybrid `.kbenv` backups and ML-DSA-65 OAuth
-> issuance + legacy EdDSA dual-verify verified. The PQC/security program (policy,
-> CBOM, facades, hybrid TLS/envelopes, dual signatures/Merkle/witness/SLH-DSA,
-> keyring, OAuth ML-DSA, provider leases, crypto audit agent) is complete; the
-> 170-item production-completion program is fully closed (K-06..K-10 closed
-> 2026-12-16). Remaining tracked residuals are operator-owned hardware/R2 and
-> third-party review. See [[security-and-pqc]],
-> [[post-quantum-cryptography-guide]], `docs/crypto/PQC_GUIDE.md`,
-> [[ibm-heron-hardware-readiness-2026-12-14]], and
-> [[production-completion-and-live-audit-2026-12-13]].
+> **Prototype state (2026-12-20, live-audit remediation L-01…L-11):**
+> generated counts in `docs/repo-counts.md` (**225** HTTP route patterns,
+> **299** OpenAPI paths / **357** operations, **62** Go packages / **1,597**
+> Go tests, **313** Python + **10** bridge test files, **239** console test
+> files / **1,364** cases, **36** Rust tests, **9** MCP servers / **96** tools,
+> **213** wiki pages, ledger schema **36**). Production MCP service scopes and
+> background token rotation, real-bridge chemistry envelopes, shared offline
+> claim policy/publication self-check, host-alias local LLM discovery/doctor,
+> full OpenAPI route coverage, fidelity freshness/alias honesty, typed
+> `needs_evaluation` routing, and quiet anonymous local-private Console are
+> implemented with real-path tests ([[live-audit-remediation-plan-2026-12-20]]).
+> The PQC/security program and 170-item production-completion program remain
+> closed; the live Compose deployment still needs the L-04 preserve/archive →
+> deploy green `develop` commit → `local-deployment-check.sh --expect-single-lab`
+> step. Remaining external residuals are operator-owned R2 hardware
+> (`0.193 mHa` open, no spend), D-05 second modality, external datasets/
+> publication evidence, true multi-node transport, PCM/nonadiabatic/state-
+> tracking/nuclear-quantum features, and manual/visual a11y evidence. See
+> [[security-and-pqc]], [[post-quantum-cryptography-guide]],
+> `docs/crypto/PQC_GUIDE.md`, [[ibm-heron-hardware-readiness-2026-12-14]],
+> and [[production-completion-and-live-audit-2026-12-13]].
 >
 > ⚑ Cross-platform & test-lane note (2026-12-17): the sandbox isolation
 > boundary is documented and checked across hosts — Linux native or a Linux VM

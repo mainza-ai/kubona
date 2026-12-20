@@ -11,7 +11,8 @@ import (
 	"github.com/mainza-ai/kubona/core/pkg/verify"
 )
 
-// TestHandleLLMRouteZeroEvalStoreDoesNotPanic pins AUD-04 (zero-value evalStore returns 404 cleanly).
+// TestHandleLLMRouteZeroEvalStoreDoesNotPanic pins AUD-04/L-09 (zero-value
+// evalStore returns a typed 409 needs_evaluation refusal, never a panic).
 func TestHandleLLMRouteZeroEvalStoreDoesNotPanic(t *testing.T) {
 	srv := &Server{
 		llmSettings: llm.DefaultSettings(),
@@ -19,8 +20,12 @@ func TestHandleLLMRouteZeroEvalStoreDoesNotPanic(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/llm/route", bytes.NewBufferString(`{"role":"copilot"}`))
 	w := httptest.NewRecorder()
 	srv.handleLLMRoute(w, req)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 when no eval cards exist, got %d (%s)", w.Code, w.Body.String())
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409 needs_evaluation when no eval cards exist, got %d (%s)", w.Code, w.Body.String())
+	}
+	if !bytes.Contains(w.Body.Bytes(), []byte(`"code":"needs_evaluation"`)) ||
+		!bytes.Contains(w.Body.Bytes(), []byte(`"readiness":"needs_evaluation"`)) {
+		t.Fatalf("expected typed needs_evaluation readiness, got %s", w.Body.String())
 	}
 }
 

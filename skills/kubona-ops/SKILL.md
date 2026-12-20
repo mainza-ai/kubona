@@ -5,7 +5,7 @@ description: Operate, inspect, and troubleshoot a local-private Kubona deploymen
 
 # kubona-ops: Local-Private Stack & Forensics
 
-Version 2026-12-16. Use this skill when checking stack health, diagnosing
+Version 2026-12-20. Use this skill when checking stack health, diagnosing
 failed jobs or blocked deletes, inspecting the SQLite/JSONL ledgers, or
 running backup/restore procedures.
 
@@ -19,6 +19,17 @@ curl -sf http://127.0.0.1:8080/health && echo
 curl -sf http://127.0.0.1:8080/api/ready && echo
 curl -sf http://127.0.0.1:8123/health && echo
 ```
+
+`/health` on :8123 includes non-secret `service_token` expiry/status when the
+managed production MCP service token is configured (no token material).
+`kubona.run doctor` probes the configured local LLM engine's `/v1/models`
+endpoint (using the loopback Host alias for `host.docker.internal`) and reports
+per-probe HTTP status/reason; a dead local engine is a warning and cloud
+fallback still requires `KUBONA_LLM_CLOUD=1`. For fresh installs, the onboarding
+`llm_eval` item and `POST /api/llm/route` report `needs_evaluation` until a
+bounded eval is recorded; run `kubonad eval-llm --role copilot --live
+--provider <provider> --model <model> --db <kubona.db>` or supply a recorded
+prediction file.
 
 ## Ledger Forensics (Tail First, Never `cat`)
 - **Python rail (last 20 records):**
@@ -59,6 +70,7 @@ for the full closed vocabulary. Common incidents:
 | `external_worker` | 501 | No | The research op needs the Python worker (`python -m kubona.research …`); start it or pick a Go-side op. |
 | `comparator_unconfigured` | 503 | No | Set `KUBONA_COMPARATOR_PUBKEY_HEX`; never attest a proof without the pinned comparator. |
 | `prior_negative_exists` | 409 | No | Read the negative-result registry and revise or acknowledge; do not rerun the same setup blind. |
+| `needs_evaluation` | 409 | No | Run a bounded decision eval (`kubonad eval-llm --role copilot --live ...`) for the role/provider/model before `POST /api/llm/route` routing. |
 
 ## Runtime Skills (in-app copilot)
 - `GET /api/skills` is the body-free catalogue; bodies load only through the

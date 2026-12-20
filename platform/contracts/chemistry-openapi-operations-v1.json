@@ -1,0 +1,1259 @@
+{
+  "schema": "kubona.console.chemistry-openapi-operations/v1",
+  "note": "Reviewed request/operation manifest for the 27 bearer-gated/stateless chemistry HTTP routes (including artifacts and ADMET POST); consumed by console-contract-inventory.py and console-openapi.mjs so OpenAPI and inventory cannot omit chemistry operations.",
+  "operations": [
+    {
+      "operation_id": "runChemistryAnchor",
+      "method": "POST",
+      "path": "/api/chemistry/anchor",
+      "contract": "chemistry.anchor",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "molecule": {
+            "type": "string"
+          },
+          "bond_distance_angstrom": {
+            "type": "number"
+          },
+          "bond_distance": {
+            "type": "number"
+          },
+          "basis": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "molecule"
+        ]
+      }
+    },
+    {
+      "operation_id": "exportChemistryArtifact",
+      "method": "POST",
+      "path": "/api/chemistry/export",
+      "contract": "chemistry.export",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "object"
+          },
+          "energy_hartree": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "getChemistryArtifact",
+      "method": "GET",
+      "path": "/api/chemistry/artifacts/{sha256}",
+      "contract": "chemistry.artifact"
+    },
+    {
+      "operation_id": "bundleChemistryArtifacts",
+      "method": "POST",
+      "path": "/api/chemistry/bundle",
+      "contract": "chemistry.bundle",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "manifest": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "result": {
+            "type": "object"
+          },
+          "expected_manifest_hash": {
+            "type": "string"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "manifest"
+            ]
+          },
+          {
+            "required": [
+              "result"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "operation_id": "compareChemistryCost",
+      "method": "POST",
+      "path": "/api/chemistry/cost",
+      "contract": "chemistry.cost",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "classical_cpu_seconds": {
+            "type": "number"
+          },
+          "classical_wall_seconds": {
+            "type": "number"
+          },
+          "qpu_shots": {
+            "type": "integer"
+          },
+          "qpu_seconds_per_shot": {
+            "type": "number"
+          },
+          "cpu_usd_per_hour": {
+            "type": "number"
+          },
+          "qpu_usd_per_second": {
+            "type": "number"
+          },
+          "qpu_overhead_seconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "classical_cpu_seconds",
+          "qpu_shots",
+          "qpu_seconds_per_shot"
+        ]
+      }
+    },
+    {
+      "operation_id": "checkChemistryProtocol",
+      "method": "POST",
+      "path": "/api/chemistry/protocol-check",
+      "contract": "chemistry.protocolCheck",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "expected_policy_hash": {
+            "type": "string"
+          },
+          "approval": {
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "points"
+            ]
+          },
+          {
+            "required": [
+              "results"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryQpe",
+      "method": "POST",
+      "path": "/api/chemistry/qpe",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          },
+          "n_eval": {
+            "type": "integer"
+          },
+          "shots": {
+            "type": "integer"
+          },
+          "seed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "system",
+          "method"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryWorkerBatch",
+      "method": "POST",
+      "path": "/api/chemistry/worker-batch",
+      "contract": "chemistry.workerBatch",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "object"
+            }
+          },
+          "max_workers": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "timeout_s": {
+            "type": "number"
+          },
+          "worker_mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "hpc"
+            ]
+          },
+          "distributed_lanczos": {
+            "type": "boolean"
+          },
+          "max_iterations": {
+            "type": "integer"
+          },
+          "seed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryPbcDft",
+      "method": "POST",
+      "path": "/api/chemistry/pbc-dft",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "system",
+          "method"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryPlaneWaveDft",
+      "method": "POST",
+      "path": "/api/chemistry/plane-wave-dft",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          },
+          "cell_angstrom": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "atoms": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "kpoints_mesh": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "cutoff_hartree": {
+            "type": "number"
+          },
+          "n_electrons": {
+            "type": "integer"
+          },
+          "spin": {
+            "type": "integer"
+          },
+          "pseudopotential": {
+            "type": "object"
+          },
+          "nonlocal_pseudopotential": {
+            "type": "object"
+          },
+          "smearing_hartree": {
+            "type": "number"
+          },
+          "max_iterations": {
+            "type": "integer"
+          },
+          "mixing": {
+            "type": "number"
+          },
+          "tolerance": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "operation_id": "buildChemistryPublication",
+      "method": "POST",
+      "path": "/api/chemistry/publication/build",
+      "contract": "chemistry.publicationBuild",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "object"
+          },
+          "problem": {
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "problem"
+        ]
+      }
+    },
+    {
+      "operation_id": "verifyChemistryPublication",
+      "method": "POST",
+      "path": "/api/chemistry/publication/verify",
+      "contract": "chemistry.publicationVerify",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "bundle": {
+            "type": "object"
+          },
+          "signed_bundle": {
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "bundle"
+            ]
+          },
+          {
+            "required": [
+              "signed_bundle"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "operation_id": "signChemistryPublication",
+      "method": "POST",
+      "path": "/api/chemistry/publication/sign",
+      "contract": "chemistry.publicationSign",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "bundle": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "bundle"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryQse",
+      "method": "POST",
+      "path": "/api/chemistry/qse",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          },
+          "max_operators": {
+            "type": "integer"
+          },
+          "n_roots": {
+            "type": "integer"
+          },
+          "s_min": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "system",
+          "method"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryEmbedding",
+      "method": "POST",
+      "path": "/api/chemistry/embedding",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          },
+          "fragment_atoms": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "fragment_groups": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            }
+          },
+          "fragments": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "embedding_scheme": {
+            "type": "string"
+          },
+          "solver": {
+            "type": "string"
+          },
+          "dmet_mode": {
+            "type": "string"
+          },
+          "impurity_solver": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "method"
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "fragment_atoms"
+            ]
+          },
+          {
+            "required": [
+              "fragment_groups"
+            ]
+          },
+          {
+            "required": [
+              "fragments"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryVibrational",
+      "method": "POST",
+      "path": "/api/chemistry/vibrational",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          },
+          "displacement_angstrom": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "system",
+          "method"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryAimd",
+      "method": "POST",
+      "path": "/api/chemistry/aimd",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          },
+          "steps": {
+            "type": "integer"
+          },
+          "timestep_fs": {
+            "type": "number"
+          },
+          "temperature_k": {
+            "type": "number"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "electronic_state": {
+            "type": "integer"
+          },
+          "excitation_method": {
+            "type": "string"
+          },
+          "surface_hopping": {
+            "type": "boolean"
+          },
+          "n_states": {
+            "type": "integer"
+          },
+          "initial_state": {
+            "type": "integer"
+          },
+          "n_trajectories": {
+            "type": "integer"
+          },
+          "thermostat": {
+            "type": "string"
+          },
+          "friction_per_fs": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "system",
+          "method"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryNmr",
+      "method": "POST",
+      "path": "/api/chemistry/nmr",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "system",
+          "method"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemBioLead",
+      "method": "POST",
+      "path": "/api/chemistry/chem-bio",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "structure": {
+            "type": "string"
+          },
+          "ligand_smiles": {
+            "type": "string"
+          },
+          "ligand_name": {
+            "type": "string"
+          },
+          "chain": {
+            "type": "string"
+          },
+          "contact_cutoff_angstrom": {
+            "type": "number"
+          },
+          "context": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "structure",
+          "ligand_smiles"
+        ]
+      }
+    },
+    {
+      "operation_id": "screenChemistryMlip",
+      "method": "POST",
+      "path": "/api/chemistry/mlip-screen",
+      "contract": "chemistry.mlip",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "train_graphs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "train_energies": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "candidate_graphs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "hidden": {
+            "type": "integer"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "n_qubits": {
+            "type": "integer"
+          },
+          "ridge": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "train_graphs",
+          "train_energies"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistryHarness",
+      "method": "POST",
+      "path": "/api/chemistry/harness",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "object"
+          },
+          "goal_text": {
+            "type": "string"
+          },
+          "expected_plan_hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan"
+        ]
+      }
+    },
+    {
+      "operation_id": "runQecChemistry",
+      "method": "POST",
+      "path": "/api/chemistry/qec",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "distance": {
+            "type": "integer"
+          },
+          "error_rate": {
+            "type": "number"
+          },
+          "shots": {
+            "type": "integer"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "logical_state": {
+            "type": "string"
+          },
+          "pauli_coefficients": {
+            "type": "object"
+          },
+          "constant_energy": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistrySqDrift",
+      "method": "POST",
+      "path": "/api/chemistry/sqdrift",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "pauli_coefficients": {
+            "type": "object"
+          },
+          "n_qubits": {
+            "type": "integer"
+          },
+          "time": {
+            "type": "number"
+          },
+          "steps": {
+            "type": "integer"
+          },
+          "trajectories": {
+            "type": "integer"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "initial_state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pauli_coefficients",
+          "n_qubits"
+        ]
+      }
+    },
+    {
+      "operation_id": "runChemistrySkqd",
+      "method": "POST",
+      "path": "/api/chemistry/skqd",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "system": {
+            "type": "object",
+            "properties": {
+              "formula": {
+                "type": "string"
+              },
+              "charge": {
+                "type": "integer"
+              },
+              "spin": {
+                "type": "integer"
+              },
+              "geometry": {
+                "type": "object"
+              },
+              "periodic": {
+                "type": "object"
+              }
+            }
+          },
+          "method": {
+            "type": "object",
+            "properties": {
+              "driver": {
+                "type": "string"
+              },
+              "basis": {
+                "type": "string"
+              },
+              "active_space": {
+                "type": "object"
+              },
+              "functional": {
+                "type": "string"
+              },
+              "solvent": {
+                "type": "string"
+              },
+              "environment_model": {
+                "type": "string"
+              }
+            }
+          },
+          "shots": {
+            "type": "integer"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "time_values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "trotter_reps": {
+            "type": "integer"
+          },
+          "max_subspace_dim": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "system",
+          "method"
+        ]
+      }
+    },
+    {
+      "operation_id": "auditChemistryCircuit",
+      "method": "POST",
+      "path": "/api/chemistry/circuit-audit",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "qasm": {
+            "type": "string"
+          },
+          "pauli_coefficients": {
+            "type": "object"
+          },
+          "energy": {
+            "type": "number"
+          },
+          "energy_exact": {
+            "type": "number"
+          },
+          "claimable": {
+            "type": "boolean"
+          },
+          "measured": {
+            "type": "boolean"
+          },
+          "hardware": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "qasm",
+          "pauli_coefficients"
+        ]
+      }
+    },
+    {
+      "operation_id": "replayChemistryResult",
+      "method": "POST",
+      "path": "/api/chemistry/replay",
+      "contract": "chemistry.solver",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "recorded_result": {
+            "type": "object"
+          },
+          "tolerance": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "recorded_result"
+        ]
+      }
+    },
+    {
+      "operation_id": "postChemistryAdmet",
+      "method": "POST",
+      "path": "/api/chemistry/admet",
+      "contract": "admet",
+      "request_schema": {
+        "type": "object",
+        "properties": {
+          "smiles": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
+}

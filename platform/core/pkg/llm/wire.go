@@ -312,6 +312,21 @@ func (r *readCloserBytes) Read(p []byte) (int, error) {
 
 func (r *readCloserBytes) Close() error { return nil }
 
+// localHostAliasTransport applies the loopback Host header for requests to
+// Docker's host.docker.internal alias without changing the dial destination.
+type localHostAliasTransport struct {
+	base http.RoundTripper
+}
+
+func (t *localHostAliasTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if h := LocalAliasHostHeader(req.URL); h != "" && req.Host != h {
+		clone := req.Clone(req.Context())
+		clone.Host = h
+		return t.base.RoundTrip(clone)
+	}
+	return t.base.RoundTrip(req)
+}
+
 // newGuardedHTTPClient creates the HTTP client with dual-layer air-gap/production
 // dial blocking and cross-origin credential-stripping redirect refusal.
 func newGuardedHTTPClient(settings *Settings) *http.Client {
@@ -373,7 +388,7 @@ func newGuardedHTTPClient(settings *Settings) *http.Client {
 	}
 	return &http.Client{
 		Timeout:   600 * time.Second,
-		Transport: tr,
+		Transport: &localHostAliasTransport{base: tr},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return fmt.Errorf("too many redirects")

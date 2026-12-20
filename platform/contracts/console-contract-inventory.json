@@ -39,6 +39,18 @@
     "chat.rewrite",
     "chat.send",
     "chat.stream.done",
+    "chemistry.anchor",
+    "chemistry.artifact",
+    "chemistry.bundle",
+    "chemistry.cost",
+    "chemistry.export",
+    "chemistry.mlip",
+    "chemistry.protocolCheck",
+    "chemistry.publicationBuild",
+    "chemistry.publicationSign",
+    "chemistry.publicationVerify",
+    "chemistry.solver",
+    "chemistry.workerBatch",
     "claim.provenance",
     "claims.page",
     "claims.review",
@@ -252,9 +264,12 @@
     "workflow.run"
   ],
   "schemas": [
+    "a2a.challenge",
+    "a2a.rpc",
     "abort",
     "access",
     "admet",
+    "agent.card",
     "agent.one",
     "agentic.digest",
     "agents.custom",
@@ -280,6 +295,7 @@
     "bibliography.list",
     "bibliography.save",
     "campaign",
+    "campaign.flight_recorder",
     "canvas.layout",
     "canvas.saved",
     "capabilities",
@@ -290,6 +306,18 @@
     "chat.rewrite",
     "chat.send",
     "chat.stream.done",
+    "chemistry.anchor",
+    "chemistry.artifact",
+    "chemistry.bundle",
+    "chemistry.cost",
+    "chemistry.export",
+    "chemistry.mlip",
+    "chemistry.protocolCheck",
+    "chemistry.publicationBuild",
+    "chemistry.publicationSign",
+    "chemistry.publicationVerify",
+    "chemistry.solver",
+    "chemistry.workerBatch",
     "claim.provenance",
     "claims.page",
     "claims.review",
@@ -298,12 +326,19 @@
     "codesign.budget",
     "codesign.evaluate",
     "codesign.families",
+    "codesign.frontier",
+    "codesign.pack_promote",
     "codesign.packs",
+    "codesign.qec_joint",
     "codesign.rerun",
+    "codesign.run",
     "codesign.runs",
+    "codesign.tq",
     "codesign.verified",
     "context.restart_drill",
+    "cost.settle",
     "cost.summary",
+    "crypto.audit.create",
     "crypto.audit.reports",
     "crypto.posture",
     "discovery",
@@ -324,12 +359,16 @@
     "formal.list",
     "formal.record",
     "grants.list",
+    "grants.register",
+    "grants.revoke",
     "hardware.launch",
     "hardware.prepare",
+    "harnesses.list",
     "hf.cancel",
     "hf.delete",
     "hf.details",
     "hf.download",
+    "hf.download.detail",
     "hf.downloads",
     "hf.downloads.activate",
     "hf.search",
@@ -339,9 +378,13 @@
     "hypotheses.status",
     "hypotheses.tournament",
     "job",
+    "job.cancel",
+    "job.direct",
+    "job.resolve",
     "jobs.annotations.create",
     "jobs.annotations.list",
     "jobs.list",
+    "krylov.solve",
     "lab",
     "lab.board.list",
     "lab.board.post",
@@ -365,15 +408,18 @@
     "lens.resolve",
     "lens.status",
     "literature",
+    "literature.map.status",
     "llm.discover",
     "llm.eval.status",
     "llm.key.delete",
     "llm.models",
+    "llm.route",
     "llm.settings",
     "llm.test",
     "llm.verify",
     "loop.action",
     "loop.parts",
+    "loop.register",
     "loop.steer",
     "loop.steer.cancel",
     "loop.steer.update",
@@ -382,6 +428,8 @@
     "loops.settle",
     "mandate.sign",
     "mandate.verify",
+    "mandates.pqc_key",
+    "mandates.pqc_verify",
     "manuscripts.annotation",
     "manuscripts.annotations",
     "manuscripts.build",
@@ -396,6 +444,7 @@
     "manuscripts.review",
     "manuscripts.signoff",
     "manuscripts.verify",
+    "memory.consolidate",
     "memory.lessons_reconcile",
     "memory.recall",
     "memory.retain",
@@ -409,6 +458,8 @@
     "missions.list",
     "missions.report",
     "missions.save",
+    "missions.schemas",
+    "mitigation.apply",
     "notebooks.list",
     "notifications.list",
     "notifications.preferences",
@@ -416,7 +467,10 @@
     "obligations.close",
     "obligations.open",
     "observations.detail",
+    "observatory.webhook",
     "onboarding.checklist",
+    "openapi.document",
+    "operations.status",
     "ops.lab_worker",
     "ops.science",
     "plans.create",
@@ -426,6 +480,7 @@
     "prediction.assert",
     "prediction.evaluate",
     "prediction.seal",
+    "proposal.detail",
     "proposal.dismiss",
     "proposal.mint",
     "proposals.list",
@@ -459,6 +514,7 @@
     "runAllowance.mint",
     "runAllowance.revoke",
     "runAllowances.list",
+    "sampler.propose",
     "session",
     "session.agentic",
     "session.agentic.update",
@@ -477,6 +533,8 @@
     "skills.install",
     "skills.remove",
     "skills.toggle",
+    "system.health",
+    "system.ready",
     "task",
     "tasks.batch",
     "tasks.list",
@@ -488,6 +546,7 @@
     "tool_approval.inbox",
     "tribunal.resume",
     "tribunal.run",
+    "ucan.grants.list",
     "vault.calibration",
     "vault.history",
     "vault.latest",
@@ -552,6 +611,12 @@
       "contract": "prediction.assert"
     },
     {
+      "function": "auditChemistryCircuit",
+      "path": "/api/chemistry/circuit-audit",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
       "function": "authChallenge",
       "path": "/api/auth/challenge",
       "method": "POST",
@@ -588,10 +653,22 @@
       "contract": "auth.whoami"
     },
     {
+      "function": "buildChemistryPublication",
+      "path": "/api/chemistry/publication/build",
+      "method": "POST",
+      "contract": "chemistry.publicationBuild"
+    },
+    {
       "function": "buildManuscript",
       "path": "/api/sessions/:sessionId/manuscripts/:id/build",
       "method": "POST",
       "contract": "manuscripts.build"
+    },
+    {
+      "function": "bundleChemistryArtifacts",
+      "path": "/api/chemistry/bundle",
+      "method": "POST",
+      "contract": "chemistry.bundle"
     },
     {
       "function": "cancelHFDownload",
@@ -610,6 +687,12 @@
       "path": "/api/quantum/jobs/:id/cancel",
       "method": "POST",
       "contract": "quantum.cancel"
+    },
+    {
+      "function": "checkChemistryProtocol",
+      "path": "/api/chemistry/protocol-check",
+      "method": "POST",
+      "contract": "chemistry.protocolCheck"
     },
     {
       "function": "checkHaveWeTried",
@@ -646,6 +729,12 @@
       "path": "/api/sessions/:sessionId/hypotheses/:id/collapse",
       "method": "POST",
       "contract": "hypotheses.collapse"
+    },
+    {
+      "function": "compareChemistryCost",
+      "path": "/api/chemistry/cost",
+      "method": "POST",
+      "contract": "chemistry.cost"
     },
     {
       "function": "createCustomAgent",
@@ -808,6 +897,12 @@
       "path": "/api/sessions/:sessionId/plans/:id/execute",
       "method": "POST",
       "contract": "plans.execute"
+    },
+    {
+      "function": "exportChemistryArtifact",
+      "path": "/api/chemistry/export",
+      "method": "POST",
+      "contract": "chemistry.export"
     },
     {
       "function": "exportLedger",
@@ -1434,6 +1529,12 @@
       "contract": "hypotheses.generate"
     },
     {
+      "function": "getChemistryArtifact",
+      "path": "/api/chemistry/artifacts/{sha256}",
+      "method": "GET",
+      "contract": "chemistry.artifact"
+    },
+    {
       "function": "getHFModelDetails",
       "path": "/api/hf/models/:id",
       "method": "GET",
@@ -1578,6 +1679,12 @@
       "contract": "workflow.plan"
     },
     {
+      "function": "postChemistryAdmet",
+      "path": "/api/chemistry/admet",
+      "method": "POST",
+      "contract": "admet"
+    },
+    {
       "function": "postLabBoardMessage",
       "path": "/api/lab/board",
       "method": "POST",
@@ -1678,6 +1785,12 @@
       "path": "/api/sessions/:sessionId/manuscripts/:id/citations",
       "method": "PUT",
       "contract": "manuscripts.detail"
+    },
+    {
+      "function": "replayChemistryResult",
+      "path": "/api/chemistry/replay",
+      "method": "POST",
+      "contract": "chemistry.solver"
     },
     {
       "function": "requestObservatoryLens",
@@ -1806,6 +1919,90 @@
       "contract": "mesh.route"
     },
     {
+      "function": "runChemBioLead",
+      "path": "/api/chemistry/chem-bio",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryAimd",
+      "path": "/api/chemistry/aimd",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryAnchor",
+      "path": "/api/chemistry/anchor",
+      "method": "POST",
+      "contract": "chemistry.anchor"
+    },
+    {
+      "function": "runChemistryEmbedding",
+      "path": "/api/chemistry/embedding",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryHarness",
+      "path": "/api/chemistry/harness",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryNmr",
+      "path": "/api/chemistry/nmr",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryPbcDft",
+      "path": "/api/chemistry/pbc-dft",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryPlaneWaveDft",
+      "path": "/api/chemistry/plane-wave-dft",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryQpe",
+      "path": "/api/chemistry/qpe",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryQse",
+      "path": "/api/chemistry/qse",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistrySkqd",
+      "path": "/api/chemistry/skqd",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistrySqDrift",
+      "path": "/api/chemistry/sqdrift",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryVibrational",
+      "path": "/api/chemistry/vibrational",
+      "method": "POST",
+      "contract": "chemistry.solver"
+    },
+    {
+      "function": "runChemistryWorkerBatch",
+      "path": "/api/chemistry/worker-batch",
+      "method": "POST",
+      "contract": "chemistry.workerBatch"
+    },
+    {
       "function": "runContextRestartDrill",
       "path": "/api/sessions/context/restart-drill",
       "method": "POST",
@@ -1852,6 +2049,12 @@
       "path": "/api/sessions/:sessionId/missions/:missionId/:action",
       "method": "POST",
       "contract": "missions.action"
+    },
+    {
+      "function": "runQecChemistry",
+      "path": "/api/chemistry/qec",
+      "method": "POST",
+      "contract": "chemistry.solver"
     },
     {
       "function": "runQuantumCanary",
@@ -1930,6 +2133,12 @@
       "path": "/api/codesign/budget",
       "method": "POST",
       "contract": "codesign.budget"
+    },
+    {
+      "function": "screenChemistryMlip",
+      "path": "/api/chemistry/mlip-screen",
+      "method": "POST",
+      "contract": "chemistry.mlip"
     },
     {
       "function": "sealPrediction",
@@ -2032,6 +2241,12 @@
       "path": "/api/sessions/:sessionId/loops/settle",
       "method": "POST",
       "contract": "loops.settle"
+    },
+    {
+      "function": "signChemistryPublication",
+      "path": "/api/chemistry/publication/sign",
+      "method": "POST",
+      "contract": "chemistry.publicationSign"
     },
     {
       "function": "signSessionDiscoveryClaim",
@@ -2170,6 +2385,12 @@
       "path": "/api/observatory/assets",
       "method": "POST",
       "contract": "lens.asset"
+    },
+    {
+      "function": "verifyChemistryPublication",
+      "path": "/api/chemistry/publication/verify",
+      "method": "POST",
+      "contract": "chemistry.publicationVerify"
     },
     {
       "function": "verifyLLMProvider",

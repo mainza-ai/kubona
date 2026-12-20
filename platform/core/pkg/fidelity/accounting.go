@@ -136,6 +136,37 @@ func MaxCalibrationAgeHours() float64 {
 	return c.MaxCalibrationAgeHours
 }
 
+// CalibrationAgeHours returns the age of a profile's calibration timestamp
+// using the two accepted contract date forms (RFC3339 or date-only). A
+// future timestamp clamps to 0; an absent/unparseable timestamp reports
+// ok=false so callers fail closed (stale) instead of treating it as fresh.
+func CalibrationAgeHours(profile DeviceProfile, now time.Time) (float64, bool) {
+	raw := strings.TrimSpace(profile.CalibratedAt)
+	for _, layout := range []string{time.RFC3339, time.RFC3339Nano, "2006-01-02"} {
+		at, err := time.Parse(layout, raw)
+		if err != nil {
+			continue
+		}
+		age := now.Sub(at).Hours()
+		if age < 0 {
+			age = 0
+		}
+		return age, true
+	}
+	return 0, false
+}
+
+// ProfileCalibrationFresh applies the shared freshness budget to a profile.
+// It is the single helper used by both the fidelity estimate endpoint and the
+// fleet admission projection so stale calibration cannot read as ready there.
+func ProfileCalibrationFresh(profile DeviceProfile, now time.Time) (ageHours float64, fresh bool) {
+	age, ok := CalibrationAgeHours(profile, now)
+	if !ok {
+		return 0, false
+	}
+	return age, age <= MaxCalibrationAgeHours()
+}
+
 // ProviderDeviceMap returns the canonical provider -> device mapping from
 // platform/contracts/fidelity-devices.json.
 func ProviderDeviceMap() map[string]string {

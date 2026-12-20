@@ -25,7 +25,7 @@ The remaining modules under `platform/kubona/codesign/` (`rs12.py`, `bm.py`, `ee
 
 ## HTTP API Surface
 
-- `GET /api/codesign/tq`, `GET /api/codesign/frontier`, `GET /api/codesign/verified` — Go-native read endpoints.
+- `GET /api/codesign/tq`, `POST /api/codesign/frontier`, `GET /api/codesign/verified` — Go-native read endpoints.
 - `POST /api/codesign/evaluate` — Stateless Kickmix evaluation when `session_id` is omitted; persists a durable session-scoped `codesign_runs` SQLite receipt (`run_id`, `artifact_sha256`, `spec_table_sha256`) when `session_id` is supplied.
 - `GET /api/codesign/runs?session_id=...` and `GET /api/codesign/runs/{id}?session_id=...` — Session-scoped receipt retrieval.
 - `POST /api/codesign/evaluate-batch` — Batch evaluation emitting both MAP-Elites and Pareto `(tq, toffoli_depth, qubits)` frontiers plus per-candidate `artifact_sha256`.

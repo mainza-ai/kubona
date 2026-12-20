@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/mainza-ai/kubona/core/pkg/llm"
@@ -86,5 +87,34 @@ func TestDiscoverLocalWithTargetsOllamaAndOpenAICompat(t *testing.T) {
 	}
 	if !sawOllama || !sawLM {
 		t.Fatalf("missing discovered servers: ollama=%v lm=%v", sawOllama, sawLM)
+	}
+}
+
+func TestDiscoverProbesReportHTTPFailuresInsteadOfEmpty(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"Open the local Strata app to use host controls.","code":"bad-host"}`))
+	}))
+	defer srv.Close()
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := llm.DiscoverLocalTargetsForTest(context.Background(), []int{port})
+	if len(res.Servers) != 0 {
+		t.Fatalf("403 endpoint must not be reported as a server: %+v", res.Servers)
+	}
+	if len(res.Probes) == 0 {
+		t.Fatalf("expected probe diagnostics for %d", port)
+	}
+	p := res.Probes[0]
+	if p.Reachable || p.HTTPStatus != http.StatusForbidden ||
+		!strings.Contains(p.Reason, "HTTP 403") || !strings.Contains(p.Reason, "bad-host") {
+		t.Fatalf("probe diagnostics missing HTTP status/body reason: %+v", p)
 	}
 }

@@ -100,14 +100,15 @@ export default function Home() {
     authPhaseRef.current = authPhase;
   }, [authPhase]);
   const bearerConfigured = typeof hasOperatorBearer === 'function' && hasOperatorBearer();
-  const canReadObligations =
-    access !== null &&
-    (access.mode !== 'multi_lab' || authPhase === 'authenticated' || bearerConfigured);
+  // Both /api/obligations/open and /api/loops are bearer-gated in every mode;
+  // anonymous single-lab/local-private shells must not issue 401 polls.
+  const protectedReadsAllowed = authPhase === 'authenticated' || bearerConfigured;
+  const canReadObligations = protectedReadsAllowed;
 
   const { sessions, setSessions, upsert: upsertSession } = useSessionsProjection();
   const [currentSessionId, setCurrentSessionId] = useState<string>('');
   const prevPhase = useRef<RunPhase>('idle');
-  const { loops, setLoops, refresh: refreshLoops } = useLoopsProjection(currentSessionId || null);
+  const { loops, setLoops, refresh: refreshLoops } = useLoopsProjection(currentSessionId || null, protectedReadsAllowed);
   const { jobs, total: jobsTotal, status: jobsStatus, error: jobsError, refresh: refreshJobs } = useJobsProjection(currentSessionId || null);
   const { obligations, status: obligationsStatus, refresh: refreshObligations } = useObligationsProjection(canReadObligations);
   // Reviewer inbox (report §3.1): open obligations projected into the shell.
@@ -240,9 +241,13 @@ export default function Home() {
 
   const refreshData = useCallback(async () => {
     const sid = currentSessionId || undefined;
+    const allowLoops = authPhase === 'authenticated' || (typeof hasOperatorBearer === 'function' && hasOperatorBearer());
+    const loopPromise = allowLoops
+      ? fetchLoopsResult(sid)
+      : Promise.resolve({ ok: true as const, data: [] as import('@/types').Loop[] });
     const [sessResult, loopResult, evtResult] = await Promise.all([
       fetchSessionsResult(),
-      fetchLoopsResult(sid),
+      loopPromise,
       fetchEventsResult(sid),
     ]);
     if (sessResult.ok) {
@@ -260,7 +265,7 @@ export default function Home() {
     if (evtResult.ok) setEvents(evtResult.data);
     const readError = !loopResult.ok ? localFailure(loopResult) : !evtResult.ok ? localFailure(evtResult) : null;
     setDataError(readError);
-  }, [currentSessionId, localFailure, setLoops, setSessions]);
+  }, [authPhase, currentSessionId, localFailure, setLoops, setSessions]);
 
   // /api/access is the deployment + role snapshot, not a live auth stream.
   // Refresh it on every auth transition so the workbench/labels stop showing
@@ -287,7 +292,10 @@ export default function Home() {
     });
   }, [currentSessionId]);
   const streamLive = useSessionStream(currentSessionId || null, onTelemetry, onStreamGap);
-  useEffect(() => subscribeInvalidation(['loops'], () => { void refreshLoops(); }), [refreshLoops]);
+  useEffect(() => {
+    if (!protectedReadsAllowed) return;
+    return subscribeInvalidation(['loops'], () => { void refreshLoops(); });
+  }, [protectedReadsAllowed, refreshLoops]);
   const eventsRef = useRef<LedgerEvent[]>([]);
   useEffect(() => {
     eventsRef.current = events;
@@ -363,6 +371,8 @@ export default function Home() {
         whoami?.authenticated !== true &&
         !hasOperatorBearer();
       if (multiLabAnon) loopsAuthHaltedRef.current = true;
+      const canReadLoops = whoami?.authenticated === true
+        || (typeof hasOperatorBearer === 'function' && hasOperatorBearer());
       const [sessResult, loopResult] = await Promise.all([
         multiLabAnon
           ? Promise.resolve({
@@ -377,19 +387,9 @@ export default function Home() {
               },
             })
           : fetchSessionsResult(),
-        multiLabAnon
-          ? Promise.resolve({
-              ok: false as const,
-              error: 'Sign in required for multi-lab loops.',
-              failure: {
-                path: '/api/loops',
-                status: 401,
-                kind: 'auth' as const,
-                message: 'Sign in required for multi-lab loops.',
-                at: Date.now(),
-              },
-            })
-          : fetchLoopsResult(),
+        canReadLoops
+          ? fetchLoopsResult()
+          : Promise.resolve({ ok: true as const, data: [] as import('@/types').Loop[] }),
       ]);
       if (!mounted) return;
       if (!sessResult.ok) {
@@ -453,7 +453,9 @@ export default function Home() {
       tickBusy.current = true;
       try {
         if (!document.hidden) {
-          if (!streamLive && !loopsAuthHaltedRef.current) {
+          const canReadLoops = authPhaseRef.current === 'authenticated'
+            || (typeof hasOperatorBearer === 'function' && hasOperatorBearer());
+          if (canReadLoops && !streamLive && !loopsAuthHaltedRef.current) {
             const loopResult = await fetchLoopsResult(currentSessionId || undefined);
             if (!mounted) return;
             if (!loopResult.ok) {

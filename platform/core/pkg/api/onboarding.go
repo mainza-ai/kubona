@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mainza-ai/kubona/core/pkg/evals"
 	"github.com/mainza-ai/kubona/core/pkg/rates"
 	"github.com/mainza-ai/kubona/core/pkg/sandbox"
 )
@@ -161,6 +162,44 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 			Detail:      sandboxDetail,
 			Remediation: "Optional: run the sandbox profile on a gVisor host (or explicit dev runc fallback).",
 			Docs:        "docs/local-deployment.md#autoresearch-sandbox-opt-in-gvisor"})
+	}
+
+	// L-09: make LLM role-routing evaluation readiness explicit. A fresh
+	// install has no recorded model cards; /api/llm/route returns
+	// needs_evaluation until a bounded eval is recorded (CLI below). This is a
+	// readiness warning, not a boot blocker.
+	if s != nil && s.llmSettings != nil {
+		prov, model, err := s.llmSettings.GetModelForRole("copilot")
+		if err == nil && strings.TrimSpace(string(prov)) != "" && strings.TrimSpace(model) != "" {
+			set, lerr := evals.Load("copilot")
+			if lerr != nil {
+				add(onboardingItem{ID: "llm_eval", Label: "LLM decision eval", Status: "warn",
+					Detail:      "Copilot fixtures unavailable: " + lerr.Error(),
+					Remediation: "Rebuild the core binary with embedded eval fixtures; measured routing stays fail-closed.",
+					Docs:        "platform/console/README.md"})
+			} else {
+				status := s.evalStore.Status(set, "copilot", string(prov), model)
+				if status.Status == evals.StatusEvaluated {
+					add(onboardingItem{ID: "llm_eval", Label: "LLM decision eval", Status: "ok",
+						Detail: "Copilot model " + string(prov) + "/" + model + " has a recorded decision evaluation (Brier/ECE available)."})
+				} else {
+					add(onboardingItem{ID: "llm_eval", Label: "LLM decision eval", Status: "warn",
+						Detail:      "No current decision evaluation for active copilot model " + string(prov) + "/" + model + "; /api/llm/route returns needs_evaluation until evaluated.",
+						Remediation: "Run a bounded live eval: kubonad eval-llm --role copilot --live --provider " + string(prov) + " --model " + model + " --db <kubona.db> --dir <evals dir> (or supply a recorded prediction file).",
+						Docs:        "platform/console/README.md"})
+				}
+			}
+		} else {
+			add(onboardingItem{ID: "llm_eval", Label: "LLM decision eval", Status: "warn",
+				Detail:      "No active copilot provider/model resolved; measured routing is unavailable until an LLM provider is configured.",
+				Remediation: "Configure an LLM provider and copilot role in Settings, then run `kubonad eval-llm --role copilot --live --provider <provider> --model <model>`.",
+				Docs:        "platform/console/README.md"})
+		}
+	} else {
+		add(onboardingItem{ID: "llm_eval", Label: "LLM decision eval", Status: "warn",
+			Detail:      "LLM settings store unavailable; decision-eval routing readiness cannot be established.",
+			Remediation: "Start kubonad with its ledger/settings store; measured routing requires recorded eval cards.",
+			Docs:        "platform/console/README.md"})
 	}
 
 	declared := singleLabDeclared()

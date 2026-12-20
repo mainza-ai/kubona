@@ -217,6 +217,35 @@ class PrincipalStore:
     def revoke(self, principal_id: str) -> Principal:
         return self._set_status(principal_id, STATUS_REVOKED)
 
+    def ensure_scopes(self, principal_id: str, scopes: tuple[str, ...]) -> Principal:
+        """Grant missing explicit scopes to an ACTIVE fixed principal.
+
+        Used for versioned built-in service principals (e.g. the MCP gateway)
+        whose required tool scopes grow with the mounted tool catalog. It never
+        re-activates suspended/revoked principals and never accepts wildcards.
+        """
+        self._load()
+        p = self._by_id.get(principal_id.strip())
+        if p is None:
+            raise PrincipalError(f"agent principal {principal_id!r} not found")
+        if p.status != STATUS_ACTIVE:
+            raise PrincipalError(f"agent principal {p.principal_id!r} is {p.status}: refusing scope grant")
+        missing: list[str] = []
+        for raw in scopes:
+            if not isinstance(raw, str):
+                raise PrincipalError(f"principal scope {raw!r} refused")
+            s = raw.strip()
+            if "*" in s or not _SCOPE_RE.match(s):
+                raise PrincipalError(f"principal scope {raw!r} refused (explicit allowlist only)")
+            if s not in p.scopes and s not in missing:
+                missing.append(s)
+        if not missing:
+            return p
+        p.scopes = tuple(dict.fromkeys((*p.scopes, *missing)))
+        p.updated_at = time.time()
+        self._save()
+        return p
+
     def _set_status(self, principal_id: str, status: str) -> Principal:
         self._load()
         p = self._by_id.get(principal_id.strip())

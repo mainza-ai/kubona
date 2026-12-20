@@ -57,6 +57,13 @@ def test_bundle_roundtrip_verifies_and_rejects_tamper_or_missing_provenance(tmp_
     over["sections"]["result_envelope"]["claimable"] = True
     over["bundle_sha256"] = sha256_hex(canonical_json_bytes({k: v for k, v in over.items() if k != "bundle_sha256"}))
     assert verify_chemistry_publication_bundle(over)["ok"] is False
+    # Builder self-verifies: an offline kind claiming claimable=true is
+    # refused before any bundle is returned (shared claim-policy contract).
+    overclaim = dict(res, claimable=True)
+    with pytest.raises(PublicationBundleError) as ei_over:
+        build_chemistry_publication_bundle(overclaim, prob, title="overclaim")
+    assert ei_over.value.code == "invalid_bundle"
+    assert "claimable=true is not supported by the declared evidence class" in str(ei_over.value)
     # Builder refuses missing provenance / mismatched problem hash.
     no_prov = dict(res)
     del no_prov["provenance_schema"]
@@ -68,3 +75,52 @@ def test_bundle_roundtrip_verifies_and_rejects_tamper_or_missing_provenance(tmp_
     with pytest.raises(PublicationBundleError) as ei2:
         build_chemistry_publication_bundle(res, bad_prob, title="mismatch")
     assert ei2.value.code == "hash_mismatch"
+
+
+def test_real_offline_sqd_result_builds_and_verifies_with_non_claimable_policy(tmp_path, monkeypatch):
+    """L-05 real result path: run offline SQD -> publication build -> verify.
+
+    The same real SQD result used by the API/Console must build a verified
+    bundle with claimable=false (offline simulator evidence, not a
+    hardware/quantum claim), and re-claiming it must be rejected.
+    """
+    pytest.importorskip("pyscf")
+    pytest.importorskip("qiskit_nature")
+    from kubona.chemistry import run_offline_sqd
+    from kubona.chemistry.claim_policy import is_non_claimable_kind
+
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    problem = {
+        "schema": "kubona.chemistry.problem/v1",
+        "system": {
+            "formula": "H2", "charge": 0, "spin": 0,
+            "geometry": {"format": "atom", "data": "H 0 0 0; H 0 0 0.7414"},
+        },
+        "method": {
+            "driver": "vqe", "basis": "sto-3g",
+            "active_space": {"ncas": 2, "nelecas": 2,
+                             "selection_method": "manual", "orbitals": "canonical"},
+        },
+    }
+    result = run_offline_sqd(problem, shots=256, max_iterations=8, sqd_iterations=2, seed=7)
+    assert result["success"] is True, result
+    assert result["kind"] == "sqd_offline"
+    assert result["claimable"] is False and result["measured"] is True and result["hardware"] is False
+    assert is_non_claimable_kind(result["kind"])
+    bundle = build_chemistry_publication_bundle(
+        result, problem, title="H2 offline SQD", description="real bounded offline SQD result",
+    )
+    sections = bundle["sections"]
+    assert sections["result_envelope"]["kind"] == "sqd_offline"
+    assert sections["result_envelope"]["claimable"] is False
+    assert sections["result_envelope"]["measured"] is True
+    assert sections["result_envelope"]["hardware"] is False
+    check = verify_chemistry_publication_bundle(bundle)
+    assert check["ok"] is True and check["verified"] is True, check
+    # The same bundle cannot be re-labelled as a claimable result.
+    forged = copy.deepcopy(bundle)
+    forged["sections"]["result_envelope"]["claimable"] = True
+    from kubona.chemistry.problem import canonical_json_bytes, sha256_hex
+    forged["bundle_sha256"] = sha256_hex(canonical_json_bytes({k: v for k, v in forged.items() if k != "bundle_sha256"}))
+    bad = verify_chemistry_publication_bundle(forged)
+    assert bad["ok"] is False and any("claimable=true is not supported" in e for e in bad["errors"])

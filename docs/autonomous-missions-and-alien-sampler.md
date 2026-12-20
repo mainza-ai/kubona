@@ -21,7 +21,7 @@ Missions are persisted in SQLite (`missions`, `mission_steps`, `mission_events`,
 
 In the Console, **Proofs → Missions** (`MissionControlPanel.tsx`) exposes canonical domain & novelty selectors, live Start / Run Step / Checkpoint / Pause / Resume / Approve / Stop controls, Blame-Before-Repair badges, and ESTRA checkpoint history.
 
-## 2. Read-Only Lacuna Sidecar & `literature` MCP Server (9 Servers / 69 Tools)
+## 2. Read-Only Lacuna Sidecar & `literature` MCP Server (9 Servers / 96 Tools)
 
 - **Default-off sovereign posture (`Q-70`):** Both Go (`POST /api/research/lacuna`) and Python (`kubona/literature/lacuna.py`) refuse outbound Lacuna calls unless `KUBONA_LACUNA_ENABLED=1` **and** `KUBONA_AIR_GAPPED` is off (`0`).
 - **Outbound safety & caching:** Every query passes through PII/secret/path/UUID redaction (`redact_query`), a 24-hour SQLite TTL cache (`literature_cache.db`, supporting offline stale replay), a consecutive-failure circuit breaker (opens after 3 failures for 60s), and quantum-domain reranking (`quantum_domain_rerank`).

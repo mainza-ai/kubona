@@ -430,3 +430,53 @@ The audit remediation is complete only when:
   and Console fresh-boot behavior match this report.
 - The carried-forward external blockers remain explicitly listed and
   unclaimed, with no QPU/cloud spend except operator-approved attempts.
+
+## 6. Execution status (2026-12-20)
+
+- **L-01/L-02 (MCP scopes + rotation):** `agp_mcp_gateway` receives core
+  `api:read`/`api:write` plus the explicit union of `TOOL_SCOPES` (no
+  wildcard); active legacy principals upgrade atomically, suspended/revoked
+  fail closed; `kubona.run serve-gateway` starts the background token rotator
+  and `/health` exposes non-secret expiry/status. Tests:
+  `platform/tests/test_agent_principals.py`,
+  `platform/tests/test_live_audit_gateway.py`.
+- **L-03 (bridge chemistry envelopes):** real bridge returns `success:true`
+  for completed protocol-check (matching and mismatch `protocol_diff`) and
+  MLIP screening; malformed inputs remain typed refusals. Tests:
+  `test_chemistry_bridge_live.py`, real-process Go
+  `platform/core/pkg/api/chemistry_real_bridge_test.go`, and production
+  gateway MCP calls in `test_live_audit_gateway.py`.
+- **L-05 (claim policy/publication):** shared
+  `platform/contracts/chemistry-claim-policy-v1.json` drives Python and the
+  generated TS mirror; offline SQD/SKQD are `claimable:false`, publication
+  builder self-verifies, real `run_offline_sqd` build→verify test passes.
+- **L-06 (local LLM):** Go transport rewrites `Host` to `localhost:<port>`
+  only for `host.docker.internal`; discovery reports per-probe
+  `http_status`/`reason`; doctor probes the active local engine and reports
+  unreachable/HTTP-403 details; cloud fallback remains opt-in fail-closed.
+  Tests: `pkg/llm` alias/outage tests, `test_live_audit_local_llm.py`,
+  `LLMSettings.component.test.tsx`.
+- **L-07 (OpenAPI):** 27 chemistry routes plus server-only routes documented
+  via reviewed manifests; `TestRegisteredRoutesCoveredByOpenAPI` enforces
+  every registered route policy method and component schema reference.
+- **L-08 (fidelity/calibration):** `/api/fidelity` resolves provider backend
+  aliases (`ibm_fez`/`ibm_kingston` → `ibm_heron`), reports freshness/age/
+  source/version and `admission_ready`, refuses stale calibration, treats
+  simulators fresh; Python provider rejects logical `ibm_heron` with a
+  concrete backend hint. Tests: `fidelity_freshness_test.go`,
+  `test_qiskit_provider.py`.
+- **L-09 (eval readiness):** `/api/llm/route` returns typed `409
+  needs_evaluation` with bounded eval command; onboarding adds `llm_eval`;
+  fixed live eval to call only scored fixtures; real local-HTTP live eval test
+  in `cmd/kubonad/eval_llm_test.go`; UI shows readiness.
+- **L-10 (anonymous console):** protected reads (obligations/loops) defer when
+  unauthenticated without bearer; `live-audit.spec.ts` adds an anonymous
+  fresh local-private sweep asserting zero 401/console/5xx errors and a sign-in
+  CTA, while the authenticated sweep also asserts zero errors.
+- **L-11 (docs/counts):** generated `docs/repo-counts.md`, CBOM, OpenAPI,
+  console inventory, skills and wiki refreshed; isolated E2E guidance
+  remains `scripts/e2e-isolated.py`.
+- **L-04 (live deployment):** tracked as the remaining operator/live step in
+  this plan — preserve/archive live state, reconcile declared single-lab
+  posture, deploy a pushed green `develop` commit, then run
+  `local-deployment-check.sh --expect-single-lab` and live zero-spend smoke.

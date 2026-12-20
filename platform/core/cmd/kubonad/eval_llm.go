@@ -122,6 +122,12 @@ func livePredictions(role string, provider llm.ProviderType, model, dbPath strin
 		FixturesSHA256: set.SHA256, Predictions: make([]evals.Prediction, 0, len(set.Fixtures)),
 	}
 	for _, fixture := range set.Fixtures {
+		// Unscored fixtures are deliberately excluded from the score; the
+		// evaluator refuses predictions for them, so never spend a live call
+		// on one (L-09 bounded eval: only the scored fixture set is called).
+		if fixture.Trust == evals.TrustUnscored {
+			continue
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 		text, _, _, err := client.CompleteWithTarget(ctx, provider, model, []llm.ChatMessage{
 			{Role: "system", Content: "You are a deterministic scientific claim classifier. Return only the requested JSON object."},

@@ -177,13 +177,14 @@ def test_mcp_outbound_service_token_auto_rotation_and_fail_closed(tmp_path, monk
     assert stat.S_IMODE(os.stat(tfile).st_mode) == 0o600
     doc = json.loads(tfile.read_text())
     assert doc["token"] == token and doc["principal_id"] == "agp_mcp_gateway"
-    assert doc["scopes"] == ["api:read", "api:write"] and doc["tenant_id"] == "default"
+    assert doc["scopes"] == list(outbound_auth.SERVICE_SCOPES) and doc["tenant_id"] == "default"
+    assert set(outbound_auth.CORE_API_SCOPES) <= set(doc["scopes"])
     # Token works against the same stores (gateway + Go core contract).
     tokens_path, principals_path = outbound_auth._agent_store_paths()
     ps = PrincipalStore(principals_path)
     ts = OpaqueTokenStore(tokens_path, principals_store=ps)
     assert ts.verify(token).principal_id == "agp_mcp_gateway"
-    assert ps.get("agp_mcp_gateway").scopes == ("api:read", "api:write")
+    assert ps.get("agp_mcp_gateway").scopes == tuple(outbound_auth.SERVICE_SCOPES)
     # Same token reused until renewal margin; forced renewal rotates token id.
     assert outbound_auth.ensure_service_token() == token
     rotated = outbound_auth.ensure_service_token(force=True)
@@ -237,3 +238,120 @@ def test_serve_gateway_configures_production_service_token(tmp_path, monkeypatch
         os.environ.pop("KUBONA_MCP_TOKEN_FILE", None)
         if saved_token_file is not None:
             os.environ["KUBONA_MCP_TOKEN_FILE"] = saved_token_file
+
+
+def _service_state_env(tmp_path, monkeypatch):
+    from kubona.mcp import outbound_auth
+
+    monkeypatch.delenv("KUBONA_MCP_TOKEN", raising=False)
+    monkeypatch.delenv("KUBONA_API_TOKEN", raising=False)
+    monkeypatch.setenv("KUBONA_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.delenv("KUBONA_AGENT_TOKENS_PATH", raising=False)
+    monkeypatch.delenv("KUBONA_AGENT_PRINCIPALS_PATH", raising=False)
+    monkeypatch.delenv("KUBONA_MCP_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("KUBONA_MCP_TOKEN_ROTATE_CHECK_S", raising=False)
+    return outbound_auth
+
+
+def test_mcp_service_scopes_cover_every_reviewed_tool():
+    from kubona.mcp import outbound_auth
+    from kubona.security.policy import TOOL_SCOPES
+
+    assert set(outbound_auth.CORE_API_SCOPES) <= set(outbound_auth.SERVICE_SCOPES)
+    assert set(TOOL_SCOPES.values()) <= set(outbound_auth.SERVICE_SCOPES), (
+        sorted(set(TOOL_SCOPES.values()) - set(outbound_auth.SERVICE_SCOPES))
+    )
+    assert all("*" not in s for s in outbound_auth.SERVICE_SCOPES)
+
+
+def test_mcp_service_principal_upgrades_legacy_scopes_but_never_revives(tmp_path, monkeypatch):
+    outbound_auth = _service_state_env(tmp_path, monkeypatch)
+    tokens_path, principals_path = outbound_auth._agent_store_paths()
+    principal_store = PrincipalStore(principals_path)
+    principal_store.create(
+        outbound_auth.SERVICE_PRINCIPAL_NAME, "operator", "default",
+        ("api:read", "api:write"), principal_id=outbound_auth.SERVICE_PRINCIPAL_ID,
+    )
+    token_store = OpaqueTokenStore(tokens_path, principals_store=principal_store)
+    old_token, _old_rec = token_store.issue(
+        "", "default", ("api:read", "api:write"), 60,
+        role="agent", principal_id=outbound_auth.SERVICE_PRINCIPAL_ID,
+    )
+    token = outbound_auth.ensure_service_token()
+    assert token != old_token
+    p = PrincipalStore(principals_path).get(outbound_auth.SERVICE_PRINCIPAL_ID)
+    assert p.scopes == tuple(outbound_auth.SERVICE_SCOPES)
+    rec = OpaqueTokenStore(tokens_path, principals_store=PrincipalStore(principals_path)).verify(token)
+    assert set(rec.scopes) == set(outbound_auth.SERVICE_SCOPES)
+    # Suspended/revoked fixed principals remain terminal under scope upgrade.
+    PrincipalStore(principals_path).suspend(outbound_auth.SERVICE_PRINCIPAL_ID)
+    with pytest.raises(RuntimeError, match="suspended"):
+        outbound_auth.ensure_service_token(force=True)
+    PrincipalStore(principals_path).revoke(outbound_auth.SERVICE_PRINCIPAL_ID)
+    with pytest.raises(RuntimeError, match="revoked"):
+        outbound_auth.ensure_service_token(force=True)
+    assert PrincipalStore(principals_path).get(outbound_auth.SERVICE_PRINCIPAL_ID).status == STATUS_REVOKED
+
+
+def test_mcp_service_token_background_rotator_keeps_token_fresh(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    outbound_auth = _service_state_env(tmp_path, monkeypatch)
+    monkeypatch.setattr(outbound_auth, "SERVICE_TOKEN_TTL_S", 1.4)
+    monkeypatch.setattr(outbound_auth, "SERVICE_TOKEN_RENEW_MARGIN_S", 0.4)
+    first = outbound_auth.ensure_service_token()
+    tokens_path, principals_path = outbound_auth._agent_store_paths()
+    ts = OpaqueTokenStore(tokens_path, principals_store=PrincipalStore(principals_path))
+    old_rec = ts.verify(first)
+    stop = threading.Event()
+    thread = outbound_auth.start_service_token_rotator(interval_s=0.05, stop_event=stop)
+    try:
+        deadline = time.time() + 4.0
+        rotated = first
+        while time.time() < deadline:
+            doc = json.loads(outbound_auth.service_token_file().read_text())
+            if doc["token"] != first:
+                rotated = doc["token"]
+                break
+            time.sleep(0.03)
+        assert rotated != first, "background rotator did not renew before expiry"
+        ts = OpaqueTokenStore(tokens_path, principals_store=PrincipalStore(principals_path))
+        rec = ts.verify(rotated)
+        assert rec.principal_id == outbound_auth.SERVICE_PRINCIPAL_ID
+        # The old token expires on its original TTL and is then rejected while
+        # the rotated token keeps authorizing.
+        wait_for_old = max(0.0, old_rec.expires_at - time.time()) + 0.12
+        time.sleep(wait_for_old)
+        from kubona.security.opaque_tokens import TokenError
+        with pytest.raises(TokenError):
+            OpaqueTokenStore(tokens_path, principals_store=PrincipalStore(principals_path)).verify(first)
+        ts = OpaqueTokenStore(tokens_path, principals_store=PrincipalStore(principals_path))
+        assert ts.verify(rotated).principal_id == outbound_auth.SERVICE_PRINCIPAL_ID
+        status = outbound_auth.service_token_status()
+        assert status["configured"] and status["valid"] and status["expires_in_s"] > 0
+    finally:
+        stop.set()
+        thread.join(timeout=3)
+    assert not thread.is_alive()
+
+
+def test_mcp_service_token_authorizes_all_mounted_tools_in_production(tmp_path, monkeypatch):
+    from kubona.mcp import outbound_auth
+    from kubona.mcp.servers._mount import build_gateway
+    from kubona.security.oauth import OpaqueTokenAuthProvider
+    from kubona.security.policy import PolicyEngine
+
+    outbound_auth = _service_state_env(tmp_path, monkeypatch)
+    token = outbound_auth.ensure_service_token()
+    tokens_path, principals_path = outbound_auth._agent_store_paths()
+    ps = PrincipalStore(principals_path)
+    ts = OpaqueTokenStore(tokens_path, principals_store=ps)
+    auth = OpaqueTokenAuthProvider(ts)
+    gw = build_gateway(require_auth=True, auth=auth)
+    principal = gw.auth.verify(token)
+    policy = PolicyEngine()
+    for server, tools in gw._registry.items():
+        for tool in tools:
+            dec = policy.decide(principal, f"{server}/{tool}")
+            assert dec.allowed, f"{server}/{tool}: {dec.reason}"

@@ -2,14 +2,27 @@
 type: concept
 tags: [architecture, diagram, implementation, tripartite]
 date: 2026-10-12
-updated: 2026-12-17
+updated: 2026-12-20
 status: living
 sources: [source-frontier-repo-audit-2026]
 ---
 
 # Platform Architecture Diagram
 
-> ⚑ **Current snapshot (2026-12-17, `471c1457` on `origin/develop` and
+> ⚑ **Current snapshot (2026-12-20, live-audit remediation L-01…L-11).**
+> `develop` now carries **225** HTTP route patterns, **299** OpenAPI paths /
+> **357** operations, **62** Go packages / **1,597** Go tests, **313** Python
+> test files (+10 bridge), **239** console test files / **1,364** cases, **36**
+> Rust tests, **9** MCP servers / **96** tools, **213** wiki pages, ledger
+> schema **36**. Production MCP service scopes + background token rotation,
+> route-complete OpenAPI coverage, local-LLM Host alias + probe diagnostics,
+> offline chemistry claim policy/publication self-check, stale-calibration
+> fidelity refusal/alias resolution, typed eval readiness, and quiet anonymous
+> Console are landed; see [[live-audit-remediation-plan-2026-12-20]]. L-04 live
+> deployment reconciliation remains the operator/live step. Mermaid labels
+> below refreshed for these counts.
+>
+> **Previous snapshot (2026-12-17, `471c1457` on `origin/develop` and
 > `origin/main`).** `mainza-ai/kubona` @ `471c1457`: **200** HTTP route
 > patterns, **234** OpenAPI paths / **280** operations, **60** Go packages /
 > **1,553** Go tests, **269** Python test files (+10 bridge), **235** console
@@ -193,7 +206,7 @@ flowchart TB
     end
 
     subgraph EDGE["Go orchestrator kubonad :8080 (loopback)"]
-        API["pkg/api<br/>200 route patterns · 234 OpenAPI paths / 280 operations<br/>bearer + cookie session + OAuth JWT + opaque kbt_ token auth<br/>SSE · A2A /api/a2a/v1 gated · schema 36"]
+        API["pkg/api<br/>225 route patterns · 299 OpenAPI paths / 357 operations<br/>bearer + cookie session + OAuth JWT + opaque kbt_ token auth<br/>SSE · A2A /api/a2a/v1 gated · schema 36"]
         GOV["Governance<br/>cost/budgets · signed mandates · tenants/labs · grants/UCAN<br/>obligations · rate cards · disk guard · alerts"]
         AGENT["Agent & research rails<br/>proposals · claims · skills · evals · oversight · notifications<br/>tribunal · campaigns · missions · research PRA-01..24<br/>sampler/atoms · ML spine · workflows · loops"]
         LAB["QEC/lab M1-M4<br/>qec_runs · notebook/checkpoints · lab_claims/disputes<br/>lab_tasks/Blackboard · context compaction"]
@@ -207,7 +220,7 @@ flowchart TB
     end
 
     subgraph MCP["MCP gateway kubona/mcp:prod :8123 (loopback)"]
-        MGW["kubona.run serve-gateway<br/>9 servers / 69 tools<br/>Streamable HTTP /mcp profiles + legacy /rpc<br/>stdio via python -m kubona.run serve-mcp"]
+        MGW["kubona.run serve-gateway<br/>9 servers / 96 tools · scoped rotating service token<br/>Streamable HTTP /mcp profiles + legacy /rpc<br/>stdio via python -m kubona.run serve-mcp"]
         MSERVERS["execution · compiler · cost · provenance · control<br/>science · world · crypto_audit · literature (default-off)"]
     end
 
@@ -316,10 +329,10 @@ flowchart TB
   are `bridge`, `preflight`, `kubonad`, `mcp`, and `console`; opt-in profiles
   are `backup`, `qec-worker`, `sandbox`, `tls-proxy`, and `openbao`;
   `platform/docker/compose.sandbox.yml` defines the `sandboxd` overlay.
-- **Edge and contracts:** **200** route registrations in
+- **Edge and contracts:** **225** route registrations in
   `platform/core/pkg/api/server.go`; generated `docs/repo-counts.md` records
-  **234** OpenAPI paths / **280** operations, **60** Go packages / **1,553** Go
-  tests, **9** MCP servers / **69** tools (`platform/contracts/mcp-catalog.json`),
+  **299** OpenAPI paths / **357** operations, **62** Go packages / **1,597** Go
+  tests, **9** MCP servers / **96** tools (`platform/contracts/mcp-catalog.json`),
   and ledger schema **36**.
 - **Runtime rails:** production bridge transport is UDS-only; Python bridge
   pins Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1 with PySCF 2.15.0,
@@ -411,7 +424,7 @@ flowchart TB
   on the Go rail — documented overlap, migration only on surface need).
 - Added 2026-10-21 (audit coverage; historical snapshot): `platform/kubona/mcp/servers/_mount.py`
   mounted five stdio servers (single mount table, W2.14) with the 29-tool
-  `mcp-catalog` (now 9 servers / 69 tools, including `crypto_audit` and `literature`); `platform/contracts/`
+  `mcp-catalog` (current catalog 9 servers / 96 tools, including `crypto_audit` and `literature`); `platform/contracts/`
   (error-catalog, event-types, obligation + mcp catalogs) enforced at Go
   and Python append chokes; `pkg/disk` WARN/BLOCK hysteresis with
   `refuseIfDiskBlocked` on new-work entries; Ed25519 session auth

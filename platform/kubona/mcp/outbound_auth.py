@@ -4,22 +4,24 @@ Production disables the shared static ``KUBONA_API_TOKEN`` bearer unless an
 operator explicitly opts into break-glass. MCP tools that proxy to kubonad
 therefore need a real scoped credential. This module reuses the existing
 owner-bound opaque agent-token rail: a fixed ``agp_mcp_gateway`` service
-principal limited to ``api:read`` / ``api:write`` with a short-lived (24h)
-hashed token.
+principal granted the gateway's explicit core API and per-tool policy scopes
+(never a wildcard) with a short-lived (24h) hashed token.
 
 Resolution order for tool calls:
   1. explicit ``KUBONA_MCP_TOKEN`` (operator-issued, never auto-rotated)
   2. ``KUBONA_MCP_TOKEN_FILE`` (auto-managed JSON, 0600 in the state root)
   3. legacy ``KUBONA_API_TOKEN`` (local/dev or explicit production break-glass)
 
-``ensure_service_token`` runs when the production gateway boots (unless
-disabled with ``KUBONA_MCP_SERVICE_AUTO=0``). If the service principal is
-suspended or revoked the manager fails closed instead of re-activating it.
+``ensure_service_token`` runs when the production gateway boots and a
+background rotator keeps the managed token fresh while the process runs
+(unless disabled with ``KUBONA_MCP_SERVICE_AUTO=0``). If the service principal
+is suspended or revoked the manager fails closed instead of re-activating it.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -27,11 +29,42 @@ from pathlib import Path
 
 SERVICE_PRINCIPAL_ID = "agp_mcp_gateway"
 SERVICE_PRINCIPAL_NAME = "kubona-mcp-gateway"
-SERVICE_SCOPES = ("api:read", "api:write")
+# Core kubonad API scopes plus every explicit scope in the MCP tool policy.
+# Kept sorted/static so review diffs are obvious; a test pins it to the union
+# of ``security.policy.TOOL_SCOPES`` so adding a tool cannot silently leave the
+# gateway unable to authorize it. No wildcard scope is ever granted.
+CORE_API_SCOPES = ("api:read", "api:write")
+SERVICE_TOOL_SCOPES = (
+    "compiler:read",
+    "control:manage",
+    "control:override",
+    "control:read",
+    "cost:approve",
+    "cost:manage",
+    "cost:read",
+    "crypto:read",
+    "execution:override",
+    "execution:read",
+    "execution:submit",
+    "literature:read",
+    "provenance:read",
+    "provenance:write",
+    "providers:read",
+    "science:execute",
+    "science:read",
+    "science:write",
+    "world:read",
+    "world:write",
+)
+SERVICE_SCOPES = (*CORE_API_SCOPES, *SERVICE_TOOL_SCOPES)
 SERVICE_TOKEN_TTL_S = 86400
 SERVICE_TOKEN_RENEW_MARGIN_S = 3600
+SERVICE_TOKEN_ROTATE_CHECK_S = 300
 
+_logger = logging.getLogger("kubona-mcp-outbound-auth")
 _lock = threading.Lock()
+_rotator: threading.Thread | None = None
+_rotator_stop: threading.Event | None = None
 
 
 def service_token_file() -> Path:
@@ -112,8 +145,19 @@ def _ensure_principal(principals_path: Path):
         )
     missing = [s for s in SERVICE_SCOPES if s not in set(p.scopes)]
     if missing:
+        # Versioned built-in service principal: grant missing explicit scopes
+        # atomically while ACTIVE. Suspended/revoked principals were refused
+        # above and are never re-activated.
+        try:
+            p = store.ensure_scopes(SERVICE_PRINCIPAL_ID, SERVICE_SCOPES)
+        except PrincipalError as exc:
+            raise RuntimeError(
+                f"MCP service principal {SERVICE_PRINCIPAL_ID!r} could not grant required scopes: {exc}"
+            ) from exc
+    still_missing = [s for s in SERVICE_SCOPES if s not in set(p.scopes)]
+    if still_missing:
         raise RuntimeError(
-            f"MCP service principal {SERVICE_PRINCIPAL_ID!r} lacks required scopes {missing}"
+            f"MCP service principal {SERVICE_PRINCIPAL_ID!r} lacks required scopes {still_missing}"
         )
     return p
 
@@ -168,6 +212,88 @@ def ensure_service_token(*, force: bool = False) -> str:
             },
         )
         return plain
+
+
+def service_token_status() -> dict:
+    """Non-secret operational view of the managed MCP service token."""
+    doc = _read_token_doc(service_token_file())
+    if doc is None:
+        return {"configured": False, "valid": False}
+    now = time.time()
+    remaining = doc["expires_at"] - now
+    return {
+        "configured": True,
+        "valid": remaining > 0,
+        "expires_at": doc["expires_at"],
+        "expires_in_s": round(remaining, 1),
+        "renewal_due": remaining <= SERVICE_TOKEN_RENEW_MARGIN_S,
+        "principal_id": str(doc.get("principal_id") or ""),
+        "scopes": list(doc.get("scopes") or []),
+    }
+
+
+def _rotator_interval_s(interval_s: float | None = None) -> float:
+    if interval_s is not None:
+        try:
+            v = float(interval_s)
+            if 0.05 <= v <= 3600:
+                return v
+        except (TypeError, ValueError):
+            pass
+        return float(SERVICE_TOKEN_ROTATE_CHECK_S)
+    raw = os.environ.get("KUBONA_MCP_TOKEN_ROTATE_CHECK_S", "").strip()
+    if raw:
+        try:
+            v = float(raw)
+            if 0.05 <= v <= 3600:
+                return v
+        except ValueError:
+            pass
+    return float(SERVICE_TOKEN_ROTATE_CHECK_S)
+
+
+def start_service_token_rotator(*, interval_s: float | None = None,
+                                stop_event: threading.Event | None = None) -> threading.Thread:
+    """Keep the auto-managed MCP service token fresh while the gateway runs.
+
+    Runs as a daemon thread; the first pass is immediate so boot always repairs
+    an expired or missing token. Failures are logged and retried; suspended or
+    revoked principals stay fail-closed.
+    """
+    global _rotator, _rotator_stop
+    interval = _rotator_interval_s(interval_s)
+    if _rotator is not None and _rotator.is_alive() and not stop_event:
+        return _rotator
+    ev = stop_event or threading.Event()
+
+    def _loop() -> None:
+        while not ev.is_set():
+            try:
+                ensure_service_token()
+                doc = _read_token_doc(service_token_file())
+                if doc is not None:
+                    remaining = doc["expires_at"] - time.time()
+                    if remaining <= SERVICE_TOKEN_RENEW_MARGIN_S:
+                        _logger.warning("MCP service token renewal still due after pass (%.0fs left)", remaining)
+            except Exception as exc:  # noqa: BLE001 - rotator must keep the process alive
+                _logger.warning("MCP service token rotation failed: %s", exc)
+            if ev.wait(interval):
+                break
+
+    t = threading.Thread(target=_loop, name="kubona-mcp-token-rotator", daemon=True)
+    t.start()
+    if stop_event is None:
+        _rotator = t
+        _rotator_stop = ev
+    return t
+
+
+def stop_service_token_rotator() -> None:
+    global _rotator, _rotator_stop
+    if _rotator_stop is not None:
+        _rotator_stop.set()
+    _rotator = None
+    _rotator_stop = None
 
 
 def outbound_token() -> str | None:

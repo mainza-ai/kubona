@@ -1665,7 +1665,20 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     expected_policy_hash=spec.get("expected_policy_hash"),
                     approval=spec.get("approval"),
                 )
-                result = {"kind": "chemistry_protocol_check", **consistency}
+                # A completed check is a transport success even when its
+                # verdict is ok=false (unapproved protocol diff); the Go route
+                # returns the documented 200 check envelope so callers inspect
+                # ok/consistent/allowed/protocol_diff. Malformed request input
+                # remains a typed refusal (success=false -> 400).
+                check_completed = (
+                    consistency.get("ok") is True
+                    or consistency.get("error_code") == "protocol_diff_unapproved"
+                )
+                result = {
+                    "success": bool(check_completed),
+                    "kind": "chemistry_protocol_check",
+                    **consistency,
+                }
             elif kind == "periodic_band_gap":
                 from kubona.chemistry.periodic import run_periodic_band_gap
                 result = run_periodic_band_gap(spec, store=_chem_store())
@@ -1859,6 +1872,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     n_qubits=int(spec.get("n_qubits", 4)),
                     ridge=float(spec.get("ridge", 1e-6)),
                 )
+                if isinstance(result, dict) and "success" not in result:
+                    # Normalize the legacy `ok` result field at the transport
+                    # boundary so RunExperiment's resp.ok matches the envelope
+                    # while preserving ok/error_code for the Go refusal mapper.
+                    result = {**result, "success": bool(result.get("ok"))}
             elif kind == "chemistry_harness":
                 from kubona.chemistry.harness import execute_draft_plan
                 plan_in = spec.get("plan") if isinstance(spec.get("plan"), dict) else {}

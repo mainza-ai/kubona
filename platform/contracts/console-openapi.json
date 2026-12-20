@@ -230,6 +230,63 @@
         }
       }
     },
+    "/api/chemistry/circuit-audit": {
+      "post": {
+        "operationId": "auditChemistryCircuit",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "qasm": {
+                    "type": "string"
+                  },
+                  "pauli_coefficients": {
+                    "type": "object"
+                  },
+                  "energy": {
+                    "type": "number"
+                  },
+                  "energy_exact": {
+                    "type": "number"
+                  },
+                  "claimable": {
+                    "type": "boolean"
+                  },
+                  "measured": {
+                    "type": "boolean"
+                  },
+                  "hardware": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "qasm",
+                  "pauli_coefficients"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/challenge": {
       "post": {
         "operationId": "authChallenge",
@@ -350,6 +407,54 @@
         }
       }
     },
+    "/api/chemistry/publication/build": {
+      "post": {
+        "operationId": "buildChemistryPublication",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "result": {
+                    "type": "object"
+                  },
+                  "problem": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "result",
+                  "problem"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.publicationBuild",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.publicationBuild"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/{sessionId}/manuscripts/{id}/build": {
       "post": {
         "operationId": "buildManuscript",
@@ -381,6 +486,62 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/manuscripts.build"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/bundle": {
+      "post": {
+        "operationId": "bundleChemistryArtifacts",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "manifest": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "result": {
+                    "type": "object"
+                  },
+                  "expected_manifest_hash": {
+                    "type": "string"
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "manifest"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "result"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.bundle"
                 }
               }
             }
@@ -515,6 +676,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/quantum.cancel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/protocol-check": {
+      "post": {
+        "operationId": "checkChemistryProtocol",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "points": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "results": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "expected_policy_hash": {
+                    "type": "string"
+                  },
+                  "approval": {
+                    "type": "object"
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "points"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "results"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.protocolCheck",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.protocolCheck"
                 }
               }
             }
@@ -729,6 +952,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/hypotheses.collapse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/cost": {
+      "post": {
+        "operationId": "compareChemistryCost",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "classical_cpu_seconds": {
+                    "type": "number"
+                  },
+                  "classical_wall_seconds": {
+                    "type": "number"
+                  },
+                  "qpu_shots": {
+                    "type": "integer"
+                  },
+                  "qpu_seconds_per_shot": {
+                    "type": "number"
+                  },
+                  "cpu_usd_per_hour": {
+                    "type": "number"
+                  },
+                  "qpu_usd_per_second": {
+                    "type": "number"
+                  },
+                  "qpu_overhead_seconds": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "classical_cpu_seconds",
+                  "qpu_shots",
+                  "qpu_seconds_per_shot"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.cost",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.cost"
                 }
               }
             }
@@ -1968,6 +2249,65 @@
             }
           }
         }
+      },
+      "get": {
+        "operationId": "getDiscoveryPipeline",
+        "tags": [
+          "discovery"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: discovery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/discovery"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "discovery"
+      },
+      "put": {
+        "operationId": "putDiscoveryPipeline",
+        "tags": [
+          "discovery"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "type": "string"
+                  },
+                  "candidates": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: discovery",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/discovery"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "discovery"
       }
     },
     "/api/vault/predictions/evaluate": {
@@ -2021,6 +2361,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/plans.execute"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/export": {
+      "post": {
+        "operationId": "exportChemistryArtifact",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "type": "string"
+                  },
+                  "problem": {
+                    "type": "object"
+                  },
+                  "energy_hartree": {
+                    "type": "number"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.export"
                 }
               }
             }
@@ -2421,6 +2805,40 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "postCanvasLayout",
+        "tags": [
+          "canvas"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: canvas.saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/canvas.saved"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "canvas.saved"
       }
     },
     "/api/capabilities": {
@@ -2605,6 +3023,40 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "postCodesignPacks",
+        "tags": [
+          "codesign"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: codesign.packs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/codesign.packs"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "codesign.packs"
       }
     },
     "/api/codesign/runs": {
@@ -2685,6 +3137,52 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "uploadCryptoAuditReport",
+        "tags": [
+          "crypto"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "report": {
+                    "type": "object"
+                  },
+                  "report_canonical": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": "object"
+                  },
+                  "signer": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "report"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: crypto.audit.create",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crypto.audit.create"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "crypto.audit.create"
       }
     },
     "/api/crypto/policy": {
@@ -3031,6 +3529,86 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "dispatchJob",
+        "tags": [
+          "jobs"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "qasm": {
+                    "type": "string"
+                  },
+                  "backend": {
+                    "type": "string"
+                  },
+                  "shots": {
+                    "type": "integer"
+                  },
+                  "budget_usd": {
+                    "type": "number"
+                  },
+                  "mandate_ref": {
+                    "type": "string"
+                  },
+                  "grant_chain": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "input_labels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "caller_jurisdictions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "caller_export_class": {
+                    "type": "string"
+                  },
+                  "export_reviewed": {
+                    "type": "boolean"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "qasm"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: job.direct",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/job.direct"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "job.direct"
       }
     },
     "/api/evals/llm": {
@@ -3127,6 +3705,55 @@
             }
           }
         }
+      },
+      "put": {
+        "operationId": "putLLMSettings",
+        "tags": [
+          "llm"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "active_provider": {
+                    "type": "string"
+                  },
+                  "active_model": {
+                    "type": "string"
+                  },
+                  "air_gapped": {
+                    "type": "boolean"
+                  },
+                  "providers": {
+                    "type": "object"
+                  },
+                  "role_assignments": {
+                    "type": "object"
+                  },
+                  "expected_revision": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: settings.update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/settings.update"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "settings.update"
       }
     },
     "/api/lab/board": {
@@ -3363,6 +3990,47 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "registerLoop",
+        "tags": [
+          "loops"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "max_steps": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "max_steps"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: loop.register",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/loop.register"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "loop.register"
       }
     },
     "/api/sessions/{sessionId}/manuscripts/{id}/completeness": {
@@ -3487,6 +4155,39 @@
         "tags": [
           "chemistry"
         ],
+        "responses": {
+          "200": {
+            "description": "Response contract: admet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/admet"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postChemistryAdmet",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "smiles": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Response contract: admet",
@@ -3877,6 +4578,43 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "postQuantumSettings",
+        "tags": [
+          "quantum"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "default_backend": {
+                    "type": "string"
+                  },
+                  "harness_backends": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: settings.update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/settings.update"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "settings.update"
       }
     },
     "/api/radar": {
@@ -4585,6 +5323,50 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "postWorkbenchLayout",
+        "tags": [
+          "workbench"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "revision": {
+                    "type": "integer"
+                  },
+                  "document": {
+                    "type": "object"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "revision",
+                  "document"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: workbench.save",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/workbench.save"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "workbench.save"
       }
     },
     "/api/workbench/view": {
@@ -4618,6 +5400,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/workbench.view.save"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "postWorkbenchView",
+        "tags": [
+          "workbench"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "view_revision": {
+                    "type": "integer"
+                  },
+                  "view": {
+                    "type": "object"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "view_revision",
+                  "view"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: workbench.view.save",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/workbench.view.save"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "workbench.view.save"
+      }
+    },
+    "/api/chemistry/artifacts/{sha256}": {
+      "get": {
+        "operationId": "getChemistryArtifact",
+        "tags": [
+          "chemistry"
+        ],
+        "parameters": [
+          {
+            "name": "sha256",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.artifact",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.artifact"
                 }
               }
             }
@@ -5329,6 +6185,47 @@
         }
       }
     },
+    "/api/chemistry/replay": {
+      "post": {
+        "operationId": "replayChemistryResult",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "recorded_result": {
+                    "type": "object"
+                  },
+                  "tolerance": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "recorded_result"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mandates/sign": {
       "post": {
         "operationId": "requestServerSignedMandate",
@@ -5841,6 +6738,1182 @@
         }
       }
     },
+    "/api/chemistry/chem-bio": {
+      "post": {
+        "operationId": "runChemBioLead",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "structure": {
+                    "type": "string"
+                  },
+                  "ligand_smiles": {
+                    "type": "string"
+                  },
+                  "ligand_name": {
+                    "type": "string"
+                  },
+                  "chain": {
+                    "type": "string"
+                  },
+                  "contact_cutoff_angstrom": {
+                    "type": "number"
+                  },
+                  "context": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "structure",
+                  "ligand_smiles"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/aimd": {
+      "post": {
+        "operationId": "runChemistryAimd",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "steps": {
+                    "type": "integer"
+                  },
+                  "timestep_fs": {
+                    "type": "number"
+                  },
+                  "temperature_k": {
+                    "type": "number"
+                  },
+                  "seed": {
+                    "type": "integer"
+                  },
+                  "electronic_state": {
+                    "type": "integer"
+                  },
+                  "excitation_method": {
+                    "type": "string"
+                  },
+                  "surface_hopping": {
+                    "type": "boolean"
+                  },
+                  "n_states": {
+                    "type": "integer"
+                  },
+                  "initial_state": {
+                    "type": "integer"
+                  },
+                  "n_trajectories": {
+                    "type": "integer"
+                  },
+                  "thermostat": {
+                    "type": "string"
+                  },
+                  "friction_per_fs": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "system",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/anchor": {
+      "post": {
+        "operationId": "runChemistryAnchor",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "molecule": {
+                    "type": "string"
+                  },
+                  "bond_distance_angstrom": {
+                    "type": "number"
+                  },
+                  "bond_distance": {
+                    "type": "number"
+                  },
+                  "basis": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "molecule"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.anchor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.anchor"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/embedding": {
+      "post": {
+        "operationId": "runChemistryEmbedding",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "fragment_atoms": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "fragment_groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "fragments": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "embedding_scheme": {
+                    "type": "string"
+                  },
+                  "solver": {
+                    "type": "string"
+                  },
+                  "dmet_mode": {
+                    "type": "string"
+                  },
+                  "impurity_solver": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "system",
+                  "method"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "fragment_atoms"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "fragment_groups"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "fragments"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/harness": {
+      "post": {
+        "operationId": "runChemistryHarness",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "plan": {
+                    "type": "object"
+                  },
+                  "goal_text": {
+                    "type": "string"
+                  },
+                  "expected_plan_hash": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "plan"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/nmr": {
+      "post": {
+        "operationId": "runChemistryNmr",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "system",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/pbc-dft": {
+      "post": {
+        "operationId": "runChemistryPbcDft",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "required": [
+                  "system",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/plane-wave-dft": {
+      "post": {
+        "operationId": "runChemistryPlaneWaveDft",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "cell_angstrom": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      }
+                    }
+                  },
+                  "atoms": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "kpoints_mesh": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "cutoff_hartree": {
+                    "type": "number"
+                  },
+                  "n_electrons": {
+                    "type": "integer"
+                  },
+                  "spin": {
+                    "type": "integer"
+                  },
+                  "pseudopotential": {
+                    "type": "object"
+                  },
+                  "nonlocal_pseudopotential": {
+                    "type": "object"
+                  },
+                  "smearing_hartree": {
+                    "type": "number"
+                  },
+                  "max_iterations": {
+                    "type": "integer"
+                  },
+                  "mixing": {
+                    "type": "number"
+                  },
+                  "tolerance": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/qpe": {
+      "post": {
+        "operationId": "runChemistryQpe",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "n_eval": {
+                    "type": "integer"
+                  },
+                  "shots": {
+                    "type": "integer"
+                  },
+                  "seed": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "system",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/qse": {
+      "post": {
+        "operationId": "runChemistryQse",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "max_operators": {
+                    "type": "integer"
+                  },
+                  "n_roots": {
+                    "type": "integer"
+                  },
+                  "s_min": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "system",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/skqd": {
+      "post": {
+        "operationId": "runChemistrySkqd",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "shots": {
+                    "type": "integer"
+                  },
+                  "seed": {
+                    "type": "integer"
+                  },
+                  "time_values": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "trotter_reps": {
+                    "type": "integer"
+                  },
+                  "max_subspace_dim": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "system",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/sqdrift": {
+      "post": {
+        "operationId": "runChemistrySqDrift",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pauli_coefficients": {
+                    "type": "object"
+                  },
+                  "n_qubits": {
+                    "type": "integer"
+                  },
+                  "time": {
+                    "type": "number"
+                  },
+                  "steps": {
+                    "type": "integer"
+                  },
+                  "trajectories": {
+                    "type": "integer"
+                  },
+                  "seed": {
+                    "type": "integer"
+                  },
+                  "initial_state": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "pauli_coefficients",
+                  "n_qubits"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/vibrational": {
+      "post": {
+        "operationId": "runChemistryVibrational",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "object",
+                    "properties": {
+                      "formula": {
+                        "type": "string"
+                      },
+                      "charge": {
+                        "type": "integer"
+                      },
+                      "spin": {
+                        "type": "integer"
+                      },
+                      "geometry": {
+                        "type": "object"
+                      },
+                      "periodic": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "method": {
+                    "type": "object",
+                    "properties": {
+                      "driver": {
+                        "type": "string"
+                      },
+                      "basis": {
+                        "type": "string"
+                      },
+                      "active_space": {
+                        "type": "object"
+                      },
+                      "functional": {
+                        "type": "string"
+                      },
+                      "solvent": {
+                        "type": "string"
+                      },
+                      "environment_model": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "displacement_angstrom": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "system",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/worker-batch": {
+      "post": {
+        "operationId": "runChemistryWorkerBatch",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requests": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "max_workers": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8
+                  },
+                  "timeout_s": {
+                    "type": "number"
+                  },
+                  "worker_mode": {
+                    "type": "string",
+                    "enum": [
+                      "local",
+                      "hpc"
+                    ]
+                  },
+                  "distributed_lanczos": {
+                    "type": "boolean"
+                  },
+                  "max_iterations": {
+                    "type": "integer"
+                  },
+                  "seed": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "requests"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.workerBatch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.workerBatch"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sessions/context/restart-drill": {
       "post": {
         "operationId": "runContextRestartDrill",
@@ -6105,6 +8178,65 @@
         }
       }
     },
+    "/api/chemistry/qec": {
+      "post": {
+        "operationId": "runQecChemistry",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "distance": {
+                    "type": "integer"
+                  },
+                  "error_rate": {
+                    "type": "number"
+                  },
+                  "shots": {
+                    "type": "integer"
+                  },
+                  "seed": {
+                    "type": "integer"
+                  },
+                  "logical_state": {
+                    "type": "string"
+                  },
+                  "pauli_coefficients": {
+                    "type": "object"
+                  },
+                  "constant_energy": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.solver",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.solver"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/quantum/canary": {
       "get": {
         "operationId": "runQuantumCanary",
@@ -6198,6 +8330,75 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/codesign.budget"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/mlip-screen": {
+      "post": {
+        "operationId": "screenChemistryMlip",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "train_graphs": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "train_energies": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "candidate_graphs": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "hidden": {
+                    "type": "integer"
+                  },
+                  "seed": {
+                    "type": "integer"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "n_qubits": {
+                    "type": "integer"
+                  },
+                  "ridge": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "train_graphs",
+                  "train_energies"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.mlip",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.mlip"
                 }
               }
             }
@@ -6540,6 +8741,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/loops.settle"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chemistry/publication/sign": {
+      "post": {
+        "operationId": "signChemistryPublication",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bundle": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "bundle"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.publicationSign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.publicationSign"
                 }
               }
             }
@@ -7029,6 +9268,56 @@
         }
       }
     },
+    "/api/chemistry/publication/verify": {
+      "post": {
+        "operationId": "verifyChemistryPublication",
+        "tags": [
+          "chemistry"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bundle": {
+                    "type": "object"
+                  },
+                  "signed_bundle": {
+                    "type": "object"
+                  }
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "bundle"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "signed_bundle"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: chemistry.publicationVerify",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chemistry.publicationVerify"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/llm/providers/{provider}/verify": {
       "post": {
         "operationId": "verifyLLMProvider",
@@ -7160,6 +9449,1362 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/autoresearch.loop"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "getHealth",
+        "tags": [
+          "health"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: system.health",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/system.health"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "system.health"
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "getMetrics",
+        "tags": [
+          "api"
+        ],
+        "responses": {
+          "200": {
+            "description": "Non-JSON response (text/plain)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ready": {
+      "get": {
+        "operationId": "getReady",
+        "tags": [
+          "ready"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: system.ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/system.ready"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "system.ready"
+      }
+    },
+    "/api/literature/map/status": {
+      "get": {
+        "operationId": "getLiteratureMapStatus",
+        "tags": [
+          "literature"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: literature.map.status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/literature.map.status"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "literature.map.status"
+      }
+    },
+    "/api/sampler/propose": {
+      "post": {
+        "operationId": "proposeAlienSampler",
+        "tags": [
+          "sampler"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "k": {
+                    "type": "integer"
+                  },
+                  "beta": {
+                    "type": "number"
+                  },
+                  "budget_usd": {
+                    "type": "number"
+                  },
+                  "max_qubits": {
+                    "type": "integer"
+                  },
+                  "records": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "focus_atom_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: sampler.propose",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/sampler.propose"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "sampler.propose"
+      }
+    },
+    "/api/campaigns/{sessionId}/flight-recorder": {
+      "get": {
+        "operationId": "getCampaignFlightRecorder",
+        "tags": [
+          "campaigns"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: campaign.flight_recorder",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/campaign.flight_recorder"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "campaign.flight_recorder"
+      }
+    },
+    "/api/proposals/{id}": {
+      "get": {
+        "operationId": "getProposalByID",
+        "tags": [
+          "proposals"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: proposal.detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/proposal.detail"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "proposal.detail"
+      }
+    },
+    "/api/jobs/{id}/cancel": {
+      "post": {
+        "operationId": "cancelJob",
+        "tags": [
+          "jobs"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: job.cancel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/job.cancel"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "job.cancel"
+      }
+    },
+    "/api/jobs/{id}/resolve": {
+      "post": {
+        "operationId": "resolveJobOutcome",
+        "tags": [
+          "jobs"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "outcome": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "string"
+                  },
+                  "vendor_ref": {
+                    "type": "string"
+                  },
+                  "actual_usd": {
+                    "type": "number"
+                  },
+                  "action": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "action"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: job.resolve",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/job.resolve"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "job.resolve"
+      }
+    },
+    "/api/memory/consolidate": {
+      "post": {
+        "operationId": "consolidateMemory",
+        "tags": [
+          "memory"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "episodic_age": {
+                    "type": "string"
+                  },
+                  "semantic_age": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "episodic_age",
+                  "semantic_age"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: memory.consolidate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/memory.consolidate"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "memory.consolidate"
+      }
+    },
+    "/api/harnesses": {
+      "get": {
+        "operationId": "listHarnesses",
+        "tags": [
+          "harnesses"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: harnesses.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/harnesses.list"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "harnesses.list"
+      }
+    },
+    "/api/missions/schemas": {
+      "get": {
+        "operationId": "getMissionSchemas",
+        "tags": [
+          "missions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: missions.schemas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/missions.schemas"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "missions.schemas"
+      }
+    },
+    "/api/autoresearch/loops/{id}": {
+      "get": {
+        "operationId": "getAutoresearchLoop",
+        "tags": [
+          "autoresearch"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: autoresearch.loop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/autoresearch.loop"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "autoresearch.loop"
+      }
+    },
+    "/api/llm/route": {
+      "post": {
+        "operationId": "routeLLMRole",
+        "tags": [
+          "llm"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "min_score": {
+                    "type": "number"
+                  },
+                  "require_local": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "role"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: llm.route",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/llm.route"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "llm.route"
+      }
+    },
+    "/api/a2a/v1": {
+      "post": {
+        "operationId": "a2aDispatch",
+        "tags": [
+          "a2a"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jsonrpc": {
+                    "type": "string"
+                  },
+                  "id": {},
+                  "method": {
+                    "type": "string"
+                  },
+                  "params": {}
+                },
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: a2a.rpc",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/a2a.rpc"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "a2a.rpc"
+      }
+    },
+    "/api/a2a/v1/challenge": {
+      "get": {
+        "operationId": "a2aChallenge",
+        "tags": [
+          "a2a"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: a2a.challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/a2a.challenge"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "a2a.challenge"
+      }
+    },
+    "/.well-known/agent.json": {
+      "get": {
+        "operationId": "getAgentCard",
+        "tags": [
+          "agent.json"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: agent.card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/agent.card"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "agent.card"
+      }
+    },
+    "/llms.txt": {
+      "get": {
+        "operationId": "getLLMsTxt",
+        "tags": [
+          "api"
+        ],
+        "responses": {
+          "200": {
+            "description": "Non-JSON response (text/plain)",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "operationId": "getOpenAPIDocument",
+        "tags": [
+          "openapi.json"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: openapi.document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/openapi.document"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "openapi.document"
+      }
+    },
+    "/api/events/stream": {
+      "get": {
+        "operationId": "streamEvents",
+        "tags": [
+          "events"
+        ],
+        "responses": {
+          "200": {
+            "description": "Non-JSON response (text/event-stream)",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operations/{requestId}": {
+      "get": {
+        "operationId": "getOperationStatus",
+        "tags": [
+          "operations"
+        ],
+        "parameters": [
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: operations.status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/operations.status"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "operations.status"
+      }
+    },
+    "/api/observatory/lens/image": {
+      "get": {
+        "operationId": "getObservatoryLensImage",
+        "tags": [
+          "observatory"
+        ],
+        "responses": {
+          "200": {
+            "description": "Non-JSON response (image/*)",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/observatory/webhooks": {
+      "post": {
+        "operationId": "postObservatoryWebhook",
+        "tags": [
+          "observatory"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "schemaVersion": {
+                    "type": "string"
+                  },
+                  "createdAt": {
+                    "type": "string"
+                  },
+                  "data": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: observatory.webhook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/observatory.webhook"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "observatory.webhook"
+      }
+    },
+    "/api/qec/runs/{runId}": {
+      "get": {
+        "operationId": "getQecRun",
+        "tags": [
+          "qec"
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.run.record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.run.record"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "qec.run.record"
+      }
+    },
+    "/api/mandates/pqc-key": {
+      "get": {
+        "operationId": "getPqcPublicKey",
+        "tags": [
+          "mandates"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: mandates.pqc_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mandates.pqc_key"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "mandates.pqc_key"
+      }
+    },
+    "/api/mandates/pqc-verify": {
+      "post": {
+        "operationId": "verifyPqcMandate",
+        "tags": [
+          "mandates"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "v": {
+                    "type": "integer"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "tenant_id": {
+                    "type": "string"
+                  },
+                  "job_hash": {
+                    "type": "string"
+                  },
+                  "max_budget_usd": {
+                    "type": "number"
+                  },
+                  "public_key_hex": {
+                    "type": "string"
+                  },
+                  "signature_hex": {
+                    "type": "string"
+                  },
+                  "recipient_fingerprint": {
+                    "type": "string"
+                  },
+                  "envelope": {
+                    "type": "object"
+                  },
+                  "encapsulated_key": {
+                    "type": "string"
+                  },
+                  "ciphertext": {
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: mandates.pqc_verify",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mandates.pqc_verify"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "mandates.pqc_verify"
+      }
+    },
+    "/api/codesign/tq": {
+      "get": {
+        "operationId": "getCodesignTQ",
+        "tags": [
+          "codesign"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: codesign.tq",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/codesign.tq"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "codesign.tq"
+      }
+    },
+    "/api/codesign/frontier": {
+      "post": {
+        "operationId": "getCodesignFrontier",
+        "tags": [
+          "codesign"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "entries": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "kappa": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: codesign.frontier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/codesign.frontier"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "codesign.frontier"
+      }
+    },
+    "/api/codesign/runs/{runId}": {
+      "get": {
+        "operationId": "getCodesignRun",
+        "tags": [
+          "codesign"
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: codesign.run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/codesign.run"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "codesign.run"
+      }
+    },
+    "/api/codesign/packs/{name}/promote": {
+      "post": {
+        "operationId": "promoteCodesignPack",
+        "tags": [
+          "codesign"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "anchor_ref": {
+                    "type": "string"
+                  },
+                  "proof_ref": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "anchor_ref",
+                  "proof_ref"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: codesign.pack_promote",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/codesign.pack_promote"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "codesign.pack_promote"
+      }
+    },
+    "/api/codesign/qec-joint": {
+      "post": {
+        "operationId": "postCodesignQecJoint",
+        "tags": [
+          "codesign"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "circuit": {
+                    "type": "object"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "operation": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: codesign.qec_joint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/codesign.qec_joint"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "codesign.qec_joint"
+      }
+    },
+    "/api/krylov/solve": {
+      "post": {
+        "operationId": "solveKrylov",
+        "tags": [
+          "krylov"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "molecule": {
+                    "type": "string"
+                  },
+                  "bond_distance": {
+                    "type": "number"
+                  },
+                  "subspace_dimension": {
+                    "type": "integer"
+                  },
+                  "time_step": {
+                    "type": "number"
+                  },
+                  "shots": {
+                    "type": "integer"
+                  },
+                  "max_cost_usd": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "session_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: krylov.solve",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/krylov.solve"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "krylov.solve"
+      }
+    },
+    "/api/mitigation/apply": {
+      "post": {
+        "operationId": "applyMitigation",
+        "tags": [
+          "mitigation"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "qasm": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "scale_factors": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  },
+                  "shots": {
+                    "type": "integer"
+                  },
+                  "max_cost_usd": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "qasm"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: mitigation.apply",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/mitigation.apply"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "mitigation.apply"
+      }
+    },
+    "/api/cost/settle": {
+      "post": {
+        "operationId": "settleCostPayment",
+        "tags": [
+          "cost"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "receipt": {
+                    "type": "object"
+                  },
+                  "network": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "receipt"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: cost.settle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/cost.settle"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "cost.settle"
+      }
+    },
+    "/api/hf/downloads/{taskId}": {
+      "get": {
+        "operationId": "getHFDownload",
+        "tags": [
+          "hf"
+        ],
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: hf.download.detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/hf.download.detail"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "hf.download.detail"
+      }
+    },
+    "/api/grants": {
+      "get": {
+        "operationId": "listUcanGrants",
+        "tags": [
+          "grants"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: ucan.grants.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ucan.grants.list"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "ucan.grants.list"
+      }
+    },
+    "/api/grants/register": {
+      "post": {
+        "operationId": "registerUcanGrant",
+        "tags": [
+          "grants"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chain": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "chain"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: grants.register",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/grants.register"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "grants.register"
+      }
+    },
+    "/api/grants/revoke": {
+      "post": {
+        "operationId": "revokeUcanGrant",
+        "tags": [
+          "grants"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "root_cid": {
+                    "type": "string"
+                  },
+                  "leaf_cid": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Response contract: grants.revoke",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/grants.revoke"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "grants.revoke"
+      }
+    },
+    "/api/observatory/lens/local": {
+      "get": {
+        "operationId": "getObservatoryLocalFrame",
+        "tags": [
+          "observatory"
+        ],
+        "responses": {
+          "200": {
+            "description": "Non-JSON response (image/png)",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -11422,6 +15067,38 @@
               "type": "number"
             }
           },
+          "probes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "host",
+                "port",
+                "source",
+                "reachable"
+              ],
+              "properties": {
+                "host": {
+                  "type": "string"
+                },
+                "port": {
+                  "type": "number"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "reachable": {
+                  "type": "boolean"
+                },
+                "http_status": {
+                  "type": "number"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "checked_at": {
             "type": "string"
           }
@@ -12985,6 +16662,1486 @@
             "type": "string"
           },
           "data": {}
+        }
+      },
+      "chemistry.anchor": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "anchor_computed": {
+            "type": "boolean"
+          },
+          "molecule": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "bond_distance_angstrom": {
+            "type": "number"
+          },
+          "method": {
+            "type": "string"
+          },
+          "rhf_hartree": {
+            "type": "number",
+            "nullable": true
+          },
+          "fci_hartree": {
+            "type": "number",
+            "nullable": true
+          },
+          "fci_exact_energy": {
+            "type": "number",
+            "nullable": true
+          },
+          "rhf_energy_hartree": {
+            "type": "number",
+            "nullable": true
+          },
+          "fci_exact_energy_hartree": {
+            "type": "number",
+            "nullable": true
+          },
+          "limitations": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.export": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "format_version": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "content_sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "number"
+          },
+          "artifact": {},
+          "parsed": {},
+          "export": {},
+          "method": {
+            "type": "string"
+          },
+          "measured": {
+            "type": "boolean"
+          },
+          "hardware": {
+            "type": "boolean"
+          },
+          "claimable": {
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "type": "string"
+          },
+          "limitations": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.artifact": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "number"
+          },
+          "content_b64": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.bundle": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "manifest_hash": {
+            "type": "string"
+          },
+          "entry_count": {
+            "type": "number"
+          },
+          "total_bytes": {
+            "type": "number"
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {}
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.cost": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "estimated": {},
+          "cheaper_estimate": {
+            "type": "string"
+          },
+          "break_even_qpu_usd_per_second": {
+            "type": "number",
+            "nullable": true
+          },
+          "classical": {},
+          "quantum": {},
+          "assumptions": {
+            "type": "array",
+            "items": {}
+          },
+          "limitations": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.protocolCheck": {
+        "type": "object",
+        "required": [
+          "success",
+          "ok",
+          "consistent",
+          "allowed"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "consistent": {
+            "type": "boolean"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string"
+          },
+          "expected_policy_hash": {
+            "type": "string"
+          },
+          "policy_hashes": {
+            "type": "array",
+            "items": {}
+          },
+          "protocol_diff": {}
+        }
+      },
+      "chemistry.mlip": {
+        "type": "object",
+        "required": [
+          "success",
+          "ok"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "model_hash": {
+            "type": "string"
+          },
+          "training_count": {
+            "type": "number"
+          },
+          "predictions": {
+            "type": "array",
+            "items": {}
+          },
+          "quantum_kernel": {},
+          "advisory_only": {
+            "type": "boolean"
+          },
+          "anchored": {
+            "type": "boolean"
+          },
+          "measured": {
+            "type": "boolean"
+          },
+          "hardware": {
+            "type": "boolean"
+          },
+          "claimable": {
+            "type": "boolean"
+          },
+          "limitations": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.workerBatch": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "worker_mode": {
+            "type": "string"
+          },
+          "distributed": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "number"
+          },
+          "ok_count": {
+            "type": "number"
+          },
+          "failed_count": {
+            "type": "number"
+          },
+          "results": {
+            "type": "array",
+            "items": {}
+          },
+          "operation": {
+            "type": "string"
+          },
+          "energy_hartree": {
+            "type": "number"
+          },
+          "dim": {
+            "type": "number"
+          },
+          "iterations": {
+            "type": "number"
+          },
+          "exact_full_spectrum": {
+            "type": "boolean"
+          },
+          "residual_norm": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.publicationBuild": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "bundle": {},
+          "bundle_sha256": {
+            "type": "string"
+          },
+          "signed": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.publicationVerify": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "signature_verified": {
+            "type": "boolean"
+          },
+          "bundle_verified": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array",
+            "items": {}
+          },
+          "schema": {
+            "type": "string"
+          },
+          "signed": {
+            "type": "boolean"
+          },
+          "bundle_sha256": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.publicationSign": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "signed_bundle": {},
+          "bundle_sha256": {
+            "type": "string"
+          },
+          "signature_domain": {
+            "type": "string"
+          },
+          "signature": {},
+          "signer_ed25519_pubkey_hex": {
+            "type": "string"
+          },
+          "signer_mldsa65_pubkey_hex": {
+            "type": "string"
+          },
+          "kid": {
+            "type": "string"
+          },
+          "ledger_event_id": {
+            "type": "number"
+          },
+          "signature_verified": {
+            "type": "boolean"
+          },
+          "measured": {
+            "type": "boolean"
+          },
+          "hardware": {
+            "type": "boolean"
+          },
+          "claimable": {
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "type": "string"
+          },
+          "limitations": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          }
+        }
+      },
+      "chemistry.solver": {
+        "type": "object",
+        "required": [
+          "success"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "schema_version": {
+            "type": "string"
+          },
+          "evidence_class": {
+            "type": "string"
+          },
+          "measured": {
+            "type": "boolean"
+          },
+          "simulated": {
+            "type": "boolean"
+          },
+          "hardware": {
+            "type": "boolean"
+          },
+          "claimable": {
+            "type": "boolean"
+          },
+          "provenance_schema": {
+            "type": "string"
+          },
+          "deterministic_result_sha256": {
+            "type": "string"
+          },
+          "problem_hash": {
+            "type": "string"
+          },
+          "environment_hash": {
+            "type": "string"
+          },
+          "active_space_policy_hash": {
+            "type": "string"
+          },
+          "artifact_manifest_hash": {
+            "type": "string"
+          },
+          "artifact_manifest": {
+            "type": "array",
+            "items": {}
+          },
+          "limitations": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "allowed": {
+            "type": "boolean"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "blockers": {
+            "type": "array",
+            "items": {}
+          },
+          "checks": {},
+          "circuit": {}
+        }
+      },
+      "system.health": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "built_at": {
+            "type": "string"
+          },
+          "disk_level": {
+            "type": "string"
+          },
+          "disk_avail_bytes": {
+            "type": "string"
+          },
+          "disk_reason": {
+            "type": "string"
+          }
+        }
+      },
+      "system.ready": {
+        "type": "object",
+        "required": [
+          "ready"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "degraded_capabilities": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "literature.map.status": {
+        "type": "object",
+        "required": [
+          "lacuna_enabled",
+          "air_gapped"
+        ],
+        "properties": {
+          "lacuna_enabled": {
+            "type": "boolean"
+          },
+          "lacuna_env_opt_in": {
+            "type": "boolean"
+          },
+          "air_gapped": {
+            "type": "boolean"
+          },
+          "default_posture": {
+            "type": "string"
+          },
+          "lacuna_default_posture": {
+            "type": "string"
+          },
+          "redaction_active": {
+            "type": "boolean"
+          },
+          "grounding_redaction_active": {
+            "type": "boolean"
+          },
+          "grounding_air_gap_enforced": {
+            "type": "boolean"
+          },
+          "cache_ttl_hours": {
+            "type": "number"
+          },
+          "quantum_rerank": {
+            "type": "boolean"
+          },
+          "bridge_connected": {
+            "type": "boolean"
+          },
+          "grounding_sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "alien_sampler_ready": {
+            "type": "boolean"
+          },
+          "mcp_literature_tools": {
+            "type": "number"
+          }
+        }
+      },
+      "sampler.propose": {
+        "type": "object",
+        "required": [
+          "tenant_id",
+          "atoms",
+          "proposals"
+        ],
+        "properties": {
+          "tenant_id": {
+            "type": "string"
+          },
+          "atom_count": {
+            "type": "number"
+          },
+          "document_count": {
+            "type": "number"
+          },
+          "beta": {
+            "type": "number"
+          },
+          "atoms": {
+            "type": "array",
+            "items": {}
+          },
+          "proposals": {
+            "type": "array",
+            "items": {}
+          },
+          "vendi_diversity": {
+            "type": "number"
+          },
+          "corpus_vendi_diversity": {
+            "type": "number"
+          },
+          "unique_document_ratio": {
+            "type": "number"
+          },
+          "mean_cognitive_availability": {
+            "type": "number"
+          },
+          "mode_collapse_warning": {
+            "type": "boolean"
+          },
+          "mode_collapse_reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "campaign.flight_recorder": {
+        "type": "object",
+        "required": [
+          "ok",
+          "session_id",
+          "terminal_verdict"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "terminal_verdict": {
+            "type": "string"
+          },
+          "spent_usd": {
+            "type": "number"
+          },
+          "spend_limit_usd": {
+            "type": "number"
+          },
+          "duration_seconds": {
+            "type": "number"
+          },
+          "step_count": {
+            "type": "number"
+          },
+          "total_events": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "stop_reason": {
+            "type": "string"
+          },
+          "last_claims": {
+            "type": "array",
+            "items": {}
+          },
+          "recent_events": {
+            "type": "array",
+            "items": {}
+          },
+          "campaign_state": {},
+          "domain_best": {}
+        }
+      },
+      "proposal.detail": {
+        "type": "object",
+        "required": [
+          "ok",
+          "proposal"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "proposal": {}
+        }
+      },
+      "job.direct": {
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "status_code": {
+            "type": "number"
+          },
+          "job_type": {
+            "type": "string"
+          },
+          "params_json": {},
+          "result_json": {},
+          "created_at": {
+            "type": "string"
+          },
+          "completed_at": {
+            "type": "string"
+          },
+          "compiler_used": {
+            "type": "string"
+          },
+          "fallback_estimate": {
+            "type": "boolean"
+          },
+          "mandate_ref": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "need": {},
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "job.cancel": {
+        "type": "object",
+        "required": [
+          "job_id",
+          "cancelled"
+        ],
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "cancelled": {
+            "type": "boolean"
+          },
+          "already_terminal": {
+            "type": "boolean"
+          },
+          "job": {}
+        }
+      },
+      "job.resolve": {
+        "type": "object",
+        "required": [
+          "status",
+          "job"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "job": {}
+        }
+      },
+      "loop.register": {
+        "type": "object",
+        "required": [
+          "id",
+          "session_id",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "step_count": {
+            "type": "number"
+          },
+          "max_steps": {
+            "type": "number"
+          }
+        }
+      },
+      "memory.consolidate": {
+        "type": "object",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "moved": {},
+          "count": {
+            "type": "number"
+          }
+        }
+      },
+      "crypto.audit.create": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "dedup": {
+            "type": "boolean"
+          },
+          "report": {},
+          "ledger_event": {
+            "type": "number"
+          }
+        }
+      },
+      "harnesses.list": {
+        "type": "object",
+        "required": [
+          "harnesses"
+        ],
+        "properties": {
+          "harnesses": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "missions.schemas": {
+        "type": "object",
+        "required": [
+          "schemas",
+          "domains"
+        ],
+        "properties": {
+          "schemas": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "llm.route": {
+        "type": "object",
+        "required": [
+          "role",
+          "model",
+          "provider"
+        ],
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "a2a.rpc": {
+        "type": "object",
+        "required": [
+          "jsonrpc"
+        ],
+        "properties": {
+          "jsonrpc": {
+            "type": "string"
+          },
+          "id": {},
+          "result": {},
+          "error": {}
+        }
+      },
+      "a2a.challenge": {
+        "type": "object",
+        "required": [],
+        "properties": {
+          "scheme": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "nonce": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          }
+        }
+      },
+      "agent.card": {
+        "type": "object",
+        "required": [
+          "name",
+          "protocols"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "protocols": {},
+          "invariants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "openapi.document": {
+        "type": "object",
+        "required": [
+          "openapi",
+          "paths"
+        ],
+        "properties": {
+          "openapi": {
+            "type": "string"
+          },
+          "info": {},
+          "paths": {},
+          "components": {}
+        }
+      },
+      "observatory.webhook": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "attributed": {
+            "type": "boolean"
+          },
+          "resolved": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "operation_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        }
+      },
+      "operations.status": {
+        "type": "object",
+        "required": [
+          "request_id",
+          "status"
+        ],
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "status_code": {
+            "type": "number"
+          },
+          "rail": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "receipt": {}
+        }
+      },
+      "mandates.pqc_key": {
+        "type": "object",
+        "required": [
+          "fingerprint",
+          "kid",
+          "algorithm"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "kid": {
+            "type": "string"
+          },
+          "alg": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "x25519_pk": {
+            "type": "string"
+          },
+          "mlkem768_pk": {
+            "type": "string"
+          },
+          "recipient": {},
+          "encapsulation_key_hex": {
+            "type": "string"
+          },
+          "legacy_fingerprint": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "standard": {
+            "type": "string"
+          }
+        }
+      },
+      "mandates.pqc_verify": {
+        "type": "object",
+        "required": [
+          "valid"
+        ],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "tenant_id": {
+            "type": "string"
+          },
+          "job_hash": {
+            "type": "string"
+          },
+          "pqc_verified": {
+            "type": "boolean"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "dual_verified": {
+            "type": "boolean"
+          },
+          "receipt": {},
+          "recipient_fingerprint": {
+            "type": "string"
+          },
+          "recipient_kid": {
+            "type": "string"
+          },
+          "algorithm": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "codesign.tq": {
+        "type": "object",
+        "required": [
+          "toffoli",
+          "qubits",
+          "kappa",
+          "tq"
+        ],
+        "properties": {
+          "toffoli": {
+            "type": "number"
+          },
+          "qubits": {
+            "type": "number"
+          },
+          "kappa": {
+            "type": "number"
+          },
+          "tq": {
+            "type": "number"
+          },
+          "golden_check": {
+            "type": "boolean"
+          }
+        }
+      },
+      "codesign.frontier": {
+        "type": "object",
+        "required": [
+          "kappa",
+          "entries"
+        ],
+        "properties": {
+          "kappa": {
+            "type": "number"
+          },
+          "cells": {
+            "type": "number"
+          },
+          "best": {},
+          "entries": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "codesign.run": {
+        "type": "object",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {}
+        }
+      },
+      "codesign.pack_promote": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "ledger_event_recorded": {
+            "type": "boolean"
+          },
+          "resolved_refs": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "codesign.qec_joint": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "krylov.solve": {
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "energy": {
+            "type": "number"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "mitigation.apply": {
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "energy": {
+            "type": "number"
+          },
+          "mitigated_energy": {
+            "type": "number"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "cost.settle": {
+        "type": "object",
+        "required": [
+          "settled"
+        ],
+        "properties": {
+          "settled": {
+            "type": "boolean"
+          },
+          "simulated": {
+            "type": "boolean"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "hf.download.detail": {
+        "type": "object",
+        "required": [
+          "ok",
+          "task"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "task": {}
+        }
+      },
+      "ucan.grants.list": {
+        "type": "object",
+        "required": [
+          "grants",
+          "count"
+        ],
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {}
+          },
+          "count": {
+            "type": "number"
+          }
+        }
+      },
+      "grants.register": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "root_cid": {
+            "type": "string"
+          },
+          "leaf_cid": {
+            "type": "string"
+          },
+          "granting_tenant": {
+            "type": "string"
+          },
+          "target_tenant": {
+            "type": "string"
+          },
+          "max_budget_usd": {
+            "type": "number"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ledger_receipt": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "grants.revoke": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "root_cid": {
+            "type": "string"
+          },
+          "leaf_cid": {
+            "type": "string"
+          },
+          "ledger_receipt": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
         }
       }
     }

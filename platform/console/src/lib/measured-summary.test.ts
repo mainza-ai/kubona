@@ -89,7 +89,8 @@ describe('summarizeJob QEC coverage', () => {
     }));
     expect(sqd).toContain('offline SQD');
     expect(sqd).toContain('ext');
-    expect(sqd).toContain('claimable');
+    expect(sqd).toContain('simulated, not claimable');
+    expect(sqd).not.toContain('· claimable');
   });
 
   it('returns null when the required measurement is absent', () => {

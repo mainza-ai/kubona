@@ -32,6 +32,19 @@ status: living
 > running host local LLM. Full evidence and severity register: [[live-functional-audit-2026-12-20]].
 > Implementation work packages L-01…L-11: [[live-audit-remediation-plan-2026-12-20]]. No QPU/cloud
 > compute spend occurred; existing external blockers remain unchanged.
+> ⚑ Update (2026-12-20, remediation pass): L-01…L-11 implementation is
+> landing on `develop` — MCP service scopes/rotation, real-bridge chemistry
+> envelope handling, unified offline claim policy + publication self-check,
+> host-alias local LLM transport + per-probe discovery/doctor diagnostics,
+> complete route OpenAPI coverage gate, stale-calibration fidelity refusal and
+> alias resolution, typed `needs_evaluation` routing with bounded live eval,
+> and quiet anonymous local-private Console. Current generated counts:
+> **225** route patterns, **299** OpenAPI paths / **357** operations, **62**
+> Go packages / **1,597** Go tests, **313** Python + **10** bridge test files,
+> **239** console test files / **1,364** cases, **36** Rust tests, **9** MCP
+> servers / **96** tools, **213** wiki pages, ledger schema **36**. L-04 live
+> deployment reconciliation remains the operator/live action tracked in the
+> plan; no QPU/cloud spend occurred and external blockers are unchanged.
 
 > ⚑ Update (2026-12-20): **quantum chemistry frontier continuation (current pass).**
 > `origin/develop` adds production-grade slices: open-shell generalized
@@ -283,7 +296,7 @@ ledger receipt, a cited anchor), never to an assertion.
 2. **The architecture decouples peripheral protocols from a Capability Core** — [[protocol-strategy]]:
    the core houses hardware cost governance, provider federation, QIR compilation, and the
    provenance ledger. External access is provided via thin edge adapters: [[mcp-and-context-flooding|MCP]]
-   (2026-07-28 stateless core; 9 servers / 69 tools over unified `stdio` and standard Streamable HTTP
+   (2026-07-28 stateless core; 9 servers / 96 tools over unified `stdio` and standard Streamable HTTP
    `POST /mcp?profile=...` with server `instructions`, `kubona://` Resources, and workflow Prompts,
    paired with 6 CI-verified external skills under `skills/kubona*`), [[a2a|A2A]] for inter-agent
    delegation (advertised at `/.well-known/agent.json`, alongside `/api/openapi.json` and `/llms.txt`),

@@ -1498,9 +1498,9 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleFidelity(w http.ResponseWriter, r *http.Request) {
-	device := r.URL.Query().Get("device")
-	if device == "" {
-		device = "ibm_heron"
+	requested := strings.TrimSpace(r.URL.Query().Get("device"))
+	if requested == "" {
+		requested = "ibm_heron"
 	}
 	depthStr := r.URL.Query().Get("depth")
 	depth, _ := strconv.Atoi(depthStr)
@@ -1513,13 +1513,63 @@ func (s *Server) handleFidelity(w http.ResponseWriter, r *http.Request) {
 		twoQGates = 8
 	}
 
+	// Resolve concrete provider backend ids (e.g. ibm_fez/ibm_kingston) to
+	// their calibrated device profile; ship the requested + resolved names so
+	// catalog-vs-provider naming is explicit instead of silently confusing.
+	resolved := requested
+	isSimulator := requested == "local-simulator" || requested == "qiskit-aer-simulator"
+	if requested == "qiskit-aer-simulator" {
+		resolved = "local-simulator"
+	} else if dev, derr := fidelity.ResolveDeviceForBackend(requested); derr == nil {
+		resolved = dev
+	}
 	// T-02: honesty over precision. No probe runs on this path, so the
 	// assessment routes through the dispatch-grade floor-only gate
 	// instead of a hardcoded 0.94 "measurement". The response carries
 	// probe_run:false — a zero measured_clifford beside it reads as
 	// "not measured", never as a 0.0 probe.
-	assessment := s.fidelityGate.EvaluateAdmissionFloorOnly(device, depth, twoQGates)
-	writeJSON(w, http.StatusOK, assessment)
+	assessment := s.fidelityGate.EvaluateAdmissionFloorOnly(resolved, depth, twoQGates)
+	raw, err := json.Marshal(assessment)
+	if err != nil {
+		WriteAPIError(w, "internal", "fidelity assessment encoding failed", nil)
+		return
+	}
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil || body == nil {
+		WriteAPIError(w, "internal", "fidelity assessment encoding failed", nil)
+		return
+	}
+	body["requested_device"] = requested
+	body["resolved_device"] = resolved
+	body["calibration_max_age_hours"] = fidelity.MaxCalibrationAgeHours()
+	fresh := false
+	admissionReady := false
+	if isSimulator {
+		fresh = true
+		admissionReady = assessment.Decision == fidelity.DecisionAdmit
+		body["calibration_fresh"] = true
+		body["calibration_source"] = "simulator"
+	} else if prof, ok := s.fidelityGate.Profile(resolved); ok {
+		ageHours, isFresh := fidelity.ProfileCalibrationFresh(prof, time.Now())
+		fresh = isFresh
+		body["calibration_at"] = prof.CalibratedAt
+		body["calibration_age_hours"] = ageHours
+		body["calibration_fresh"] = isFresh
+		body["calibration_source"] = prof.Source
+		body["calibration_version"] = prof.Version
+		if !isFresh {
+			body["decision"] = string(fidelity.DecisionRefuse)
+			body["reason"] = fmt.Sprintf("Calibration for %s is stale or undated (age %.1fh > %.1fh max); refusing spend authorization", resolved, ageHours, fidelity.MaxCalibrationAgeHours())
+			body["recommended_action"] = "Refresh live calibration via POST /api/fleet/calibration/refresh before spend authorization"
+		} else if assessment.Decision == fidelity.DecisionAdmit {
+			admissionReady = true
+		}
+	} else {
+		body["calibration_fresh"] = false
+		body["calibration_error"] = "no calibration profile for device " + resolved
+	}
+	body["admission_ready"] = admissionReady && fresh
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (s *Server) handleEpistemics(w http.ResponseWriter, r *http.Request) {

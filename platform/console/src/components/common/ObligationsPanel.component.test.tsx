@@ -3,14 +3,21 @@ import { render } from 'vitest-browser-react';
 import React from 'react';
 import { ObligationsPanel } from './ObligationsPanel';
 import { resetSharedResourcesForTests } from '@/domain/shared-resource';
+import { setAuthPhase } from '@/domain/auth-state';
 
 const row = {
   id: 'ob-1234567890', subject_kind: 'mandate', subject_id: 'm-1', owner: 'session:s1',
   disposition: 'open', required_cases: [], required_authorities: [], close_ready: true, close_reasons: [],
 };
 
-beforeEach(() => resetSharedResourcesForTests());
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  setAuthPhase('authenticated');
+  resetSharedResourcesForTests();
+});
+afterEach(() => {
+  setAuthPhase('anonymous');
+  vi.unstubAllGlobals();
+});
 
 describe('ObligationsPanel in a real browser', () => {
   it('lists an open obligation and triggers server closure', async () => {
