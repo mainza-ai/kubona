@@ -3163,7 +3163,7 @@
       },
       "server": "science",
       "verdict": "keep",
-      "trust_property": "Bounded gas-phase NVE AIMD (RHF/ROHF, adiabatic TDA/TDHF, or closed-shell singlet SA-CASSCF FSSH surface hopping with derivative couplings/ETFs and energy-conserving hops, optional deterministic multi-trajectory ensemble; classic simulation only, claimable=false).",
+      "trust_property": "Bounded gas-phase NVE/Langevin AIMD (RHF/ROHF, adiabatic TDA/TDHF, or closed-shell singlet SA-CASSCF FSSH surface hopping with derivative couplings/ETFs and energy-conserving hops, optional deterministic multi-trajectory ensemble <=8 and Langevin thermostat; classic simulation only, claimable=false).",
       "error_codes": [
         "bad_request",
         "unauthorized",
