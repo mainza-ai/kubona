@@ -81,6 +81,8 @@ export async function mockApi(
     obligations?: number;
     workbench?: boolean;
     workbenchView?: { view_revision: number; view: Record<string, unknown> };
+    /** Simulate a signed-in lab session so protected projections fetch. */
+    authenticated?: boolean;
   } = {},
 ) {
   await page.route('**/api/**', async (route: Route) => {
@@ -89,7 +91,7 @@ export async function mockApi(
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     if (path === '/api/config') return json({ apiUrl: BASE, workbench: counts.workbench ?? true });
     if (path === '/api/sessions') return json({ sessions: [session()] });
-    if (path === '/api/auth/whoami') return json({ authenticated: false });
+    if (path === '/api/auth/whoami') return json({ authenticated: counts.authenticated === true });
     if (path === '/api/sessions/perf-session') return json(session());
     if (path === '/api/loops') return json({ loops: loops(counts.loops) });
     if (path === '/api/jobs') {

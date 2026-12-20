@@ -49,7 +49,7 @@ async function measureWorkbench(page: Page, counts: { loops: number; jobs: numbe
     }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await mockApi(page, counts);
+  await mockApi(page, { ...counts, authenticated: true });
   await page.goto('/');
   const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();

@@ -15,7 +15,7 @@ async function audit(page: Page, label: string) {
 }
 
 test('dense workbench canvas and list remain WCAG A/AA clean and ship worker-src self CSP', async ({ page }) => {
-  await mockApi(page);
+  await mockApi(page, { authenticated: true });
   const response = await page.goto('/');
   expect(response).not.toBeNull();
   const csp = response!.headers()['content-security-policy'] ?? '';
@@ -32,7 +32,7 @@ test('dense workbench canvas and list remain WCAG A/AA clean and ship worker-src
 });
 
 test('accessibility axes (light, high contrast, compact, reduced motion) remain WCAG A/AA clean', async ({ page }) => {
-  await mockApi(page, { loops: 4, jobs: 4, obligations: 2 });
+  await mockApi(page, { loops: 4, jobs: 4, obligations: 2 , authenticated: true });
   await page.goto('/');
   const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();
@@ -86,7 +86,7 @@ test('accessibility axes (light, high contrast, compact, reduced motion) remain 
 });
 
 test('settings workspace is WCAG A/AA clean', async ({ page }) => {
-  await mockApi(page, { loops: 2, jobs: 2, obligations: 1 });
+  await mockApi(page, { loops: 2, jobs: 2, obligations: 1 , authenticated: true });
   await page.goto('/?surface=mesh&tab=settings');
   await expect(page.getByTestId('settings-nav')).toBeVisible();
   await expect(page.getByText('Sovereign Intelligence Configuration')).toBeVisible();
@@ -97,7 +97,7 @@ test('Light theme inversion, hover opacity invariance, zero card overlap, and zo
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
-  await mockApi(page, { loops: 4, jobs: 4, obligations: 2 });
+  await mockApi(page, { loops: 4, jobs: 4, obligations: 2 , authenticated: true });
   await page.goto('/');
   const workbench = page.locator('[data-testid="workbench"]:visible').first();
   await expect(workbench).toBeVisible();
@@ -247,6 +247,7 @@ test('Light theme inversion, hover opacity invariance, zero card overlap, and zo
 
 test('Workbench auto-frames off-screen saved cameras and Fit keeps top cards inside viewport', async ({ page }) => {
   await mockApi(page, {
+    authenticated: true,
     loops: 4,
     jobs: 12,
     obligations: 2,
@@ -288,7 +289,7 @@ test('Workbench auto-frames off-screen saved cameras and Fit keeps top cards ins
 });
 
 test('Copilot drawer resizes horizontally and stays inside the viewport', async ({ page }) => {
-  await mockApi(page, { loops: 2, jobs: 2, obligations: 1 });
+  await mockApi(page, { loops: 2, jobs: 2, obligations: 1 , authenticated: true });
   await page.goto('/');
   await page.getByRole('button', { name: /Inspector/ }).first().click();
   await page.getByRole('tab', { name: 'Copilot' }).click();

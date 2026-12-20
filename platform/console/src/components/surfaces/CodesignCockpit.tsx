@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { API_BASE, apiFetch, authHeaders, createSessionDiscoveryClaim, evaluateCodesignArtifact, evaluateCodesignBatch, fetchCodesignPacks, fetchCodesignRuns, fetchCodesignVerified, fetchSessions, rerunCodesignProposal, runFamilySearch, scoreCodesignBudget } from '@/lib/api';
+import { API_BASE, apiFetch, authHeaders, createSessionDiscoveryClaim, evaluateCodesignArtifact, evaluateCodesignBatch, fetchCodesignPacks, fetchCodesignRuns, fetchCodesignVerified, fetchSessions, hasOperatorBearer, rerunCodesignProposal, runFamilySearch, scoreCodesignBudget } from '@/lib/api';
+import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
 import type { CodesignBudgetResult, CodesignFamiliesResult, CodesignFrontierResult, CodesignPacksResult, CodesignRerunResult, CodesignVerifiedResult } from '@/lib/api';
 import type { Session } from '@/types';
 import { Chart } from '@/components/data/LazyChart';
@@ -81,6 +82,14 @@ export function artifactToQasm(artifact: unknown): string {
 }
 
 export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {}) {
+  const authPhase = useAuthPhase();
+  const multiLabRequired = useMultiLabAuthRequired();
+  // Session-scoped receipts/jobs/QEC reads are open in single-lab local mode
+  // but require a real identity in multi-lab; never fire anonymous 401s.
+  const canReadScoped =
+    !multiLabRequired ||
+    authPhase === 'authenticated' ||
+    (typeof hasOperatorBearer === 'function' && hasOperatorBearer());
   const [toffoli, setToffoli] = useState('5');
   const [qubits, setQubits] = useState('10');
   const [kappa, setKappa] = useState('1');
@@ -220,20 +229,31 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
       if (out.ok) setPacks(out.result);
       else setPacksError(out.error);
     });
-    fetchSessions().then((list) => {
-      if (!live) return;
-      setRerunSessions(list);
-      setRerunSessionId((cur) => cur || list[0]?.id || '');
-    });
+    if (canReadScoped) {
+      fetchSessions().then((list) => {
+        if (!live) return;
+        setRerunSessions(list);
+        setRerunSessionId((cur) => cur || list[0]?.id || '');
+      });
+    } else {
+      queueMicrotask(() => {
+        if (!live) return;
+        setRerunSessions([]);
+        setRerunSessionId('');
+      });
+    }
     return () => {
       live = false;
     };
-  }, []);
+  }, [canReadScoped]);
 
   // PC-5: Hydrate durable codesign_runs on mount and whenever active session changes.
   useEffect(() => {
     const activeSid = (sessionId || rerunSessionId || '').trim();
-    if (!activeSid) return;
+    if (!activeSid || !canReadScoped) {
+      if (!canReadScoped) queueMicrotask(() => setRecentRuns([]));
+      return;
+    }
     let live = true;
     void fetchCodesignRuns(activeSid).then((r) => {
       if (live && r.ok) setRecentRuns(r.runs);
@@ -241,7 +261,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
     return () => {
       live = false;
     };
-  }, [sessionId, rerunSessionId]);
+  }, [canReadScoped, sessionId, rerunSessionId]);
 
   const parseKappa = (): number | null => {
     const k = Number(kappa);
@@ -682,7 +702,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   };
 
   useEffect(() => {
-    if (!sessionId) { queueMicrotask(() => { setQecJoint([]); setSettledJobs([]); }); return; }
+    if (!sessionId || !canReadScoped) { queueMicrotask(() => { setQecJoint([]); setSettledJobs([]); }); return; }
     let alive = true;
     void fetchQecRuns({ session_id: sessionId, limit: 12 }).then((runs) => {
       if (alive) setQecJoint(runs);
@@ -691,7 +711,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
       if (alive) setSettledJobs(rows.filter((j) => j.status === 'completed'));
     }).catch(() => {});
     return () => { alive = false; };
-  }, [sessionId]);
+  }, [canReadScoped, sessionId]);
 
   const frontierSpec: ChartSpec | undefined =
     frontier && frontier.entries.length > 0
