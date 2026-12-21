@@ -1863,6 +1863,11 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 	if hookErrorWarning != "" {
 		notes += "; " + hookErrorWarning
 	}
+	recKind := strings.TrimSpace(strField(res, "kind"))
+	if recKind == "" {
+		recKind = j.JobType
+	}
+	recThreshold, _ := res["threshold"].(float64)
 	rec := ledger.QecRunRecord{
 		RunID:                "qec_" + j.ID,
 		SessionID:            j.SessionID,
@@ -1870,9 +1875,13 @@ func (r *Runner) recordSettledQecRun(j *Job) {
 		ParentRunID:          parentRunID,
 		CodeCanonicalHash:    codeHash,
 		CodeFamily:           family,
+		Kind:                 recKind,
+		CodeName:             strings.TrimSpace(strField(res, "code_name")),
+		Threshold:            recThreshold,
 		N:                    codeN,
 		K:                    kVal,
 		DProved:              dProved,
+		DKind:                dKind,
 		CircuitQubits:        circuitQubits,
 		DCirc:                dCirc,
 		ScheduleID:           schedID,

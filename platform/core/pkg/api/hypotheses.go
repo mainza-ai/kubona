@@ -70,6 +70,11 @@ func (s *Server) handleHypothesisRoute(w http.ResponseWriter, r *http.Request, s
 				WriteAPIError(w, "internal", "hypothesis list failed", nil)
 				return
 			}
+			var campaign agents.CampaignState
+			if raw, cerr := s.ledger.GetCampaignState(sessionID); cerr == nil && len(raw) > 0 {
+				_ = json.Unmarshal(raw, &campaign)
+			}
+			annotateHypothesisPlanability(&campaign, items)
 			writeJSON(w, http.StatusOK, map[string]any{"hypotheses": items})
 		case http.MethodPost:
 			s.handleHypothesisGenerate(w, r, sessionID, sess.TenantID)
@@ -294,6 +299,7 @@ func (s *Server) handleHypothesisGenerate(w http.ResponseWriter, r *http.Request
 		WriteAPIError(w, "internal", "hypothesis event failed: "+err.Error(), nil)
 		return
 	}
+	annotateHypothesisPlanability(&campaign, stored)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"hypotheses": stored, "llm": llmInfo, "deduplicated": duplicates,
 		"gate_rejected": len(gateRejected), "gate_reasons": gateRejected,

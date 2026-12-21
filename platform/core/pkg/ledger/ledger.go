@@ -121,10 +121,11 @@ func OpenLedgerReadOnly(dbPath string) (*Ledger, error) {
 // 34 = manuscript artifact at-rest envelope metadata (encoding/kid/plain_size);
 // 35 = optional SLH-DSA archival co-signature on transparency checkpoints;
 // 36 = qec_runs.logical_error_rate/ci_low/ci_high nullable (non-shot proofs
-// store NULL, never a fabricated zero; pre-36 tables rebuilt in place).
+// store NULL, never a fabricated zero; pre-36 tables rebuilt in place);
+// 37 = qec_runs kind/code_name/threshold normalization for QEC projections.
 // Each bump makes an existing ledger take a verified pre-migration snapshot
 // before the additive DDL, which is the production upgrade invariant.
-const CurrentSchemaVersion = 36
+const CurrentSchemaVersion = 37
 
 const schemaMigrationsDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
 	version INTEGER PRIMARY KEY,
@@ -1005,6 +1006,10 @@ func migrateLegacySchema(db *sql.DB) error {
 		`ALTER TABLE qec_runs ADD COLUMN provenance_tier TEXT NOT NULL DEFAULT 'server_measured'`,
 		`ALTER TABLE qec_runs ADD COLUMN job_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE qec_runs ADD COLUMN baseline_run_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE qec_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'qec_run'`,
+		`ALTER TABLE qec_runs ADD COLUMN code_name TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE qec_runs ADD COLUMN threshold REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE qec_runs ADD COLUMN d_kind TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE lab_claims ADD COLUMN provenance_tier TEXT NOT NULL DEFAULT 'server_measured'`,
 		`ALTER TABLE lab_claims ADD COLUMN verified_run_ids_json TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE experiment_plans ADD COLUMN spec_sha256 TEXT NOT NULL DEFAULT ''`,

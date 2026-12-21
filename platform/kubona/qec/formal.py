@@ -238,7 +238,17 @@ def export_drat_distance_certificate(
     cnf_sha256 = hash_sha256_hex(dimacs_x.encode("utf-8"))
     cnf_z_sha256 = hash_sha256_hex(dimacs_z.encode("utf-8"))
     return {
-        "schema": "kubona-drat-certificate-bundle-v2",
+        "schema": "kubona-drat-proof-obligation-bundle-v2",
+        "obligation_schema": "kubona-drat-proof-obligation-v2",
+        "proof_status": "obligation_only",
+        "proof_verified": False,
+        "proof_sha256": None,
+        "obligation_only": True,
+        "obligation_note": (
+            "This is a real DIMACS-CNF proof OBLIGATION (UNSAT iff distance > refute_weight_le); "
+            "no DRAT proof has been generated or verified. Run cadical/kissat + drat-trim and attach "
+            "the verified proof hash before claiming a machine-checked proof."
+        ),
         "claim_id": claim_id,
         "n": n,
         "k": k,

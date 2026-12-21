@@ -179,3 +179,40 @@ type SpendRecord struct {
 	CeilingTokens     int
 	Unmetered         bool
 }
+
+// BuildSpendEventPayload converts one provider spend record into the
+// ledger event payload used by every metered completion path (server and CLI).
+// Single source: the same token fields and heuristic estimate are recorded
+// wherever a cloud call is made.
+func BuildSpendEventPayload(settings *Settings, rec SpendRecord) map[string]any {
+	payload := map[string]any{
+		"provider": rec.Provider, "model": rec.Model,
+		"prompt_tokens": rec.PromptTokens, "completion_tokens": rec.CompletionTokens,
+		"cached_input_tokens": rec.CachedInputTokens, "cache_write_tokens": rec.CacheWriteTokens,
+		"usage_reported": rec.UsageReported, "heuristic": true,
+	}
+	if rec.CeilingApplied {
+		// W0.19: tokens unknown, ceiling billed at the output rate.
+		est, ok := EstimateCeilingCostUSD(ProviderType(rec.Provider), rec.Model, rec.CeilingTokens)
+		payload["ceiling_applied"] = true
+		payload["ceiling_tokens"] = rec.CeilingTokens
+		if ok {
+			payload["estimated_usd"] = est
+		} else {
+			payload["estimated_usd"] = nil
+		}
+	} else if rec.Unmetered {
+		// Streams with no usage and no ceiling: flagged, never
+		// zero-priced. The budget gate trips on these when capped.
+		payload["unmetered"] = true
+		payload["estimated_usd"] = nil
+	} else {
+		est, ok := EstimateCostUSDForSettings(settings, ProviderType(rec.Provider), rec.Model, rec.PromptTokens, rec.CompletionTokens, rec.CachedInputTokens, rec.CacheWriteTokens)
+		if ok {
+			payload["estimated_usd"] = est
+		} else {
+			payload["estimated_usd"] = nil
+		}
+	}
+	return payload
+}

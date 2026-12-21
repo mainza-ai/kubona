@@ -1,6 +1,6 @@
 package api
 
-// Archival bundle exports (RO-Crate 1.1 ZIP, arXiv .tar.gz, Zenodo .zip) and
+// Archival bundle exports (RO-Crate 1.2 ZIP, arXiv .tar.gz, Zenodo .zip) and
 // revision diffing for manuscripts (Waves P4 & P5: P-18, P-22).
 
 import (
@@ -119,6 +119,7 @@ func (s *Server) serveROCrateZIP(w http.ResponseWriter, sessionID string, ms *le
 		WriteAPIError(w, "internal", "RO-Crate ZIP assembly failed: "+err.Error(), nil)
 		return
 	}
+	s.setFAIRSignpostingHeaders(w, sessionID, ms)
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", ms.ID+"_ro-crate.zip"))
 	w.WriteHeader(http.StatusOK)
@@ -266,17 +267,31 @@ func buildZenodoMetadata(ms *ledger.Manuscript, track string) map[string]any {
 		pubDate = time.Unix(ms.SourceDateEpoch, 0).UTC().Format("2006-01-02")
 	}
 
+	related := []map[string]any{}
+	for _, cite := range ms.Citations {
+		doi := normalizeCitationDOI(cite.DOI)
+		identifier := ""
+		if doi != "" {
+			identifier = "https://doi.org/" + doi
+		} else if arxiv := extractCitationArxivID(cite.SourceID, cite.Key); arxiv != "" {
+			identifier = "https://arxiv.org/abs/" + arxiv
+		}
+		if identifier != "" {
+			related = append(related, map[string]any{"relation": "cites", "identifier": identifier})
+		}
+	}
 	return map[string]any{
-		"title":            ms.Title,
-		"upload_type":      "publication",
-		"publication_type": "preprint",
-		"publication_date": pubDate,
-		"description":      ms.Abstract,
-		"access_right":     "open",
-		"license":          license,
-		"creators":         creators,
-		"keywords":         []string{"quantum computing", "reproducible science", "Kubona", track},
-		"notes":            fmt.Sprintf("Kubona manuscript %s (content_hash=%s, build_hash=%s, track=%s)", ms.ID, ms.ContentHash, ms.BuildHash, track),
+		"title":               ms.Title,
+		"upload_type":         "publication",
+		"publication_type":    "preprint",
+		"publication_date":    pubDate,
+		"description":         ms.Abstract,
+		"access_right":        "open",
+		"license":             license,
+		"creators":            creators,
+		"keywords":            []string{"quantum computing", "reproducible science", "Kubona", track},
+		"related_identifiers": related,
+		"notes":               fmt.Sprintf("Kubona manuscript %s (content_hash=%s, build_hash=%s, track=%s)", ms.ID, ms.ContentHash, ms.BuildHash, track),
 	}
 }
 
@@ -375,26 +390,36 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 		hasParts = append(hasParts, map[string]any{"@id": "credit.json"})
 	}
 	if !seen["ro-crate-metadata.json"] {
+		authorRefs, authorNodes := rocrateAuthorGraph(pbBundle)
+		root := map[string]any{
+			"@id":           "./",
+			"@type":         "Dataset",
+			"name":          ms.Title,
+			"description":   ms.Abstract,
+			"datePublished": ms.CreatedAt,
+			"identifier":    ms.ID,
+			"cite-as":       "urn:kubona:manuscript:" + ms.ID,
+			"contentHash":   ms.ContentHash,
+			"license":       manuscriptLicense(ms),
+			"author":        authorRefs,
+			"hasPart":       hasParts,
+		}
+		baseGraph := []map[string]any{
+			{
+				"@id":        "ro-crate-metadata.json",
+				"@type":      "CreativeWork",
+				"conformsTo": map[string]any{"@id": ROCRateProfile1_2},
+				"about":      map[string]any{"@id": "./"},
+			},
+			root,
+		}
+		baseGraph = append(baseGraph, authorNodes...)
 		roCrate := map[string]any{
-			"@context": "https://w3id.org/ro/crate/1.1/context",
-			"@graph": append([]map[string]any{
-				{
-					"@id":        "ro-crate-metadata.json",
-					"@type":      "CreativeWork",
-					"conformsTo": map[string]any{"@id": "https://w3id.org/ro/crate/1.1"},
-					"about":      map[string]any{"@id": "./"},
-				},
-				{
-					"@id":           "./",
-					"@type":         "Dataset",
-					"name":          ms.Title,
-					"description":   ms.Abstract,
-					"datePublished": ms.CreatedAt,
-					"identifier":    ms.ID,
-					"contentHash":   ms.ContentHash,
-					"hasPart":       hasParts,
-				},
-			}, prov.ProvOGraph(pbBundle)...),
+			"@context": []any{
+				ROCRateContext1_2,
+				map[string]any{"prov": "http://www.w3.org/ns/prov#", "kubona": "https://kubona.ai/ns#"},
+			},
+			"@graph": append(baseGraph, prov.ProvOGraph(pbBundle)...),
 		}
 		raw, err := json.MarshalIndent(roCrate, "", "  ")
 		if err != nil {
@@ -433,6 +458,7 @@ func (s *Server) handleManuscriptDepositBundle(w http.ResponseWriter, r *http.Re
 		WriteAPIError(w, "internal", "deposit bundle ZIP failed: "+err.Error(), nil)
 		return
 	}
+	s.setFAIRSignpostingHeaders(w, sessionID, ms)
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", ms.ID+"_zenodo_deposit.zip"))
 	w.WriteHeader(http.StatusOK)

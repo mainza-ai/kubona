@@ -13,6 +13,7 @@ import {
   downloadManuscriptArchive,
   downloadManuscriptArtifact,
   exportManuscriptBundle,
+  fetchManuscriptDetachedSignature,
   fetchFormalVerifications,
   fetchManuscript,
   fetchManuscriptCompleteness,
@@ -27,6 +28,7 @@ import {
   stageManuscriptDeposit,
   updateManuscriptDraft,
   verifyManuscript,
+  verifyManuscriptDetachedSignature,
   type FormalVerificationEntry,
   type ManuscriptCompletenessReport,
   type ManuscriptDetail,
@@ -89,6 +91,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [completeness, setCompleteness] = useState<ManuscriptCompletenessReport | null>(null);
   const [archiveBusy, setArchiveBusy] = useState<string | null>(null);
   const [depositManifest, setDepositManifest] = useState<Record<string, unknown> | null>(null);
+  const [signatureStatus, setSignatureStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [signatureBusy, setSignatureBusy] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftAbstract, setDraftAbstract] = useState('');
@@ -566,6 +570,52 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     const result = await downloadManuscriptArtifact(sessionId, selected.manuscript.id, name);
     if (!result.ok) setError(result.error);
     setBusy(null);
+  };
+
+  const checkDetachedSignature = async () => {
+    if (!sessionId || !selected) return;
+    setSignatureBusy('verify');
+    setSignatureStatus(null);
+    try {
+      const res = await verifyManuscriptDetachedSignature(sessionId, selected.manuscript.id, {});
+      if (!res.ok) {
+        setSignatureStatus({ ok: false, text: `Detached signature verify failed: ${res.error}` });
+        setError(res.error);
+      } else {
+        const d = res.data;
+        setSignatureStatus({
+          ok: d.verified && d.signature_verified && d.files_verified,
+          text: `Detached signature verified=${String(d.verified)} signature_verified=${String(d.signature_verified)} files_verified=${String(d.files_verified)} · manifest sha256 ${String(d.manifest_sha256).slice(0, 16)}… · kid ${String(d.kid || '—')} · trusted_signer=${String(d.trusted_signer)}`,
+        });
+      }
+    } finally {
+      setSignatureBusy(null);
+    }
+  };
+
+  const checkDetachedSignatureTampered = async () => {
+    if (!sessionId || !selected) return;
+    const first = await fetchManuscriptDetachedSignature(sessionId, selected.manuscript.id);
+    if (!first.ok) {
+      setSignatureStatus({ ok: false, text: `Detached signature unavailable: ${first.error}` });
+      setError(first.error);
+      return;
+    }
+    const files = (first.data.manifest as { files?: Array<{ name?: string; sha256?: string }> } | undefined)?.files ?? [];
+    const firstFile = files.find((f) => typeof f.name === 'string');
+    if (!firstFile?.name) {
+      setSignatureStatus({ ok: false, text: 'Detached signature manifest has no artifacts to tamper-check.' });
+      return;
+    }
+    const res = await verifyManuscriptDetachedSignature(sessionId, selected.manuscript.id, {
+      artifact_hashes: { [firstFile.name]: '0'.repeat(64) },
+    });
+    if (!res.ok) {
+      setSignatureStatus({ ok: true, text: `Tampered artifact correctly refused (HTTP ${res.status}): ${res.error}` });
+    } else {
+      setSignatureStatus({ ok: false, text: 'ERROR: tampered artifact hash was accepted by verification.' });
+      setError('Tampered artifact hash was accepted by verification.');
+    }
   };
 
   const resolveAnnotation = async (annotationId: string, status: 'addressed' | 'dismissed') => {
@@ -1181,7 +1231,38 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 {item.label}
               </Button>
             ))}
+            <Button
+              size="compact"
+              variant="secondary"
+              pending={signatureBusy === 'verify'}
+              disabled={selected.manuscript.artifacts.length === 0 || Boolean(signatureBusy)}
+              title="Verify detached Ed25519+ML-DSA-65 signature over every built artifact hash"
+              onClick={() => void checkDetachedSignature()}
+            >
+              Verify detached signature
+            </Button>
+            <Button
+              size="compact"
+              variant="secondary"
+              disabled={selected.manuscript.artifacts.length === 0 || Boolean(signatureBusy)}
+              onClick={() => void checkDetachedSignatureTampered()}
+            >
+              Verify tampered artifact (must fail)
+            </Button>
+            <Button
+              size="compact"
+              variant="ghost"
+              disabled={selected.manuscript.artifacts.length === 0}
+              onClick={() => void downloadArtifact('main.pdf.sig')}
+            >
+              Download main.pdf.sig
+            </Button>
           </div>
+          {signatureStatus && (
+            <p role={signatureStatus.ok ? 'status' : 'alert'} data-testid="detached-signature-status" className={`text-caption break-all ${signatureStatus.ok ? 'text-success' : 'text-danger'}`}>
+              {signatureStatus.text}
+            </p>
+          )}
 
           {completeness && (
             <details className="border border-border rounded-control p-3 text-label bg-surface">

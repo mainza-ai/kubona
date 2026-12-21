@@ -346,6 +346,25 @@ func TestChemistryWorkerBatchRouteValidatesAndForwards(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("bridge batch refusal must 400, got %d: %s", w.Code, w.Body.String())
 	}
+	// Per-task all-failed batch keeps 200 + ordered results with explicit
+	// batch_status/ok/success false (never masquerades as success).
+	fake.runJSON = `{"success":false,"kind":"chemistry_worker_batch","ok":false,"batch_status":"all_failed","error_code":"invalid_request","error":"all 1 worker task(s) failed: bad","count":1,"ok_count":0,"failed_count":1,"results":[{"ok":false,"batch_index":0,"error_code":"invalid_request"}]}`
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, chemAuthReq(http.MethodPost, "/api/chemistry/worker-batch", `{"requests":[{}]}`))
+	if w.Code != http.StatusOK {
+		t.Fatalf("all-failed per-task batch must stay 200 with explicit status, got %d: %s", w.Code, w.Body.String())
+	}
+	var batchOut map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &batchOut); err != nil {
+		t.Fatalf("all-failed batch body unreadable: %v", err)
+	}
+	if batchOut["batch_status"] != "all_failed" || batchOut["success"] != false || batchOut["ok"] != false {
+		t.Fatalf("all-failed batch status wrong: %v", batchOut)
+	}
+	rows, _ := batchOut["results"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("all-failed batch lost per-task results: %v", batchOut)
+	}
 	// Optional distributed matrix-free Lanczos mode forwards the flag and
 	// requires exactly one base request; invalid shapes refuse before dispatch.
 	fake.runJSON = `{"success":true,"kind":"chemistry_worker_batch","distributed":true,"ok":true,"energy_hartree":-1.2,"dim":4}`

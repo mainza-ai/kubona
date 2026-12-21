@@ -85,7 +85,7 @@ func TestMigrationRebuildsLegacyNotNullQecRunsToNullable(t *testing.T) {
 	if _, err := raw.Exec(`INSERT INTO qec_runs (run_id, seeds_json, shots, logical_error_rate, ci_low, ci_high) VALUES ('legacy_mem', '[7]', 200, 0.025, 0.01, 0.05)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw.Exec(`DELETE FROM schema_migrations WHERE version = 36`); err != nil {
+	if _, err := raw.Exec(`DELETE FROM schema_migrations WHERE version = ?`, CurrentSchemaVersion); err != nil {
 		t.Fatal(err)
 	}
 	raw.Close()

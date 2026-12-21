@@ -271,14 +271,26 @@ def export_claim_rocrate(
         {
             "@id": "ro-crate-metadata.json",
             "@type": "CreativeWork",
-            "conformsTo": {"@id": "https://w3id.org/ro/crate/1.1"},
+            "conformsTo": {"@id": "https://w3id.org/ro/crate/1.2"},
             "about": {"@id": "./"},
         },
         {
             "@id": "./",
             "@type": "Dataset",
             "name": f"Kubona QEC DiscoveryClaim {claim_id}",
-            "hasPart": [{"@id": f"runs/{r.get('run_id', idx)}.json"} for idx, r in enumerate(runs)],
+            "license": claim.get("license") or "https://creativecommons.org/licenses/by/4.0/",
+            "identifier": claim.get("identifier") or claim_id,
+            "cite-as": claim.get("cite-as") or claim_id,
+            "author": [{"@id": "#author-operator"}],
+            "hasPart": [
+                {"@id": "claim.json"},
+                *[{"@id": f"runs/{r.get('run_id', idx)}.json", "encodingFormat": "application/json",
+                   "sha256": hash_sha256_hex(json.dumps(r, sort_keys=True, indent=2).encode("utf-8"))}
+                  for idx, r in enumerate(runs)],
+            ],
+        },
+        {
+            "@id": "#author-operator", "@type": "Person", "name": "Kubona Operator",
         },
         {
             "@id": "claim.json",
@@ -306,7 +318,7 @@ def export_claim_rocrate(
         }
 
     (dest / "claim.json").write_text(json.dumps(claim, sort_keys=True, indent=2), encoding="utf-8")
-    rocrate = {"@context": "https://w3id.org/ro/crate/1.1/context", "@graph": graph}
+    rocrate = {"@context": "https://w3id.org/ro/crate/1.2/context", "@graph": graph}
     (dest / "ro-crate-metadata.json").write_text(json.dumps(rocrate, sort_keys=True, indent=2), encoding="utf-8")
     prov = {
         "prefix": {"kubona": "https://kubona.ai/ns/"},
@@ -326,6 +338,8 @@ def export_claim_rocrate(
 
 _LER_RE = re.compile(r"\b(?:ler|logical_error_rate)\s*[=:]\s*([0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?)\b", re.IGNORECASE)
 _RUN_ID_RE = re.compile(r"\brun_id\s*[=:]\s*([A-Za-z0-9_.-]+)\b", re.IGNORECASE)
+_THRESHOLD_RE = re.compile(r"\bthreshold\s*[=:]\s*([0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?)\b", re.IGNORECASE)
+_NUMERIC_QEC_TERMS_RE = re.compile(r"(?i)\b(?:ler|logical_error_rate|threshold|distance|ci_low|ci_high)\b[^\n]*\d")
 
 
 def lint_report_numbers(
@@ -334,15 +348,23 @@ def lint_report_numbers(
     *,
     rel_tol: float = 0.02,
 ) -> dict[str, Any]:
-    """Fail-closed report lint: every LER number must cite a real run_id and match its value."""
+    """Fail-closed report lint: every LER and threshold claim cites a real run_id and matches recorded fields.
+
+    When numeric QEC terms appear without any recognized claim pattern, emit
+    an explicit warning instead of silently reporting zero claims checked.
+    """
     violations: list[dict[str, Any]] = []
+    warnings: list[str] = []
     checked = 0
+    ignored_numeric_lines = 0
     for idx, line in enumerate(report_markdown.splitlines(), start=1):
         m_num = _LER_RE.search(line)
-        if not m_num:
+        m_thr = _THRESHOLD_RE.search(line)
+        if not m_num and not m_thr:
+            if _NUMERIC_QEC_TERMS_RE.search(line):
+                ignored_numeric_lines += 1
             continue
         checked += 1
-        reported = float(m_num.group(1))
         m_ref = _RUN_ID_RE.search(line)
         if not m_ref:
             violations.append({"line": idx, "reason": "missing_run_id_citation", "text": line.strip()})
@@ -352,17 +374,42 @@ def lint_report_numbers(
         if rec is None:
             violations.append({"line": idx, "reason": f"unknown_run_id:{rid}", "text": line.strip()})
             continue
-        recorded = float(rec.get("logical_error_rate", rec.get("ler", float("nan"))))
-        tol = max(1e-6, abs(recorded) * rel_tol)
-        if not math.isfinite(recorded) or abs(reported - recorded) > tol:
-            violations.append({
-                "line": idx,
-                "reason": f"value_mismatch(reported={reported},recorded={recorded},run_id={rid})",
-                "text": line.strip(),
-            })
+        if m_num:
+            reported = float(m_num.group(1))
+            recorded = float(rec.get("logical_error_rate", rec.get("ler", float("nan"))))
+            tol = max(1e-6, abs(recorded) * rel_tol)
+            if not math.isfinite(recorded) or abs(reported - recorded) > tol:
+                violations.append({
+                    "line": idx,
+                    "reason": f"value_mismatch(reported={reported},recorded={recorded},run_id={rid})",
+                    "text": line.strip(),
+                })
+        if m_thr:
+            reported_thr = float(m_thr.group(1))
+            recorded_thr = rec.get("threshold")
+            if recorded_thr is None:
+                warnings.append(f"line {idx}: threshold claim cites run {rid} with no recorded threshold field; not verified")
+            else:
+                try:
+                    recorded_f = float(recorded_thr)
+                except (TypeError, ValueError):
+                    recorded_f = float("nan")
+                tol = max(1e-6, abs(recorded_f) * rel_tol) if math.isfinite(recorded_f) else 0.0
+                if not math.isfinite(recorded_f) or abs(reported_thr - recorded_f) > tol:
+                    violations.append({
+                        "line": idx,
+                        "reason": f"threshold_mismatch(reported={reported_thr},recorded={recorded_f},run_id={rid})",
+                        "text": line.strip(),
+                    })
+    if checked == 0 and ignored_numeric_lines > 0:
+        warnings.append(
+            f"numeric QEC terms found on {ignored_numeric_lines} line(s) but no recognized ler/logical_error_rate/threshold=value claim pattern matched; claims_checked=0"
+        )
     return {
         "ok": len(violations) == 0,
         "claims_checked": checked,
         "violation_count": len(violations),
         "violations": violations,
+        "warnings": warnings,
+        "ignored_numeric_lines": ignored_numeric_lines,
     }

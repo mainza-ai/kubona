@@ -25,6 +25,7 @@ from mcp.server.mcpserver import MCPServer
 from kubona.control import LoopSupervisor
 from kubona.security.tenant import CrossTenantRefusal, resolve_tenant
 from kubona.session import SessionStore
+from kubona.mcp import go_plane
 
 mcp = MCPServer(
     "kubona-control",
@@ -54,6 +55,11 @@ def register_loop(name: str, session_id: str, total_steps: int = 100,
 
     Gateway-injected `caller` governs; a differing tenant/requester refuses.
     """
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.register_loop(name, session_id, total_steps)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         ten = resolve_tenant(supplied=tenant, caller=caller)
     except CrossTenantRefusal as e:
@@ -66,6 +72,11 @@ def register_loop(name: str, session_id: str, total_steps: int = 100,
 
 def step_loop(loop_id: str, step_desc: str) -> dict:
     """A loop reports progress; returns should_run=False when paused/killed."""
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.step_loop(loop_id, step_desc)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         should = _supervisor.step(loop_id, step_desc)
         return {"ok": True, "should_run": should, "loop_id": loop_id,
@@ -83,6 +94,11 @@ def _effective_requester(requester: str | None,
 
 def list_loops(requester: str | None = None,
                caller: dict | None = None) -> dict:
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.list_loops()
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         want = _effective_requester(requester, caller)
     except CrossTenantRefusal as e:
@@ -100,6 +116,11 @@ def list_loops(requester: str | None = None,
 
 def loop_status(loop_id: str, requester: str | None = None,
                 caller: dict | None = None) -> dict:
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.loop_status(loop_id)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         want = _effective_requester(requester, caller)
     except CrossTenantRefusal as e:
@@ -116,6 +137,11 @@ def loop_status(loop_id: str, requester: str | None = None,
 
 def pause_loop(loop_id: str, requester: str | None = None,
                caller: dict | None = None) -> dict:
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.loop_action(loop_id, "pause")
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         want = _effective_requester(requester, caller)
     except CrossTenantRefusal as e:
@@ -134,6 +160,11 @@ def pause_loop(loop_id: str, requester: str | None = None,
 
 def resume_loop(loop_id: str, requester: str | None = None,
                 caller: dict | None = None) -> dict:
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.loop_action(loop_id, "resume")
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         want = _effective_requester(requester, caller)
     except CrossTenantRefusal as e:
@@ -152,6 +183,11 @@ def resume_loop(loop_id: str, requester: str | None = None,
 
 def kill_loop(loop_id: str, requester: str | None = None,
               caller: dict | None = None) -> dict:
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.loop_action(loop_id, "kill")
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         want = _effective_requester(requester, caller)
     except CrossTenantRefusal as e:

@@ -61,6 +61,39 @@ def is_lacuna_enabled() -> bool:
     return enabled
 
 
+def offline_mode_enabled() -> bool:
+    """Explicit opt-in local literature mode (fixture or cache-only)."""
+    if (os.environ.get("KUBONA_LACUNA_OFFLINE_CACHE") or "").strip().lower() in ("1", "true", "yes"):
+        return True
+    fixture = (os.environ.get("KUBONA_LACUNA_FIXTURE") or "").strip()
+    return bool(fixture) and Path(fixture).is_file()
+
+
+def _load_fixture(tool: str, args: dict[str, Any]) -> Any | None:
+    fixture = (os.environ.get("KUBONA_LACUNA_FIXTURE") or "").strip()
+    if not fixture:
+        return None
+    try:
+        doc = json.loads(Path(fixture).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    # Supported shapes:
+    #   {"tools": {"search_lacuna": {...result...}}}
+    #   {"search_lacuna": {...result...}}
+    #   {"records": [{"tool": "...", "args_contains": {...}, "result": ...}]}
+    tools = doc.get("tools") if isinstance(doc, dict) and isinstance(doc.get("tools"), dict) else doc
+    if isinstance(tools, dict) and tool in tools:
+        return tools[tool]
+    if isinstance(doc, dict) and isinstance(doc.get("records"), list):
+        for rec in doc["records"]:
+            if not isinstance(rec, dict) or rec.get("tool") != tool:
+                continue
+            match = rec.get("args_contains") or {}
+            if isinstance(match, dict) and all(args.get(k) == v for k, v in match.items()):
+                return rec.get("result")
+    return None
+
+
 def redact_query(query: str) -> str:
     """Strip PII, credentials, local paths, and tenant/session IDs from outbound queries."""
     return redact_outbound_text(query, max_len=400)
@@ -148,6 +181,40 @@ class LacunaCache:
                     created_at REAL NOT NULL
                 )
                 """
+            )
+            # Schema normalization for pre-TTL cache files: older tables did
+            # not share the cache_key/payload_json column contract. The cache
+            # is a disposable TTL read-through layer (upstream responses are
+            # re-fetchable), so rebuild an incompatible table rather than
+            # crashing every call with "no such column".
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(literature_cache)")}
+            if not {"cache_key", "payload_json"}.issubset(cols):
+                conn.execute("DROP TABLE IF EXISTS literature_cache")
+                conn.execute(
+                    """
+                    CREATE TABLE literature_cache (
+                        cache_key TEXT PRIMARY KEY,
+                        provider TEXT NOT NULL,
+                        query_hash TEXT NOT NULL,
+                        payload_json TEXT NOT NULL,
+                        expires_at REAL NOT NULL,
+                        created_at REAL NOT NULL
+                    )
+                    """
+                )
+                conn.commit()
+                return
+            for col, ddl in (
+                ("provider", "TEXT NOT NULL DEFAULT 'lacuna'"),
+                ("query_hash", "TEXT NOT NULL DEFAULT ''"),
+                ("expires_at", "REAL NOT NULL DEFAULT 0"),
+                ("created_at", "REAL NOT NULL DEFAULT 0"),
+            ):
+                if col not in cols:
+                    conn.execute(f"ALTER TABLE literature_cache ADD COLUMN {col} {ddl}")
+            conn.execute(
+                "UPDATE literature_cache SET expires_at = ? WHERE expires_at IS NULL OR expires_at = 0",
+                (time.time() - 1,),
             )
             conn.commit()
 
@@ -270,13 +337,28 @@ class LacunaSidecarClient:
             if cached is not None:
                 return {"ok": True, "source": "lacuna", "cached": True, "tool": tool, "data": cached}
 
-        if not is_lacuna_enabled():
+        offline = offline_mode_enabled()
+        if offline:
+            fixture_data = _load_fixture(tool, clean_args)
+            if fixture_data is not None:
+                if self.cache is not None:
+                    self.cache.put(cache_key, fixture_data, provider="offline_fixture")
+                return {"ok": True, "source": "offline_fixture", "cached": False,
+                        "offline": True, "tool": tool, "data": fixture_data}
             if self.cache is not None:
                 stale = self.cache.get(cache_key, allow_stale=True)
                 if stale is not None:
-                    return {"ok": True, "source": "lacuna", "cached": True, "stale": True, "tool": tool, "data": stale}
+                    return {"ok": True, "source": "offline_cache", "cached": True, "stale": True,
+                            "offline": True, "tool": tool, "data": stale}
+            raise RuntimeError(
+                f"offline literature cache/fixture miss for tool {tool!r}: no network call made "
+                "(enable KUBONA_LACUNA_ENABLED=1 with air-gap off for live queries)"
+            )
+
+        if not is_lacuna_enabled():
             raise LacunaDisabledError(
-                "Lacuna literature sidecar is disabled (set KUBONA_LACUNA_ENABLED=1 with air-gap off to enable)"
+                "Lacuna literature sidecar is disabled (set KUBONA_LACUNA_ENABLED=1 with air-gap off to enable, "
+                "or KUBONA_LACUNA_OFFLINE_CACHE=1/KUBONA_LACUNA_FIXTURE for local offline mode)"
             )
 
         if not self.breaker.allow():

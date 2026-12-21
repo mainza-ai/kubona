@@ -109,12 +109,20 @@ export const API_TIMEOUT_MS = 15000;
 // take 30–180s. Long-running routes use this wider budget so the UI never
 // aborts a live deliberation or plan while the backend keeps running.
 export const API_LONG_TIMEOUT_MS = 240000;
+// Four reasoning-model tribunal turns each have a per-turn budget (up to 180s
+// for cloud roles) and stream over SSE; the client must not abort the whole
+// debate at the short long-path timeout while the server is still authoring.
+export const API_TRIBUNAL_TIMEOUT_MS = 900000;
+
+const TRIBUNAL_TIMEOUT_PATH_RE =
+  /\/api\/(?:v1\/)?(?:chat\/tribunal|tribunal\/resume)/;
 
 const LONG_TIMEOUT_PATH_RE =
-  /\/api\/(?:v1\/)?(?:chat\/tribunal|tribunal\/resume|lab\/cycle|discovery\/(?:plan|run)|codesign\/rerun|autoresearch\/loops\/[^/]+\/step|sessions\/[^/]+\/(?:hypotheses(?:\/tournament)?|missions\/[^/]+\/step|manuscripts\/[^/]+\/(?:build|verify|reviews|signoff|deposit)))/;
+  /\/api\/(?:v1\/)?(?:lab\/cycle|discovery\/(?:plan|run)|codesign\/rerun|autoresearch\/loops\/[^/]+\/step|sessions\/[^/]+\/(?:hypotheses(?:\/tournament)?|missions\/[^/]+\/step|manuscripts\/[^/]+\/(?:build|verify|reviews|signoff|deposit)))/;
 
 function defaultTimeoutFor(input: RequestInfo | URL): number {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  if (TRIBUNAL_TIMEOUT_PATH_RE.test(url)) return API_TRIBUNAL_TIMEOUT_MS;
   return LONG_TIMEOUT_PATH_RE.test(url) ? API_LONG_TIMEOUT_MS : API_TIMEOUT_MS;
 }
 
@@ -5808,6 +5816,91 @@ export async function exportManuscriptBundle(
  * Fetch an artifact blob through the authenticated transport for inline
  * rendering (HTML5 companion reader, PDF preview, figure lightbox).
  */
+export interface ManuscriptDetachedSignature {
+  schema: string;
+  manuscript_id: string;
+  session_id: string;
+  content_hash: string;
+  build_hash: string;
+  manifest: Record<string, unknown>;
+  manifest_sha256: string;
+  signature_algorithm: string;
+  signature_domain: string;
+  signature: Record<string, unknown>;
+  signer_ed25519_pubkey_hex: string;
+  signer_mldsa65_pubkey_hex: string;
+  kid: string;
+  signed: boolean;
+  trusted_signer: boolean;
+}
+
+export interface ManuscriptSignatureVerification {
+  ok: boolean;
+  verified: boolean;
+  signature_verified: boolean;
+  files_verified: boolean;
+  manuscript_id: string;
+  session_id: string;
+  manifest_sha256: string;
+  signature_domain?: string;
+  kid?: string;
+  signer_ed25519_pubkey_hex?: string;
+  signer_mldsa65_pubkey_hex?: string;
+  trusted_signer?: boolean;
+  errors?: string[];
+}
+
+/** Fetch the detached Ed25519+ML-DSA-65 artifact signature manifest (E-06). */
+export async function fetchManuscriptDetachedSignature(
+  sessionId: string,
+  id: string,
+): Promise<{ ok: true; data: ManuscriptDetachedSignature } | { ok: false; error: string; status: number }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/detached-signature`,
+      { cache: 'no-store', headers: authHeaders() },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      const message = typeof payload.message === 'string' ? payload.message : `detached signature unavailable (${res.status})`;
+      return { ok: false, error: message.slice(0, 400), status: res.status };
+    }
+    return { ok: true, data: contract('manuscripts.detachedSignature', payload) as unknown as ManuscriptDetachedSignature };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 400), status: 0 };
+  }
+}
+
+/** Verify the detached artifact signature (optionally against tampered artifact hashes). */
+export async function verifyManuscriptDetachedSignature(
+  sessionId: string,
+  id: string,
+  body: Record<string, unknown> = {},
+): Promise<{ ok: true; data: ManuscriptSignatureVerification } | { ok: false; error: string; status: number }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/verify-signature`,
+      {
+        method: 'POST', cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(body),
+      },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      const detail = Array.isArray(payload.details) ? '' : '';
+      const errors = (payload.details as { errors?: unknown } | undefined)?.errors;
+      const message = typeof payload.message === 'string'
+        ? `${payload.message}${detail}${Array.isArray(errors) && errors.length ? `: ${errors.join('; ')}` : ''}`
+        : `detached signature verification failed (${res.status})`;
+      return { ok: false, error: message.slice(0, 400), status: res.status };
+    }
+    return { ok: true, data: contract('manuscripts.signatureVerification', payload) as unknown as ManuscriptSignatureVerification };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 400), status: 0 };
+  }
+}
+
 export async function fetchManuscriptArtifactBlob(
   sessionId: string,
   id: string,

@@ -168,7 +168,7 @@ bar before it lands. "Works" is necessary and insufficient.
 - **Counts & contracts (generated authority):** Read live counts from `docs/repo-counts.md`
   (`python3 scripts/repo-counts.py --check`) and OpenAPI/contract surfaces via
   `scripts/contract-surfaces-check.sh`. `scripts/console-contract-inventory.py --check`
-  enforces **0 unmodeled** console API functions fail-closed. Ledger schema is **36** (33 = dual signatures + Merkle transparency; 34 = manuscript artifact at-rest envelope metadata; 35 = optional SLH-DSA archival co-signature on checkpoints; 36 = nullable qec_runs LER/CI metrics so non-shot proofs store NULL, never 0).
+  enforces **0 unmodeled** console API functions fail-closed. Ledger schema is **37** (33 = dual signatures + Merkle transparency; 34 = manuscript artifact at-rest envelope metadata; 35 = optional SLH-DSA archival co-signature on checkpoints; 36 = nullable qec_runs LER/CI metrics so non-shot proofs store NULL, never 0; 37 = qec_runs kind/code_name/d_kind/threshold normalization).
 - **Cross-platform sandbox & test lanes:** gVisor `runsc` is Linux-only; the
   supported macOS/Windows isolation profile runs the Compose stack in a Linux
   VM (Lima/Colima on macOS, dedicated WSL2 on Windows) with Docker Engine +

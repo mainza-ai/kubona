@@ -356,3 +356,86 @@ func seedMeasuredH2(t *testing.T, srv *api.Server, sessionID string) {
 		t.Fatalf("campaign: %v", err)
 	}
 }
+
+func TestHypothesesResponseCarriesPlanSupportedAndRequirements(t *testing.T) {
+	bridge := &fakeManuscriptBridge{}
+	srv, cleanup := setupManuscriptServer(t, bridge)
+	defer cleanup()
+	sid := createSession(t, srv, "default")
+	seedMeasuredH2(t, srv, sid)
+
+	fake := &fakeHypothesisLLM{reply: `{"hypotheses":[
+	  {"statement":"The optimizer converges to a local minimum for H2.",
+	   "rationale":"Measured point is above anchor.","falsifier":"Three seeded restarts do not lower the energy.",
+	   "experiment_kind":"vqe_repeats","experiment_hint":"run three seeds"},
+	  {"statement":"A broader PES scan would reveal a lower minimum near equilibrium.",
+	   "rationale":"The measured point is single-distance.","falsifier":"The scan minimum stays within 1 mHa of the anchor.",
+	   "experiment_kind":"pes","experiment_hint":"scan 0.5-2.0 A"},
+	  {"statement":"Applying ZNE would reduce the residual.",
+	   "rationale":"Hardware noise may bias the estimate.","falsifier":"Mitigated energy does not approach the anchor.",
+	   "experiment_kind":"mitigate","experiment_hint":"apply ZNE"}
+	]}`}
+	srv.SetHypothesisCompleter(fake)
+	w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/hypotheses", "",
+		map[string]any{"count": 12, "use_llm": true})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("generate = %d: %s", w.Code, w.Body.String())
+	}
+	type hypRow struct {
+		ID               string   `json:"id"`
+		Source           string   `json:"source"`
+		ExperimentKind   string   `json:"experiment_kind"`
+		PlanSupported    *bool    `json:"plan_supported"`
+		PlanRequirements []string `json:"plan_requirements"`
+	}
+	var out struct {
+		Hypotheses []hypRow `json:"hypotheses"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &out)
+	seen := map[string]hypRow{}
+	for _, h := range out.Hypotheses {
+		if h.Source == "llm" {
+			seen[h.ExperimentKind] = h
+		}
+	}
+	for _, kind := range []string{"vqe_repeats", "pes"} {
+		h, ok := seen[kind]
+		if !ok {
+			t.Fatalf("missing LLM hypothesis for %s: %+v", kind, out.Hypotheses)
+		}
+		if h.PlanSupported == nil || !*h.PlanSupported || len(h.PlanRequirements) != 0 {
+			t.Fatalf("%s planability = supported=%v requirements=%v", kind, h.PlanSupported, h.PlanRequirements)
+		}
+	}
+	m, ok := seen["mitigate"]
+	if !ok {
+		t.Fatalf("missing LLM mitigate hypothesis: %+v", out.Hypotheses)
+	}
+	if m.PlanSupported == nil || *m.PlanSupported || len(m.PlanRequirements) == 0 {
+		t.Fatalf("mitigate must be explicitly non-planable with requirements: %+v", m)
+	}
+	if !strings.Contains(strings.ToLower(strings.Join(m.PlanRequirements, " ")), "mitigate") {
+		t.Fatalf("mitigate requirements lack remediation: %v", m.PlanRequirements)
+	}
+	// GET must carry the same computed metadata after reload.
+	w = doJSON(t, srv, http.MethodGet, "/api/sessions/"+sid+"/hypotheses", "", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("list = %d: %s", w.Code, w.Body.String())
+	}
+	var listed struct {
+		Hypotheses []hypRow `json:"hypotheses"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &listed)
+	foundPes := false
+	for _, h := range listed.Hypotheses {
+		if h.Source == "llm" && h.ExperimentKind == "pes" {
+			foundPes = true
+			if h.PlanSupported == nil || !*h.PlanSupported {
+				t.Fatalf("listed PES planability = %+v", h)
+			}
+		}
+	}
+	if !foundPes {
+		t.Fatal("listed hypotheses lost the PES row")
+	}
+}

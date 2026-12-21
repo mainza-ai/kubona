@@ -604,34 +604,58 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 		return it
 	}
 
-	llmTimeout := 45 * time.Second
+	// Per-role tribunal turn budgets. Local models keep the audited 45s /
+	// 1500-token bound so rambling turns cannot consume the whole HTTP
+	// timeout; non-local reasoning models (for example cloud NVIDIA Nemotron)
+	// need room for their chain-of-thought or they hit an artificial ceiling
+	// and silently fall back to unauthored template text. The operator can
+	// override both via env; the configured role/global max_tokens still wins
+	// when smaller (a turn ceiling is a max, never a budget expansion).
+	timeoutOverride := time.Duration(0)
 	envTo := os.Getenv("KUBONA_TRIBUNAL_LLM_TIMEOUT_SEC")
 	if envTo == "" {
 		envTo = os.Getenv("KUBONA_LLM_TIMEOUT_SECONDS")
 	}
 	if envTo != "" {
 		if sec, err := strconv.Atoi(envTo); err == nil && sec > 0 {
-			llmTimeout = time.Duration(sec) * time.Second
+			timeoutOverride = time.Duration(sec) * time.Second
 		}
 	}
-
-	// Audit 2026-10-21: uncapped turns ramble past every context timeout
-	// on slow local models (default Strata stack: turns 2-4 never authored
-	// at 90s or 300s — unbounded generation at ~36 tok/s, proven live).
-	// Each turn gets an explicit output ceiling so worst-case latency is
-	// bounded by construction, not by timeout luck. The operator's global
-	// MaxTokens still wins when smaller (a ceiling is a max); the default
-	// 0 (uncapped chat) does not leak into the synchronous debate.
-	turnCap := tribunalTurnMaxTokens
+	capOverride := 0
 	if rawCap := os.Getenv("KUBONA_TRIBUNAL_TURN_TOKENS"); rawCap != "" {
-		if n, err := strconv.Atoi(rawCap); err == nil && n >= 256 && n <= 8192 {
-			turnCap = n
+		if n, err := strconv.Atoi(rawCap); err == nil && n >= 256 && n <= 65536 {
+			capOverride = n
 		}
 	}
-	if llmClient != nil {
-		if snapMax := llmClient.SettingsMaxTokens(); snapMax > 0 && snapMax < turnCap {
-			turnCap = snapMax
+	roleIsLocal := func(role string) bool {
+		return llmClient == nil || llmClient.RolePrimaryIsLocal(role)
+	}
+	timeoutForRole := func(role string) time.Duration {
+		if timeoutOverride > 0 {
+			return timeoutOverride
 		}
+		if roleIsLocal(role) {
+			return 45 * time.Second
+		}
+		return 180 * time.Second
+	}
+	capForRole := func(role string) int {
+		capTokens := tribunalTurnMaxTokens
+		if capOverride > 0 {
+			capTokens = capOverride
+		} else if !roleIsLocal(role) {
+			if roleMax := llmClient.RoleMaxTokens(role); roleMax > 0 {
+				capTokens = roleMax
+			} else {
+				capTokens = 4096
+			}
+		}
+		if llmClient != nil {
+			if roleMax := llmClient.RoleMaxTokens(role); roleMax > 0 && roleMax < capTokens {
+				capTokens = roleMax
+			}
+		}
+		return capTokens
 	}
 
 	// E2E-09: bounded 1-retry on transient rate-limit/timeout/5xx LLM failures
@@ -642,6 +666,8 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 		var lastResp *llm.ChatCompletionResponse
 		var lastDur time.Duration
 		var lastErr error
+		llmTimeout := timeoutForRole(role)
+		turnCap := capForRole(role)
 		for attempt := 0; attempt < 2; attempt++ {
 			if ctx.Err() != nil {
 				return lastObs, lastReply, lastResp, lastDur, ctx.Err()
@@ -653,13 +679,17 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 			if len(obs) > 0 || len(reply) <= 20 {
 				reply, resp, dur, err = llmClient.CompleteCapped(tCtx, role, turnMsgs, turnCap)
 			}
+			timedOut := errors.Is(tCtx.Err(), context.DeadlineExceeded)
 			tCancel()
 			lastObs, lastReply, lastResp, lastDur, lastErr = obs, reply, resp, dur, err
 			if err == nil && len(reply) > 20 {
 				return obs, reply, resp, dur, nil
 			}
-			// Retry once only if parent ctx is still alive and error looks transient.
-			if attempt == 0 && ctx.Err() == nil && isTransientTribunalLLMErr(err) {
+			// Retry once only if the parent ctx is alive, the per-turn
+			// deadline did not already expire, and the error looks transient.
+			// Retrying a full timed-out reasoning turn doubled latency and
+			// pushed the rest of the debate past the browser budget.
+			if attempt == 0 && ctx.Err() == nil && !timedOut && isTransientTribunalLLMErr(err) {
 				slog.Warn("tribunal turn transient LLM failure; retrying once", "role", role, "error", err)
 				select {
 				case <-time.After(400 * time.Millisecond):
@@ -681,7 +711,7 @@ func (ac *AgentCollective) runTribunal(ctx context.Context, llmClient *llm.Clien
 	// gate instead of guessed. Thread anchorLive on turn 2: it is the
 	// only turn whose coverage depends on an external measurement.
 	logTurn := func(idx int, role, prompt, reply string, dur time.Duration, callErr error, authored bool, extra string) {
-		slog.Info("tribunal turn-telemetry", "idx", idx, "role", role, "prompt_runes", len([]rune(prompt)), "reply_runes", len([]rune(reply)), "dur_ms", dur.Milliseconds(), "timeout_ms", llmTimeout.Milliseconds(), "turn_cap", turnCap, "authored", authored, "call_err", callErr, "extra", extra)
+		slog.Info("tribunal turn-telemetry", "idx", idx, "role", role, "prompt_runes", len([]rune(prompt)), "reply_runes", len([]rune(reply)), "dur_ms", dur.Milliseconds(), "timeout_ms", timeoutForRole(role).Milliseconds(), "turn_cap", capForRole(role), "role_local", roleIsLocal(role), "authored", authored, "call_err", callErr, "extra", extra)
 	}
 
 	// Resolve session owning tenant for strict cross-tenant memory isolation.

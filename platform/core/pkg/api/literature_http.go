@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -101,33 +102,83 @@ func (s *Server) handleLiteratureMapStatus(w http.ResponseWriter, r *http.Reques
 	}
 	airGapped := s.isAirGapped()
 	enabled := lacunaEnabledByEnv() && !airGapped
-	litTools := 0
-	if s.toolRegistry != nil {
+	litTools, litToolSource := mcpServerToolCount("literature")
+	if litTools == 0 && s.toolRegistry != nil {
+		count := 0
 		for _, td := range s.toolRegistry.Catalog() {
 			name := strings.ToLower(td.Name)
-			if strings.Contains(name, "literature") || strings.Contains(name, "lacuna") || strings.Contains(name, "citation") || strings.Contains(name, "manuscript") || strings.Contains(name, "hypothesis") {
-				litTools++
+			if strings.HasPrefix(name, "literature") || strings.HasPrefix(name, "lacuna") {
+				count++
 			}
 		}
+		litTools = count
+		litToolSource = "go-tool-registry"
 	}
-	if litTools == 0 {
-		litTools = 10
+	disabledReason := ""
+	var enablement []string
+	if airGapped {
+		disabledReason = "sovereign air-gap is engaged"
+		enablement = []string{"disable the runtime air-gap via operator settings", "set KUBONA_LACUNA_ENABLED=1", "configure KUBONA_LACUNA_ENDPOINT if not using the default"}
+	} else if !lacunaEnabledByEnv() {
+		disabledReason = "KUBONA_LACUNA_ENABLED is not set (default-off literature sidecar)"
+		enablement = []string{"set KUBONA_LACUNA_ENABLED=1", "optionally set KUBONA_LACUNA_ENDPOINT", "restart the MCP gateway/daemon"}
+	}
+	fixturePath := strings.TrimSpace(os.Getenv("KUBONA_LACUNA_FIXTURE"))
+	fixtureOK := false
+	if fixturePath != "" {
+		if st, err := os.Stat(fixturePath); err == nil && !st.IsDir() {
+			fixtureOK = true
+		}
+	}
+	offlineMode := envTruthy("KUBONA_LACUNA_OFFLINE_CACHE") || fixtureOK
+	stateDir := strings.TrimSpace(os.Getenv("KUBONA_STATE_DIR"))
+	if stateDir == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			stateDir = filepath.Join(home, ".kubona")
+		}
+	}
+	cachePath := filepath.Join(stateDir, "literature_cache.db")
+	cacheAvailable := false
+	if st, err := os.Stat(cachePath); err == nil && !st.IsDir() && st.Size() > 0 {
+		cacheAvailable = true
+	}
+	available := (enabled && !airGapped) || offlineMode
+	if offlineMode && disabledReason == "" {
+		disabledReason = "offline literature mode is explicit: no outbound network call is made"
+	}
+	if offlineMode && len(enablement) == 0 {
+		enablement = []string{"searches resolve from KUBONA_LACUNA_FIXTURE or the local TTL cache; unset offline mode and set KUBONA_LACUNA_ENABLED=1 for live queries"}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"lacuna_enabled":             enabled,
-		"lacuna_env_opt_in":          lacunaEnabledByEnv(),
-		"air_gapped":                 airGapped,
-		"default_posture":            "off",
-		"lacuna_default_posture":     "off",
-		"redaction_active":           true,
-		"grounding_redaction_active": true,
-		"grounding_air_gap_enforced": true,
-		"cache_ttl_hours":            24,
-		"quantum_rerank":             true,
-		"bridge_connected":           s.bridgeClient() != nil,
-		"grounding_sources":          []string{"arxiv", "openalex", "crossref"},
-		"alien_sampler_ready":        s.bridgeClient() != nil,
-		"mcp_literature_tools":       litTools,
+		"lacuna_enabled":        enabled,
+		"lacuna_available":      available,
+		"offline_mode":          offlineMode,
+		"offline_cache_enabled": envTruthy("KUBONA_LACUNA_OFFLINE_CACHE"),
+		"fixture_configured":    fixtureOK,
+		"cache_available":       cacheAvailable,
+		"cache_path":            cachePath,
+		"sidecar_discovery": map[string]any{
+			"tool_count": litTools, "tool_count_source": litToolSource,
+			"transport": "mcp-streamable-http", "default_posture": "off",
+			"optional_dependencies": []string{"lacuna-sidecar", "sqlite-cache", "fixture-file"},
+		},
+		"lacuna_env_opt_in":           lacunaEnabledByEnv(),
+		"air_gapped":                  airGapped,
+		"disabled_reason":             disabledReason,
+		"enablement_steps":            enablement,
+		"default_posture":             "off",
+		"lacuna_default_posture":      "off",
+		"redaction_active":            true,
+		"grounding_redaction_active":  true,
+		"grounding_air_gap_enforced":  true,
+		"cache_ttl_hours":             24,
+		"cache_strategy":              "sqlite-ttl-24h",
+		"quantum_rerank":              true,
+		"bridge_connected":            s.bridgeClient() != nil,
+		"grounding_sources":           []string{"arxiv", "openalex", "crossref"},
+		"alien_sampler_ready":         s.bridgeClient() != nil,
+		"mcp_literature_tools":        litTools,
+		"mcp_literature_tools_source": litToolSource,
 	})
 }
 

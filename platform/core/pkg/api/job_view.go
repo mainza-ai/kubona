@@ -36,6 +36,17 @@ type jobView struct {
 	// result. Omitted when the cause is not known from structured evidence.
 	Need  *jobs.Need `json:"need,omitempty"`
 	Error string     `json:"error,omitempty"`
+	// E-07 unified result-envelope projection (top-level convenience view of
+	// result_json so callers need not parse the nested document twice).
+	Kind          string          `json:"kind,omitempty"`
+	ResultVersion string          `json:"result_version,omitempty"`
+	Success       *bool           `json:"success,omitempty"`
+	Measured      *bool           `json:"measured,omitempty"`
+	Hardware      *bool           `json:"hardware,omitempty"`
+	Claimable     *bool           `json:"claimable,omitempty"`
+	EvidenceClass string          `json:"evidence_class,omitempty"`
+	Limitations   json.RawMessage `json:"limitations,omitempty"`
+	ResultReceipt json.RawMessage `json:"result_receipt,omitempty"`
 }
 
 func jobStatusWire(status pb.JobStatus) string {
@@ -88,7 +99,63 @@ func jobViewFrom(job *jobs.Job) *jobView {
 		RequestID:        job.RequestID,
 		Need:             needFromResult(job.ResultJSON),
 		Error:            errorFromResult(job.ResultJSON),
+		Kind:             resultStringField(job.ResultJSON, "kind"),
+		ResultVersion:    resultStringField(job.ResultJSON, "result_version"),
+		Success:          resultBoolField(job.ResultJSON, "success"),
+		Measured:         resultBoolField(job.ResultJSON, "measured"),
+		Hardware:         resultBoolField(job.ResultJSON, "hardware"),
+		Claimable:        resultBoolField(job.ResultJSON, "claimable"),
+		EvidenceClass:    resultStringField(job.ResultJSON, "evidence_class"),
+		Limitations:      resultRawField(job.ResultJSON, "limitations"),
+		ResultReceipt:    resultRawField(job.ResultJSON, "result_receipt"),
 	}
+}
+
+func resultEnvelopeMap(raw json.RawMessage) map[string]json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	return m
+}
+
+func resultStringField(raw json.RawMessage, key string) string {
+	m := resultEnvelopeMap(raw)
+	if m == nil {
+		return ""
+	}
+	var s string
+	if v, ok := m[key]; ok && json.Unmarshal(v, &s) == nil {
+		return s
+	}
+	return ""
+}
+
+func resultBoolField(raw json.RawMessage, key string) *bool {
+	m := resultEnvelopeMap(raw)
+	if m == nil {
+		return nil
+	}
+	var b bool
+	if v, ok := m[key]; ok && json.Unmarshal(v, &b) == nil {
+		return &b
+	}
+	return nil
+}
+
+func resultRawField(raw json.RawMessage, key string) json.RawMessage {
+	m := resultEnvelopeMap(raw)
+	if m == nil {
+		return nil
+	}
+	v, ok := m[key]
+	if !ok || len(v) == 0 || string(v) == "null" {
+		return nil
+	}
+	return v
 }
 
 func errorFromResult(raw json.RawMessage) string {

@@ -35,6 +35,53 @@ func resolveOpenAPIPath() string {
 	return ""
 }
 
+func resolveMCPCatalogPath() string {
+	candidates := []string{}
+	if dir := strings.TrimSpace(os.Getenv("KUBONA_CONTRACTS_DIR")); dir != "" {
+		candidates = append(candidates, filepath.Join(dir, "mcp-catalog.json"))
+	}
+	candidates = append(candidates,
+		"/app/contracts/mcp-catalog.json",
+		"contracts/mcp-catalog.json",
+		"../contracts/mcp-catalog.json",
+		"../../contracts/mcp-catalog.json",
+		"../../../contracts/mcp-catalog.json",
+		"platform/contracts/mcp-catalog.json",
+	)
+	for _, p := range candidates {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+// mcpServerToolCount reports the dynamic reviewed tool count for one MCP
+// server from the served registry catalog (10 for literature), with a
+// graceful zero when the catalog cannot be resolved.
+func mcpServerToolCount(server string) (int, string) {
+	path := resolveMCPCatalogPath()
+	if path != "" {
+		if raw, err := os.ReadFile(path); err == nil {
+			var doc struct {
+				Tools []struct {
+					Server string `json:"server"`
+				} `json:"tools"`
+			}
+			if json.Unmarshal(raw, &doc) == nil {
+				n := 0
+				for _, t := range doc.Tools {
+					if t.Server == server {
+						n++
+					}
+				}
+				return n, "mcp-catalog.json:" + path
+			}
+		}
+	}
+	return 0, ""
+}
+
 // handleOpenAPI serves the generated OpenAPI 3.1 contract so external HTTP
 // agents can discover Kubona's modeled API surface without cloning the repo.
 func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
@@ -46,9 +93,12 @@ func (s *Server) handleOpenAPI(w http.ResponseWriter, r *http.Request) {
 	p := resolveOpenAPIPath()
 	if p == "" {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-			"ok":    false,
-			"code":  "server_misconfigured",
-			"error": "console-openapi.json contract not found on host",
+			"ok":           false,
+			"code":         "server_misconfigured",
+			"error":        "console-openapi.json contract not found on host",
+			"env":          "KUBONA_CONTRACTS_DIR",
+			"remediation":  "Set KUBONA_CONTRACTS_DIR to the absolute directory containing console-openapi.json (platform/contracts in this repository), or start kubonad from the repository/deployment root; KUBONA_ARTIFACTS_DIR controls the separate artifact root for research exports.",
+			"required_env": []string{"KUBONA_CONTRACTS_DIR", "KUBONA_ARTIFACTS_DIR"},
 		})
 		return
 	}
@@ -120,27 +170,6 @@ func (s *Server) handleWellKnownAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	writeJSON(w, http.StatusOK, card)
-}
-
-func resolveMCPCatalogPath() string {
-	candidates := []string{}
-	if dir := strings.TrimSpace(os.Getenv("KUBONA_CONTRACTS_DIR")); dir != "" {
-		candidates = append(candidates, filepath.Join(dir, "mcp-catalog.json"))
-	}
-	candidates = append(candidates,
-		"/app/contracts/mcp-catalog.json",
-		"contracts/mcp-catalog.json",
-		"../contracts/mcp-catalog.json",
-		"../../contracts/mcp-catalog.json",
-		"../../../contracts/mcp-catalog.json",
-		"platform/contracts/mcp-catalog.json",
-	)
-	for _, p := range candidates {
-		if info, err := os.Stat(p); err == nil && !info.IsDir() {
-			return p
-		}
-	}
-	return ""
 }
 
 // mcpSurfaceSummary derives the MCP server/tool counts from the reviewed

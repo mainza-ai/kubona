@@ -18,11 +18,11 @@ status: living
 > ([[index]] §status legend). Read it as *decidedness*, never as completion.
 >
 > **Prototype state (2026-12-20, live-audit remediation L-01…L-11):**
-> generated counts in `docs/repo-counts.md` (**225** HTTP route patterns,
-> **299** OpenAPI paths / **357** operations, **62** Go packages / **1,597**
-> Go tests, **313** Python + **10** bridge test files, **239** console test
-> files / **1,365** cases, **36** Rust tests, **9** MCP servers / **96** tools,
-> **213** wiki pages, ledger schema **36**). Production MCP service scopes and
+> generated counts in `docs/repo-counts.md` (**227** HTTP route patterns,
+> **303** OpenAPI paths / **362** operations, **62** Go packages / **1,618**
+> Go tests, **317** Python + **10** bridge test files, **239** console test
+> files / **1,366** cases, **36** Rust tests, **9** MCP servers / **96** tools,
+> **213** wiki pages, ledger schema **37**). Production MCP service scopes and
 > background token rotation, real-bridge chemistry envelopes, shared offline
 > claim policy/publication self-check, host-alias local LLM discovery/doctor,
 > full OpenAPI route coverage, fidelity freshness/alias honesty, typed
@@ -351,7 +351,7 @@ layer** (maintainer synthesis).
 
 The 170-item production-completion program is fully closed (**170 `[x]`,
 0 `[ ]`, 0 `[~]`**: Wave J closed the 13 partial items and Wave K
-K-06..K-10 closed 2026-12-16). Ledger schema is **36**. The 2026-12-13
+K-06..K-10 closed 2026-12-16). Ledger schema is **37**. The 2026-12-13
 authenticated live browser audit passed 71/71 functional E2E, 22/22 surface/tab
 URLs with zero console/API errors, and 3/3 perf tests. Counts are generated in
 `docs/repo-counts.md`; code/CI snapshot `471c1457` is green on `develop` and

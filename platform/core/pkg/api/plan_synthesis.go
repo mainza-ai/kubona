@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/plans"
 )
 
@@ -64,3 +65,35 @@ func hasUpperToken(s, want string) bool {
 	}
 	return false
 }
+
+// annotateHypothesisPlanability stamps each hypothesis with whether the
+// current campaign facts can synthesize a concrete plan spec and, when not,
+// the exact missing/unsupported requirement. Computed response metadata only.
+func annotateHypothesisPlanability(campaign *agents.CampaignState, items []ledger.Hypothesis) {
+	facts := planFactsFromCampaign(campaign)
+	for i := range items {
+		method := strings.ToLower(strings.TrimSpace(items[i].ExperimentKind))
+		if method == "" {
+			method = "vqe"
+		}
+		var err error
+		if _, ok := experimentJobType(method); !ok {
+			err = &planabilityError{"unknown plan method " + method}
+		} else {
+			_, _, err = plans.Synthesize(plans.Request{
+				Method: method, Hint: items[i].ExperimentHint, Patch: items[i].SpecPatch,
+			}, facts)
+		}
+		ok := err == nil
+		items[i].PlanSupported = &ok
+		if ok {
+			items[i].PlanRequirements = nil
+		} else {
+			items[i].PlanRequirements = []string{err.Error()}
+		}
+	}
+}
+
+type planabilityError struct{ msg string }
+
+func (e *planabilityError) Error() string { return e.msg }

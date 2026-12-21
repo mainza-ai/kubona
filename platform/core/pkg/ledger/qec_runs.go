@@ -41,9 +41,13 @@ const qecRunsTableBody = `
 		requested_by TEXT NOT NULL DEFAULT '',
 		code_canonical_hash TEXT NOT NULL DEFAULT '',
 		code_family TEXT NOT NULL DEFAULT '',
+		kind TEXT NOT NULL DEFAULT 'qec_run',
+		code_name TEXT NOT NULL DEFAULT '',
+		threshold REAL NOT NULL DEFAULT 0,
 		n INTEGER NOT NULL DEFAULT 0,
 		k INTEGER NOT NULL DEFAULT 0,
 		d_proved INTEGER NOT NULL DEFAULT 0,
+		d_kind TEXT NOT NULL DEFAULT '',
 		circuit_qubits INTEGER NOT NULL DEFAULT 0,
 		d_circ INTEGER NOT NULL DEFAULT 0,
 		generator_program_hash TEXT NOT NULL DEFAULT '',
@@ -150,9 +154,13 @@ type QecRunRecord struct {
 	RequestedBy          string  `json:"requested_by,omitempty"`
 	CodeCanonicalHash    string  `json:"code_canonical_hash"`
 	CodeFamily           string  `json:"code_family"`
+	Kind                 string  `json:"kind,omitempty"`
+	CodeName             string  `json:"code_name,omitempty"`
+	Threshold            float64 `json:"threshold,omitempty"`
 	N                    int     `json:"n"`
 	K                    int     `json:"k"`
 	DProved              int     `json:"d_proved"`
+	DKind                string  `json:"d_kind,omitempty"`
 	CircuitQubits        int     `json:"circuit_qubits,omitempty"`
 	DCirc                int     `json:"d_circ,omitempty"`
 	GeneratorProgramHash string  `json:"generator_program_hash,omitempty"`
@@ -184,6 +192,7 @@ type QecRunRecord struct {
 	MeasurementStatus    string  `json:"measurement_status"`
 	ScientificOutcome    string  `json:"scientific_outcome"`
 	ProvenanceTier       string  `json:"provenance_tier,omitempty"`
+	Quarantine           string  `json:"quarantine,omitempty"`
 	JobID                string  `json:"job_id,omitempty"`
 	BaselineRunID        string  `json:"baseline_run_id,omitempty"`
 	Notes                string  `json:"notes,omitempty"`
@@ -203,16 +212,39 @@ func (rec QecRunRecord) MarshalJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rec.Shots > 0 {
-		return raw, nil
-	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil {
 		return nil, err
 	}
-	fields["logical_error_rate"] = json.RawMessage("null")
-	fields["ci_low"] = json.RawMessage("null")
-	fields["ci_high"] = json.RawMessage("null")
+	if rec.Shots <= 0 {
+		fields["logical_error_rate"] = json.RawMessage("null")
+		fields["ci_low"] = json.RawMessage("null")
+		fields["ci_high"] = json.RawMessage("null")
+	}
+	if strings.TrimSpace(rec.Kind) == "" {
+		fields["kind"], _ = json.Marshal("qec_run")
+	}
+	// Uniform QEC run projection: claimability is derived ONLY from measured
+	// server-recorded evidence; non-shot/algebraic rows are never claimable.
+	claimable := rec.Shots > 0 && rec.ExecutionStatus == "completed" &&
+		rec.MeasurementStatus == "valid" && rec.ProvenanceTier == "server_measured" &&
+		rec.CodeCanonicalHash != "" && !math.IsNaN(rec.LogicalErrorRate) &&
+		rec.LogicalErrorRate >= 0 && rec.LogicalErrorRate <= 1
+	evidenceClass := "qec_run_computation_non_shot"
+	limitations := "Non-shot QEC computation; logical_error_rate/ci are null and claimable=false."
+	if rec.Shots > 0 {
+		evidenceClass = "qec_run_simulated_memory"
+		limitations = "Simulator-measured QEC memory run (hardware=false): LER/CI are conditional on the recorded noise model, decoder, rounds and shots."
+	}
+	if rec.ProvenanceTier == "external_unverified" {
+		claimable = false
+		evidenceClass = "qec_run_external_unverified"
+		limitations = "External unverified QEC row (quarantined): excluded from promotion/RO-Crate/claim validation."
+		fields["quarantine"], _ = json.Marshal("external_unverified")
+	}
+	fields["claimable"], _ = json.Marshal(claimable)
+	fields["evidence_class"], _ = json.Marshal(evidenceClass)
+	fields["limitations"], _ = json.Marshal(limitations)
 	return json.Marshal(fields)
 }
 
@@ -222,6 +254,8 @@ type QecRunFilter struct {
 	CampaignID        string  `json:"campaign_id,omitempty"`
 	CodeCanonicalHash string  `json:"code_canonical_hash,omitempty"`
 	CodeFamily        string  `json:"code_family,omitempty"`
+	Kind              string  `json:"kind,omitempty"`
+	CodeName          string  `json:"code_name,omitempty"`
 	ScheduleID        string  `json:"schedule_id,omitempty"`
 	NoiseModel        string  `json:"noise_model,omitempty"`
 	Decoder           string  `json:"decoder,omitempty"`
@@ -379,6 +413,18 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 	if rec.Basis == "" {
 		rec.Basis = "z"
 	}
+	rec.Kind = strings.TrimSpace(rec.Kind)
+	if rec.Kind == "" {
+		rec.Kind = "qec_run"
+	}
+	rec.CodeName = strings.TrimSpace(rec.CodeName)
+	if strings.TrimSpace(rec.DKind) == "" {
+		if rec.DProved > 0 {
+			rec.DKind = "proved"
+		} else {
+			rec.DKind = "upper_bound"
+		}
+	}
 	if rec.CILevel <= 0 {
 		rec.CILevel = 0.99
 	}
@@ -432,7 +478,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 	_, err = l.db.Exec(`
 		INSERT INTO qec_runs (
 			run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
-			code_canonical_hash, code_family, n, k, d_proved, circuit_qubits, d_circ, generator_program_hash, schedule_id,
+			code_canonical_hash, code_family, kind, code_name, threshold, n, k, d_proved, d_kind, circuit_qubits, d_circ, generator_program_hash, schedule_id,
 			noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
 			git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
 			shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
@@ -441,7 +487,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 			notes, experiment_key, version, created_at, updated_at
 		) VALUES (
 			?, ?, ?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?, ?, ?, ?, ?,
@@ -451,7 +497,7 @@ func (l *Ledger) RecordQecRun(rec QecRunRecord) (*QecRunRecord, error) {
 		)
 	`,
 		rec.RunID, rec.SessionID, rec.PlanID, rec.HypothesisID, rec.CampaignID, rec.ParentRunID, rec.RetryOfRunID, rec.RequestedBy,
-		rec.CodeCanonicalHash, rec.CodeFamily, rec.N, rec.K, rec.DProved, rec.CircuitQubits, rec.DCirc, rec.GeneratorProgramHash, rec.ScheduleID,
+		rec.CodeCanonicalHash, rec.CodeFamily, rec.Kind, rec.CodeName, rec.Threshold, rec.N, rec.K, rec.DProved, rec.DKind, rec.CircuitQubits, rec.DCirc, rec.GeneratorProgramHash, rec.ScheduleID,
 		rec.NoiseModel, rec.NoiseParamsJSON, rec.Decoder, rec.DecoderParamsJSON, rec.PPhysical, rec.Rounds, rec.Basis,
 		rec.GitSHA, rec.DirtyDiffHash, rec.EnvLockHash, rec.ContainerDigest, string(seedsRaw), rec.Host, rec.Cores,
 		rec.Shots, rec.Errors, lerArg, ciLowArg, ciHighArg, rec.CILevel, rec.RuntimeS, rec.CostUSD,
@@ -528,7 +574,7 @@ func migrateQecRunNullableMetrics(db *sql.DB) error {
 	}
 	copySQL := `INSERT INTO qec_runs_new (
 		run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
-		code_canonical_hash, code_family, n, k, d_proved, circuit_qubits, d_circ, generator_program_hash, schedule_id,
+		code_canonical_hash, code_family, kind, code_name, threshold, n, k, d_proved, d_kind, circuit_qubits, d_circ, generator_program_hash, schedule_id,
 		noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
 		git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
 		shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
@@ -537,7 +583,7 @@ func migrateQecRunNullableMetrics(db *sql.DB) error {
 		notes, experiment_key, version, created_at, updated_at
 	) SELECT
 		run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
-		code_canonical_hash, code_family, n, k, d_proved, circuit_qubits, d_circ, generator_program_hash, schedule_id,
+		code_canonical_hash, code_family, kind, code_name, threshold, n, k, d_proved, d_kind, circuit_qubits, d_circ, generator_program_hash, schedule_id,
 		noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
 		git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
 		shots, errors,
@@ -577,7 +623,7 @@ func scanQecRunRow(scanner interface{ Scan(dest ...any) error }) (QecRunRecord, 
 	var lerNull, ciLowNull, ciHighNull sql.NullFloat64
 	err := scanner.Scan(
 		&r.RunID, &r.SessionID, &r.PlanID, &r.HypothesisID, &r.CampaignID, &r.ParentRunID, &r.RetryOfRunID, &r.RequestedBy,
-		&r.CodeCanonicalHash, &r.CodeFamily, &r.N, &r.K, &r.DProved, &r.CircuitQubits, &r.DCirc, &r.GeneratorProgramHash, &r.ScheduleID,
+		&r.CodeCanonicalHash, &r.CodeFamily, &r.Kind, &r.CodeName, &r.Threshold, &r.N, &r.K, &r.DProved, &r.DKind, &r.CircuitQubits, &r.DCirc, &r.GeneratorProgramHash, &r.ScheduleID,
 		&r.NoiseModel, &r.NoiseParamsJSON, &r.Decoder, &r.DecoderParamsJSON, &r.PPhysical, &r.Rounds, &r.Basis,
 		&r.GitSHA, &r.DirtyDiffHash, &r.EnvLockHash, &r.ContainerDigest, &seedsRaw, &r.Host, &r.Cores,
 		&r.Shots, &r.Errors, &lerNull, &ciLowNull, &ciHighNull, &r.CILevel, &r.RuntimeS, &r.CostUSD,
@@ -603,7 +649,7 @@ func scanQecRunRow(scanner interface{ Scan(dest ...any) error }) (QecRunRecord, 
 
 const qecRunSelectCols = `
 	run_id, session_id, plan_id, hypothesis_id, campaign_id, parent_run_id, retry_of_run_id, requested_by,
-	code_canonical_hash, code_family, n, k, d_proved, circuit_qubits, d_circ, generator_program_hash, schedule_id,
+	code_canonical_hash, code_family, kind, code_name, threshold, n, k, d_proved, d_kind, circuit_qubits, d_circ, generator_program_hash, schedule_id,
 	noise_model, noise_params_json, decoder, decoder_params_json, p_physical, rounds, basis,
 	git_sha, dirty_diff_hash, env_lock_hash, container_digest, seeds_json, host, cores,
 	shots, errors, logical_error_rate, ci_low, ci_high, ci_level, runtime_s, cost_usd,
@@ -666,6 +712,8 @@ func (l *Ledger) QueryQecRuns(f QecRunFilter) ([]QecRunRecord, error) {
 	addEq("campaign_id", f.CampaignID)
 	addEq("code_canonical_hash", f.CodeCanonicalHash)
 	addEq("code_family", f.CodeFamily)
+	addEq("kind", f.Kind)
+	addEq("code_name", f.CodeName)
 	addEq("schedule_id", f.ScheduleID)
 	addEq("noise_model", strings.ToLower(strings.TrimSpace(f.NoiseModel)))
 	addEq("decoder", strings.ToLower(strings.TrimSpace(f.Decoder)))

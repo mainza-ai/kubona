@@ -44,6 +44,15 @@ func (s *Server) handleChemistryPublicationBuild(w http.ResponseWriter, r *http.
 	if desc, ok := body["description"].(string); ok {
 		spec["description"] = desc
 	}
+	if authors, ok := body["authors"].([]any); ok {
+		spec["authors"] = authors
+	}
+	if license, ok := body["license"].(string); ok {
+		spec["license"] = license
+	}
+	if identifier, ok := body["identifier"].(string); ok {
+		spec["identifier"] = identifier
+	}
 	out, ok := s.chemistryInternalCall(w, r, spec, 60*time.Second)
 	if !ok {
 		return
@@ -75,12 +84,7 @@ func (s *Server) handleChemistryPublicationVerify(w http.ResponseWriter, r *http
 func (s *Server) handleChemistryPublicationSign(w http.ResponseWriter, r *http.Request) {
 	// Signing uses the server's operator/reviewer key: only the operator
 	// bearer (no lab tenant scope) may invoke it.
-	tenant, _, code := s.checkAuth(r)
-	if code != http.StatusOK {
-		s.writeBearerGateError(w, r, code)
-		return
-	}
-	if tenant != "" {
+	if !s.hasExplicitOperatorBearer(r) {
 		WriteAPIError(w, "forbidden", "publication signing requires the operator bearer (server reviewer key)", nil)
 		return
 	}
@@ -181,15 +185,19 @@ func (s *Server) handleChemistryPublicationSign(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":                   true,
 		"kind":                      "chemistry_signed_publication_bundle",
+		"signed":                    true,
+		"bundle":                    bundle,
 		"signed_bundle":             signedBundle,
 		"bundle_sha256":             sha,
+		"verified":                  true,
+		"self_verified":             true,
+		"signature_verified":        true,
 		"signature_domain":          domain,
 		"signature":                 env,
 		"signer_ed25519_pubkey_hex": edPubHex,
 		"signer_mldsa65_pubkey_hex": mlPubHex,
 		"kid":                       kid,
 		"ledger_event_id":           eventID,
-		"signature_verified":        true,
 		"measured":                  false,
 		"hardware":                  false,
 		"claimable":                 false,
@@ -200,4 +208,18 @@ func (s *Server) handleChemistryPublicationSign(w http.ResponseWriter, r *http.R
 				"checkpoint. No external repository deposit was performed.", sha[:12],
 		),
 	})
+}
+
+// hasExplicitOperatorBearer checks the Authorization bearer itself, ignoring
+// any ambient lab session cookie. A browser operator who is also signed into
+// a lab session must still be able to present the operator bearer for
+// server-reviewer-key signing; a lab-session-only cookie is refused.
+func (s *Server) hasExplicitOperatorBearer(r *http.Request) bool {
+	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		return false
+	}
+	clone := r.Clone(r.Context())
+	clone.Header.Del("Cookie")
+	tenant, _, code := s.checkAuth(clone)
+	return code == http.StatusOK && tenant == ""
 }

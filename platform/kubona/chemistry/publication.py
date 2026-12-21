@@ -23,6 +23,24 @@ from .problem import (
 )
 
 
+_LICENSE_URLS = {
+    "CC-BY-4.0": "https://creativecommons.org/licenses/by/4.0/",
+    "CC-BY-SA-4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "CC0-1.0": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "MIT": "https://opensource.org/licenses/MIT",
+    "APACHE-2.0": "https://www.apache.org/licenses/LICENSE-2.0",
+}
+
+
+def normalize_license_for_rocrate(raw: Any) -> str:
+    value = str(raw or "").strip()
+    if not value:
+        return _LICENSE_URLS["CC-BY-4.0"]
+    if value.startswith(("http://", "https://", "urn:")):
+        return value
+    return _LICENSE_URLS.get(value.upper(), value)
+
+
 class PublicationBundleError(ValueError):
     def __init__(self, code: str, message: str):
         self.code = code
@@ -35,6 +53,9 @@ def build_chemistry_publication_bundle(
     *,
     title: str,
     description: str = "",
+    authors: list[dict[str, Any]] | None = None,
+    license: str = "",
+    identifier: str = "",
 ) -> dict[str, Any]:
     if not isinstance(result, dict) or not isinstance(problem, dict):
         raise PublicationBundleError("invalid_problem", "result and problem must be JSON objects")
@@ -88,12 +109,65 @@ def build_chemistry_publication_bundle(
         },
         "limitations": result.get("limitations") or "",
     }
+    # RO-Crate 1.2 + FAIR metadata: declared authors link with ORCID when
+    # supplied, a license, a stable cite-as identifier, conformsTo 1.2 profile,
+    # and content-resource checksums so the bundle is machine-verifiable.
+    raw_authors = authors if isinstance(authors, list) else (result.get("authors") if isinstance(result.get("authors"), list) else [])
+    normalized_authors: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_authors):
+        if isinstance(item, str) and item.strip():
+            normalized_authors.append({"@id": f"#author-{idx + 1}", "@type": "Person", "name": item.strip()})
+        elif isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+            if not name:
+                continue
+            node: dict[str, Any] = {"@id": f"#author-{idx + 1}", "@type": "Person", "name": name}
+            aff = str(item.get("affiliation") or "").strip()
+            if aff:
+                node["affiliation"] = aff
+            orcid = str(item.get("orcid") or "").strip()
+            if orcid:
+                node["identifier"] = orcid if orcid.startswith("https://orcid.org/") else f"https://orcid.org/{orcid}"
+                node["sameAs"] = node["identifier"]
+            normalized_authors.append(node)
+    if not normalized_authors:
+        normalized_authors.append({"@id": "#author-operator", "@type": "Person", "name": "Kubona Operator"})
+    license_val = normalize_license_for_rocrate(license or result.get("license") or "CC-BY-4.0")
+    identifier_val = str(identifier or result.get("identifier") or f"urn:kubona:chemistry:result:{result.get('deterministic_result_sha256')}").strip()
     crate = {
-        "@context": "https://w3id.org/ro/crate/1.1/context",
+        "@context": "https://w3id.org/ro/crate/1.2/context",
         "@graph": [
-            {"@id": "ro-crate-metadata.json", "@type": "CreativeWork", "about": {"@id": "./"}},
-            {"@id": "./", "@type": "Dataset", "name": title or "Kubona chemistry result",
-             "description": description or "Computational chemistry evidence bundle"},
+            {
+                "@id": "ro-crate-metadata.json", "@type": "CreativeWork",
+                "conformsTo": {"@id": "https://w3id.org/ro/crate/1.2"},
+                "about": {"@id": "./"},
+            },
+            {
+                "@id": "./", "@type": "Dataset",
+                "name": title or "Kubona chemistry result",
+                "description": description or "Computational chemistry evidence bundle",
+                "license": license_val,
+                "identifier": identifier_val,
+                "cite-as": identifier_val,
+                "author": [{"@id": a["@id"]} for a in normalized_authors],
+                "hasPart": [
+                    {"@id": "#result", "encodingFormat": "application/json", "sha256": result.get("deterministic_result_sha256")},
+                    {"@id": "#provenance", "encodingFormat": "application/json"},
+                ],
+            },
+            *normalized_authors,
+            {
+                "@id": "#result", "@type": "CreativeWork",
+                "name": "Deterministic chemistry result envelope",
+                "encodingFormat": "application/json",
+                "sha256": result.get("deterministic_result_sha256"),
+            },
+            {
+                "@id": "#provenance", "@type": "CreativeWork",
+                "name": "Chemistry provenance record",
+                "encodingFormat": "application/json",
+                "sha256": str(result.get("provenance_schema") or ""),
+            },
         ],
     }
     manifest = {
@@ -118,7 +192,7 @@ def build_chemistry_publication_bundle(
     return manifest
 
 
-def verify_chemistry_publication_bundle(bundle: dict[str, Any]) -> dict[str, Any]:
+def verify_chemistry_publication_bundle(bundle: dict[str, Any], *, allow_legacy_rocrate: bool = False) -> dict[str, Any]:
     errors: list[str] = []
     if not isinstance(bundle, dict):
         return {"ok": False, "error_code": "invalid_problem", "errors": ["bundle must be an object"]}
@@ -153,6 +227,34 @@ def verify_chemistry_publication_bundle(bundle: dict[str, Any]) -> dict[str, Any
         errors.append("claimable=true is not supported by the declared evidence class")
     if env.get("hardware") is True and not str(bundle.get("title") or "").strip():
         errors.append("hardware bundle requires title/metadata")
+    crate = bundle.get("ro_crate")
+    if not isinstance(crate, dict):
+        errors.append("ro_crate metadata missing")
+    else:
+        ctx = crate.get("@context")
+        ctx_values = ctx if isinstance(ctx, list) else [ctx]
+        is_12 = "https://w3id.org/ro/crate/1.2/context" in ctx_values
+        is_11 = "https://w3id.org/ro/crate/1.1/context" in ctx_values
+        if not is_12 and not (allow_legacy_rocrate and is_11):
+            errors.append("RO-Crate 1.2 @context required")
+        graph = crate.get("@graph") if isinstance(crate.get("@graph"), list) else []
+        meta = next((n for n in graph if isinstance(n, dict) and n.get("@id") == "ro-crate-metadata.json"), None)
+        root = next((n for n in graph if isinstance(n, dict) and n.get("@id") == "./"), None)
+        if not isinstance(meta, dict) or not isinstance(root, dict):
+            errors.append("RO-Crate metadata/root dataset missing")
+        else:
+            conforms = meta.get("conformsTo")
+            cid = conforms.get("@id") if isinstance(conforms, dict) else conforms
+            if cid != "https://w3id.org/ro/crate/1.2" and not (allow_legacy_rocrate and cid == "https://w3id.org/ro/crate/1.1"):
+                errors.append("RO-Crate conformsTo 1.2 profile required")
+            if not is_12 and not (allow_legacy_rocrate and is_11):
+                pass
+            elif allow_legacy_rocrate and is_11:
+                pass
+            else:
+                for key in ("license", "identifier", "cite-as", "author"):
+                    if not root.get(key):
+                        errors.append(f"RO-Crate root Dataset missing {key}")
     return {
         "ok": len(errors) == 0,
         "verified": len(errors) == 0,

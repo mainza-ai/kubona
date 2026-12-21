@@ -8,9 +8,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/mainza-ai/kubona/core/pkg/evals"
+	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
 )
 
@@ -158,5 +161,200 @@ func TestEvalLLMLiveBoundedLocalCallGeneratesRealReport(t *testing.T) {
 	status := store.Status(set, "copilot", string(llm.ProviderLMStudio), "local-eval-model")
 	if status.Status != evals.StatusEvaluated || status.Evaluated != set.ScoredCount() {
 		t.Fatalf("stored eval not evaluated: %+v", status)
+	}
+}
+
+func TestEvalLLMLiveMeteredSpendRecordedInLedger(t *testing.T) {
+	const model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+	baseDir := t.TempDir()
+	dbPath := filepath.Join(baseDir, "kubona.db")
+	l, err := ledger.OpenLedger(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close()
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"c1","model":"` + model + `","choices":[{"index":0,"message":{"role":"assistant","content":"{\"supported\":0.7,\"refuted\":0.2,\"unverified\":0.1}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":30,"total_tokens":150}}`))
+	}))
+	defer srv.Close()
+	db, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := llm.LoadSettings(db)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	snap := settings.GetSnapshot()
+	snap.AirGapped = false
+	snap.ActiveProvider = llm.ProviderNVIDIA
+	nv := snap.Providers[llm.ProviderNVIDIA]
+	nv.Enabled = true
+	nv.BaseURL = srv.URL + "/v1"
+	nv.DefaultModel = model
+	nv.IsLocal = false
+	nv.APIKey = "test-key"
+	snap.Providers[llm.ProviderNVIDIA] = nv
+	if err := settings.Update(&snap, db); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reportsDir := filepath.Join(baseDir, "evals")
+	cardPath, err := filepath.Abs(filepath.Join("..", "..", "..", "contracts", "rate-cards.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBONA_ENV", "production")
+	t.Setenv("KUBONA_RATE_CARD_PATH", cardPath)
+	t.Setenv("KUBONA_LLM_CLOUD", "1")
+	code := runEvalLLM([]string{
+		"--role", "copilot", "--live",
+		"--provider", "nvidia", "--model", model,
+		"--db", dbPath, "--dir", reportsDir,
+		"--max-tokens", "16384", "--timeout", "5",
+	})
+	if code != 0 {
+		t.Fatalf("metered live eval exit=%d", code)
+	}
+	set, err := evals.Load("copilot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != set.ScoredCount() {
+		t.Fatalf("calls=%d, want %d", calls, set.ScoredCount())
+	}
+	ro, err := ledger.OpenLedgerReadOnly(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	rows, err := ro.DB().Query(`SELECT payload FROM ledger_events WHERE event_type = 'llm_spend_estimated' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	events := 0
+	total := 0.0
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var payload struct {
+			Provider     string   `json:"provider"`
+			EstimatedUSD *float64 `json:"estimated_usd"`
+		}
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.Provider != "nvidia" || payload.EstimatedUSD == nil || *payload.EstimatedUSD <= 0 {
+			t.Fatalf("bad spend payload: %s", raw)
+		}
+		events++
+		total += *payload.EstimatedUSD
+	}
+	if events != set.ScoredCount() || total <= 0 {
+		t.Fatalf("spend events=%d total=%v, want %d positive", events, total, set.ScoredCount())
+	}
+	faults, err := ro.VerifyChain("")
+	if err != nil || len(faults) != 0 {
+		t.Fatalf("ledger chain verify after CLI spend: faults=%v err=%v", faults, err)
+	}
+}
+
+func TestEvalLLMLiveTimeoutCheckpointAndResume(t *testing.T) {
+	baseDir := t.TempDir()
+	dbPath := filepath.Join(baseDir, "kubona.db")
+	l, err := ledger.OpenLedger(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close()
+	var calls atomic.Int32
+	var slow atomic.Bool
+	slow.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if n == 2 && slow.Load() {
+			select {
+			case <-time.After(3 * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"index":0,"message":{"role":"assistant","content":"{\"supported\":0.7,\"refuted\":0.2,\"unverified\":0.1}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":8,"total_tokens":18}}`))
+	}))
+	defer srv.Close()
+	db, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := llm.LoadSettings(db)
+	if err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	snap := settings.GetSnapshot()
+	snap.AirGapped = false
+	snap.ActiveProvider = llm.ProviderLMStudio
+	lm := snap.Providers[llm.ProviderLMStudio]
+	lm.Enabled = true
+	lm.BaseURL = srv.URL + "/v1"
+	lm.DefaultModel = "local-eval-timeout-model"
+	lm.IsLocal = true
+	snap.Providers[llm.ProviderLMStudio] = lm
+	if err := settings.Update(&snap, db); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reportsDir := filepath.Join(baseDir, "evals")
+	t.Setenv("KUBONA_ENV", "")
+	t.Setenv("KUBONA_LLM_CLOUD", "")
+	baseArgs := []string{
+		"--role", "copilot", "--live",
+		"--provider", string(llm.ProviderLMStudio), "--model", "local-eval-timeout-model",
+		"--db", dbPath, "--dir", reportsDir,
+		"--max-tokens", "64", "--timeout", "1",
+	}
+	if code := runEvalLLM(baseArgs); code == 0 {
+		t.Fatal("timed-out fixture must fail the run")
+	}
+	checkpoint := liveCheckpointPath(reportsDir, "copilot", string(llm.ProviderLMStudio), "local-eval-timeout-model")
+	raw, err := os.ReadFile(checkpoint)
+	if err != nil {
+		t.Fatalf("checkpoint missing after timeout: %v", err)
+	}
+	var partial evals.PredictionFile
+	if err := json.Unmarshal(raw, &partial); err != nil {
+		t.Fatal(err)
+	}
+	if len(partial.Predictions) != 1 {
+		t.Fatalf("checkpoint predictions=%d, want 1", len(partial.Predictions))
+	}
+	set, err := evals.Load("copilot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow.Store(false)
+	calls.Store(0)
+	if code := runEvalLLM(append(baseArgs, "--resume")); code != 0 {
+		t.Fatal("resume run must succeed")
+	}
+	if int(calls.Load()) != set.ScoredCount()-1 {
+		t.Fatalf("resume calls=%d, want only missing %d fixtures", calls.Load(), set.ScoredCount()-1)
+	}
+	if _, err := os.Stat(checkpoint); !os.IsNotExist(err) {
+		t.Fatalf("checkpoint should be removed after complete report, err=%v", err)
 	}
 }

@@ -2172,6 +2172,29 @@
         "signer_ed25519_pubkey_hex",
         "signer_mldsa65_pubkey_hex"
       ]
+    },
+    "manuscript_deposit_state": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "External deposit adapter state transition (draft|uploading|uploaded|published) with manuscript_id, content_hash, deposit_id, doi, record_url and receipt hash.",
+      "required": [
+        "manuscript_id",
+        "content_hash",
+        "state"
+      ]
+    },
+    "provenance_recorded": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "MCP/Go authoritative provenance record: kind, payload object, label (public|tenant/<id>), content_hash; hash-chained in ledger_events.",
+      "required": [
+        "kind",
+        "payload",
+        "label",
+        "content_hash"
+      ]
     }
   },
   "version": 1

@@ -203,7 +203,7 @@ def main() -> int:
 
     code, out = run("benchmark", {"seed": 7, "n": 3, "templates": ["solve {{draw}}"]})
     check("dynamic benchmark", code == 200 and len(out) == 3, str(out)[:200])
-    code, out = py(["benchmark-eval", "--n", "3"])
+    code, out = py(["benchmark-eval", "--base-url", BASE, "--n", "3"])
     check("dynamic LLM benchmark eval", code == 0 and out.get("n") == 3
           and 0 <= out.get("accuracy", -1) <= 1, str(out)[:250])
 

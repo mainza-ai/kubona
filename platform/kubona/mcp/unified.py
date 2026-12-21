@@ -29,6 +29,8 @@ from kubona.mcp.auth import AuthError
 from kubona.mcp.gateway import KubonaGateway
 from kubona.mcp.prompts import register_prompts
 from kubona.mcp.resources import register_resources
+from kubona.mcp.result_contract import normalize_result, to_call_tool_result
+from kubona.mcp.go_plane import resolve_plane
 
 KUBONA_MCP_INSTRUCTIONS = (
     "Kubona is a local-first quantum and scientific discovery platform governed by three "
@@ -162,7 +164,7 @@ def _make_gateway_wrapper(
         p for name, p in sig.parameters.items()
         if name != "caller"
     ]
-    public_sig = sig.replace(parameters=public_params)
+    public_sig = sig.replace(parameters=public_params, return_annotation=inspect.Signature.empty)
 
     def _wrapper(*args: Any, **kwargs: Any) -> dict:
         bound = public_sig.bind(*args, **kwargs)
@@ -171,11 +173,11 @@ def _make_gateway_wrapper(
         if token is None:
             token = default_token
         try:
-            return gateway.call(server_name, tool_name, dict(bound.arguments), token=token)
+            raw = gateway.call(server_name, tool_name, dict(bound.arguments), token=token)
         except AuthError as e:
             msg = str(e)
             code = "approval_required" if "approval" in msg.lower() else "forbidden"
-            return {
+            raw = {
                 "ok": False,
                 "error_code": code,
                 "error": msg,
@@ -187,16 +189,18 @@ def _make_gateway_wrapper(
                 ),
             }
         except KeyError as e:
-            return {"ok": False, "error_code": "unknown_tool", "error": str(e)}
+            raw = {"ok": False, "error_code": "unknown_tool", "error": str(e)}
         except ValueError as e:
-            return {"ok": False, "error_code": "bad_request", "error": str(e)}
+            raw = {"ok": False, "error_code": "bad_request", "error": str(e)}
+        envelope = normalize_result(server_name, tool_name, raw, plane=resolve_plane())
+        return to_call_tool_result(envelope)
 
     _wrapper.__name__ = tool_name
     _wrapper.__doc__ = fn.__doc__
     _wrapper.__signature__ = public_sig  # type: ignore[attr-defined]
     annotations = {
         k: v for k, v in getattr(fn, "__annotations__", {}).items()
-        if k != "caller"
+        if k not in ("caller", "return")
     }
     _wrapper.__annotations__ = annotations
     return _wrapper

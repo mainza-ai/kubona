@@ -31,6 +31,7 @@ from kubona.providers.base import ProviderError
 from kubona.schema import load_provider
 from kubona.schema.provider import MODALITIES_SIMULATOR, TWO_Q_GATES
 from kubona.mcp.servers._stores import GOVERNANCE as _gov, SESSIONS as _sessions
+from kubona.mcp import go_plane
 
 mcp = MCPServer(
     "kubona-execution",
@@ -703,24 +704,53 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
                caller: dict | None = None) -> dict:
     """Submit a circuit through the cost-governance gate, threaded to a session.
 
-    Production job/session abstraction: jobs are persisted to the async job farm;
-    `wait=True` resolves synchronously (fast local path), `wait=False` returns the
-    job_id immediately for long-running (real-QPU) jobs, read back via
-    get_job_status / get_result, surviving restart.
-
-    Routing enforcement (Phase 5 / §2.9): when the caller declares its
-    jurisdictions/export-control class, the provider must be ELIGIBLE or the job
-    is blocked BEFORE any execution — the compliance gate, not an afterthought.
-
-    Money (Phase-0): free-tier simulator dispatches proceed without approval;
-    ANY dispatch that can spend > 0 requires one — a governance APPROVED
-    approval via `approval_id`, a gateway MRTR round, or a Go-prepaid mirror
-    session — else the submit refuses approval-free spend.
-
-    Ownership (Phase-1): the gateway-injected `caller` owns implicit
-    sessions (owner=sub, tenant in meta); an explicit session_id the caller
-    does not own refuses with the unknown-session envelope (no oracle).
+    Plane discipline (E-01): with the authoritative Go plane configured, the
+    job is dispatched through kubonad (`POST /api/quantum/jobs`) so session,
+    budget reservation, ledger row and signed result receipt are the Go
+    records. The in-process Python store runs only under the explicit
+    `KUBONA_MCP_PLANE=local` dev isolation profile.
     """
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        if estimate_only:
+            return go_plane.submit_job(circuit_qasm, provider=provider, shots=shots,
+                                       session_id=session_id, budget_ceiling_usd=budget_ceiling_usd,
+                                       estimate_only=True, idempotency_key=idempotency_key)
+        # Preserve the paid-dispatch approval gate before touching Go dispatch:
+        # free simulators auto-allow through the gateway MRTR builder; any
+        # paid dispatch must present an approved governance packet/mandate.
+        return go_plane.submit_job(
+            circuit_qasm, provider=provider, shots=shots, session_id=session_id,
+            budget_ceiling_usd=budget_ceiling_usd, estimate_only=False,
+            idempotency_key=idempotency_key, wait=wait, wait_timeout_s=wait_timeout_s,
+            caller_jurisdictions=caller_jurisdictions, caller_export_class=caller_export_class,
+            require_review=require_review,
+        )
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
+    return _submit_job_local(
+        circuit_qasm, provider=provider, shots=shots, session_id=session_id,
+        budget_ceiling_usd=budget_ceiling_usd, seed=seed,
+        caller_jurisdictions=caller_jurisdictions, caller_export_class=caller_export_class,
+        require_review=require_review, wait=wait, wait_timeout_s=wait_timeout_s,
+        estimate_only=estimate_only, idempotency_key=idempotency_key,
+        idempotency_body_hash=idempotency_body_hash, approval_id=approval_id, caller=caller,
+    )
+
+
+def _submit_job_local(circuit_qasm: str, provider: str = "local-simulator", shots: int = 1024,
+                      session_id: str | None = None, budget_ceiling_usd: float | None = None,
+                      seed: int | None = 7,
+                      caller_jurisdictions: list[str] | None = None,
+                      caller_export_class: str = "any",
+                      require_review: bool = False,
+                      wait: bool = True, wait_timeout_s: float = 30.0,
+                      estimate_only: bool = False,
+                      idempotency_key: str | None = None,
+                      idempotency_body_hash: str | None = None,
+                      approval_id: str | None = None,
+                      caller: dict | None = None) -> dict:
+    """Local in-process execution implementation (only used under KUBONA_MCP_PLANE=local)."""
     provider_lease_id = _CALL_PROVIDER_LEASE.get()
     capability = load_provider(provider)
     if getattr(capability.modality, "value", str(capability.modality)) == "annealing":
@@ -1044,11 +1074,14 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
 
 
 def submit_job_with_provider_lease(*args, provider_lease_id: str = "", **kwargs) -> dict:
-    """Internal bridge entry: bind a short-lived provider lease to submit_job
-    without adding a lease-id parameter to the MCP-exposed tool schema."""
+    """Internal bridge entry: bind a short-lived provider lease to the local
+    execution rail without adding a lease-id parameter to the MCP tool schema.
+
+    The gRPC bridge is itself the execution backend Go delegates to; it must
+    not re-enter the Go plane (which would call back into the bridge)."""
     token = _CALL_PROVIDER_LEASE.set(provider_lease_id or "")
     try:
-        return submit_job(*args, **kwargs)
+        return _submit_job_local(*args, **kwargs)
     finally:
         _CALL_PROVIDER_LEASE.reset(token)
 
@@ -1121,6 +1154,11 @@ def get_job_status(job_id: str, caller: dict | None = None) -> dict:
 
     Ownership-gated before poll/settle: unowned reads return the unknown
     envelope (no oracle)."""
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.get_job_status(job_id)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     job = _runner.store.get(job_id)
     if job is None:
         return {"ok": False, "error": "unknown job_id"}
@@ -1184,6 +1222,11 @@ def get_job_status(job_id: str, caller: dict | None = None) -> dict:
 def get_result(job_id: str, caller: dict | None = None) -> dict:
     """Ownership-gated like get_job_status (unknown and unowned share the
     envelope; gated before poll/settle)."""
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.get_result(job_id)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     job = _runner.store.get(job_id)
     if job is None:
         return {"ok": False, "error": "unknown job_id"}
@@ -1240,6 +1283,11 @@ def cancel_job(job_id: str, caller: dict | None = None) -> dict:
     the charge (the vendor may have run), stated in the receipt. Go-prepaid
     mirrors never refund on this rail.
     """
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.cancel_job(job_id)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     job = _runner.store.get(job_id)
     if job is None:
         return {"ok": False, "job_id": job_id, "error": "job not found or already terminal"}
@@ -1423,6 +1471,11 @@ def session_status(session_id: str, jobs_limit: int = 100,
 
     Ownership-gated: unowned sessions return the unknown envelope (no oracle).
     """
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.session_status(session_id, jobs_limit)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     if not isinstance(jobs_limit, int) or isinstance(jobs_limit, bool):
         jobs_limit = 100
     jobs_limit = min(max(jobs_limit, 1), 1000)
@@ -1447,6 +1500,11 @@ def close_session(session_id: str, caller: dict | None = None) -> dict:
     Ownership-gated: unowned sessions return the unknown envelope (no
     oracle), gated before the close mutates anything.
     """
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.close_session(session_id)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         state = _sessions.get(session_id)
     except KeyError:

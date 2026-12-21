@@ -471,6 +471,29 @@
           },
           "description": {
             "type": "string"
+          },
+          "authors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "affiliation": {
+                  "type": "string"
+                },
+                "orcid": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "license": {
+            "type": "string"
+          },
+          "identifier": {
+            "type": "string"
           }
         },
         "required": [

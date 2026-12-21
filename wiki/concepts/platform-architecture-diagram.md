@@ -14,7 +14,7 @@ sources: [source-frontier-repo-audit-2026]
 > **357** operations, **62** Go packages / **1,597** Go tests, **313** Python
 > test files (+10 bridge), **239** console test files / **1,365** cases, **36**
 > Rust tests, **9** MCP servers / **96** tools, **213** wiki pages, ledger
-> schema **36**. Production MCP service scopes + background token rotation,
+> schema **37**. Production MCP service scopes + background token rotation,
 > route-complete OpenAPI coverage, local-LLM Host alias + probe diagnostics,
 > offline chemistry claim policy/publication self-check, stale-calibration
 > fidelity refusal/alias resolution, typed eval readiness, and quiet anonymous
@@ -27,7 +27,7 @@ sources: [source-frontier-repo-audit-2026]
 > patterns, **234** OpenAPI paths / **280** operations, **60** Go packages /
 > **1,553** Go tests, **269** Python test files (+10 bridge), **235** console
 > test files / **1,318** cases, **36** Rust tests, **9** MCP servers / **69**
-> tools, ledger schema **36** (dual signatures + Merkle transparency, manuscript
+> tools, ledger schema **37** (dual signatures + Merkle transparency, manuscript
 > artifact at-rest envelope metadata, optional SLH-DSA archival checkpoint
 > co-signatures, nullable non-shot `qec_runs` LER/CI metrics). The background
 > lab worker (`/api/ops/lab-worker`) registers `review_followup` and
@@ -206,11 +206,11 @@ flowchart TB
     end
 
     subgraph EDGE["Go orchestrator kubonad :8080 (loopback)"]
-        API["pkg/api<br/>225 route patterns · 299 OpenAPI paths / 357 operations<br/>bearer + cookie session + OAuth JWT + opaque kbt_ token auth<br/>SSE · A2A /api/a2a/v1 gated · schema 36"]
+        API["pkg/api<br/>227 route patterns · 303 OpenAPI paths / 362 operations<br/>bearer + cookie session + OAuth JWT + opaque kbt_ token auth<br/>SSE · A2A /api/a2a/v1 gated · schema 37"]
         GOV["Governance<br/>cost/budgets · signed mandates · tenants/labs · grants/UCAN<br/>obligations · rate cards · disk guard · alerts"]
         AGENT["Agent & research rails<br/>proposals · claims · skills · evals · oversight · notifications<br/>tribunal · campaigns · missions · research PRA-01..24<br/>sampler/atoms · ML spine · workflows · loops"]
         LAB["QEC/lab M1-M4<br/>qec_runs · notebook/checkpoints · lab_claims/disputes<br/>lab_tasks/Blackboard · context compaction"]
-        LEDGER["pkg/ledger schema 36<br/>SQLite WAL hash chain · Ed25519+ML-DSA-65 dual signatures<br/>Merkle transparency leaves/checkpoints · SLH-DSA cosignatures<br/>sealed enc:v2 keys · hybrid X25519+ML-KEM-768 envelopes"]
+        LEDGER["pkg/ledger schema 37<br/>SQLite WAL hash chain · Ed25519+ML-DSA-65 dual signatures<br/>Merkle transparency leaves/checkpoints · SLH-DSA cosignatures<br/>sealed enc:v2 keys · hybrid X25519+ML-KEM-768 envelopes"]
         SANDBOX["pkg/sandbox<br/>sandboxd UDS broker<br/>read-only · network none · cap-drop ALL"]
     end
 
@@ -231,7 +231,7 @@ flowchart TB
     end
 
     subgraph STORES["Persistent volumes"]
-        STATE["kubona-state<br/>kubona.db SQLite schema 36<br/>agent tokens/principals · sealed keys"]
+        STATE["kubona-state<br/>kubona.db SQLite schema 37<br/>agent tokens/principals · sealed keys"]
         BACKUPVOL["kubona-backups<br/>verified hybrid .kbenv backups"]
         SOCKVOL["bridge-sock and sandbox-sock volumes"]
     end
@@ -316,7 +316,7 @@ flowchart TB
   are opt-in BYOK and spend-gated; local embeddings use the configured Ollama
   endpoint with lexical fallback.
 - **State and volumes:** `kubona-state` holds `/home/kubona/.kubona/kubona.db`
-  (SQLite WAL, single writer, schema **36**), agent tokens/principals, and
+  (SQLite WAL, single writer, schema **37**), agent tokens/principals, and
   sealed key material; `kubona-backups` holds verified hybrid `.kbenv`
   backups (profile `backup`); `bao-data` backs OpenBao (profile `openbao`);
   `bridge-sock`/`sandbox-sock` carry internal UDS sockets. `kubonad replay`
@@ -333,14 +333,14 @@ flowchart TB
   `platform/core/pkg/api/server.go`; generated `docs/repo-counts.md` records
   **299** OpenAPI paths / **357** operations, **62** Go packages / **1,597** Go
   tests, **9** MCP servers / **96** tools (`platform/contracts/mcp-catalog.json`),
-  and ledger schema **36**.
+  and ledger schema **37**.
 - **Runtime rails:** production bridge transport is UDS-only; Python bridge
   pins Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1 with PySCF 2.15.0,
   PennyLane, Stim, RDKit, and quimb; console is Next.js 16 / React 19.
 - **Trust and crypto:** schema 33 adds dual-signature Merkle transparency
   leaves/checkpoints; schema 34 adds manuscript artifact at-rest envelope
   metadata; schema 35 adds optional SLH-DSA archival checkpoint co-signatures;
-  schema 36 makes non-shot `qec_runs` LER/CI nullable. CBOM validation covers
+  schema 37 makes non-shot `qec_runs` LER/CI nullable. CBOM validation covers
   40 assets; external witness is a separate `kubonad witness serve` trust
   domain; keyring/keys are sealed `enc:v2`.
 - **Sandbox and Lean:** `sandboxd` brokers gVisor `runsc` over a UDS with

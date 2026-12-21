@@ -119,3 +119,28 @@ func TestParseAnsatzLayers(t *testing.T) {
 		}
 	}
 }
+
+func TestSynthesizePESUsesGroundedMoleculeAndBoundedScanDefaults(t *testing.T) {
+	spec, basis, err := Synthesize(Request{Method: "pes", Patch: map[string]any{"steps": float64(3)}}, baseFacts())
+	if err != nil {
+		t.Fatalf("synthesize pes: %v", err)
+	}
+	if spec["kind"] != "pes" || spec["molecule"] != "H2" || spec["bond_distance"] != 0.7414 {
+		t.Fatalf("pes identity = %+v", spec)
+	}
+	if spec["r_min"] != 0.5 || spec["r_max"] != 2.0 || spec["steps"] != 3 {
+		t.Fatalf("pes scan = %+v", spec)
+	}
+	joined := strings.Join(basis, "\n")
+	for _, want := range []string{"molecule=H2", "r_min=0.5", "steps=3", "shots=4096"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("pes basis missing %q: %s", want, joined)
+		}
+	}
+	if _, _, err := Synthesize(Request{Method: "pes", Patch: map[string]any{"r_min": float64(3)}}, baseFacts()); err == nil {
+		t.Fatal("out-of-order PES range must refuse")
+	}
+	if _, _, err := Synthesize(Request{Method: "pes"}, Facts{}); err == nil {
+		t.Fatal("PES without campaign molecule must refuse")
+	}
+}

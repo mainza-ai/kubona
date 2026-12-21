@@ -282,6 +282,35 @@ func validReasoningEffort(effort string) bool {
 	}
 }
 
+// ProviderHealth is the non-secret health/credential-status projection of one
+// provider in GET /api/llm/settings (E-22). It never carries credential bytes.
+type ProviderHealth struct {
+	Provider      ProviderType `json:"provider"`
+	Enabled       bool         `json:"enabled"`
+	IsLocal       bool         `json:"is_local"`
+	BaseURL       string       `json:"base_url"`
+	DefaultModel  string       `json:"default_model"`
+	Wire          WireType     `json:"wire,omitempty"`
+	HasKey        bool         `json:"has_key"`
+	KeyStatus     string       `json:"key_status,omitempty"`
+	SecretSource  string       `json:"secret_source,omitempty"`
+	LastSuccessAt string       `json:"last_success_at,omitempty"`
+	LastFault     string       `json:"last_fault,omitempty"`
+	LastCheckedAt string       `json:"last_checked_at,omitempty"`
+	TimeoutSec    int          `json:"timeout_sec,omitempty"`
+	Status        string       `json:"status"`
+}
+
+// ModelAlias explains how a requested model id maps to an upstream alias on
+// the provider response (e.g. NVIDIA may echo private/nvidia/<id> when
+// nvidia/<id> was requested). Clients reconcile eval cards/telemetry with this.
+type ModelAlias struct {
+	Provider      ProviderType `json:"provider"`
+	Requested     string       `json:"requested"`
+	UpstreamAlias string       `json:"upstream_alias"`
+	Note          string       `json:"note"`
+}
+
 type Settings struct {
 	mu            sync.RWMutex
 	secretSources map[ProviderType]string
@@ -306,6 +335,10 @@ type Settings struct {
 	// off by KUBONA_LLM_CLOUD!=1 instead of failing silently at chat time.
 	CloudLLMOptIn  bool `json:"cloud_llm_opt_in,omitempty"`
 	ProductionMode bool `json:"production_mode,omitempty"`
+	// E-22 operator reconciliation surfaces: per-provider health (non-secret)
+	// and requested->upstream model alias mapping for cloud echoes.
+	ProviderHealth map[string]ProviderHealth `json:"provider_health,omitempty"`
+	ModelAliases   map[string]ModelAlias     `json:"model_aliases,omitempty"`
 	// Revision is the server-owned optimistic-concurrency counter for
 	// operator configuration. Every operator write (Update, ClearProviderKey,
 	// SetAirGapped) that changes state bumps it; provider health telemetry
@@ -593,7 +626,10 @@ func DefaultSettings() *Settings {
 			Wire:         WireChatCompletions,
 			Enabled:      os.Getenv("NVIDIA_API_KEY") != "",
 			IsLocal:      false,
-			TimeoutSec:   120,
+			// Reasoning models at max_tokens=16384 can spend >120s on a
+			// hard prompt; 300s gives the per-role budgets room without
+			// silently truncating the HTTP call.
+			TimeoutSec: 300,
 		},
 		ProviderStrata: {
 			Type:         ProviderStrata,
@@ -1050,6 +1086,70 @@ func (s *Settings) snapshotLocked(redact bool) Settings {
 	if redact {
 		roleCatalog = KnownRoleCatalog()
 	}
+	var providerHealth map[string]ProviderHealth
+	var modelAliases map[string]ModelAlias
+	if redact {
+		providerHealth = make(map[string]ProviderHealth, len(copyProviders))
+		for pt, pc := range copyProviders {
+			status := "disabled"
+			if pc.Enabled {
+				switch pc.KeyStatus {
+				case KeyStatusInvalid:
+					status = "credential_invalid"
+				case KeyStatusMissing:
+					status = "credential_missing"
+				default:
+					if pc.IsLocal {
+						status = "local_ready"
+					} else if pc.HasKey {
+						status = "ready"
+					} else {
+						status = "credential_missing"
+					}
+				}
+			}
+			providerHealth[string(pt)] = ProviderHealth{
+				Provider: pt, Enabled: pc.Enabled, IsLocal: pc.IsLocal,
+				BaseURL: pc.BaseURL, DefaultModel: pc.DefaultModel, Wire: pc.Wire,
+				HasKey: pc.HasKey, KeyStatus: pc.KeyStatus, SecretSource: pc.SecretSource,
+				LastSuccessAt: pc.LastSuccessAt, LastFault: pc.LastFault,
+				LastCheckedAt: pc.LastCheckedAt, TimeoutSec: pc.TimeoutSec, Status: status,
+			}
+		}
+		modelAliases = map[string]ModelAlias{}
+		consider := func(pt ProviderType, model string) {
+			model = strings.TrimSpace(model)
+			if model == "" || pt != ProviderNVIDIA {
+				return
+			}
+			alias := model
+			if strings.HasPrefix(model, "nvidia/") && !strings.HasPrefix(model, "nvidia/nvidia/") {
+				alias = "private/" + model
+			} else if strings.HasPrefix(model, "nvidia/nvidia/") {
+				alias = "private/" + strings.TrimPrefix(model, "nvidia/")
+			}
+			modelAliases[model] = ModelAlias{
+				Provider: pt, Requested: model, UpstreamAlias: alias,
+				Note: "NVIDIA upstream responses may echo an alias/private model id; match requested model to eval cards using this mapping (served_model is recorded in invocation meta).",
+			}
+		}
+		for pt, pc := range copyProviders {
+			consider(pt, pc.DefaultModel)
+		}
+		consider(s.ActiveProvider, s.ActiveModel)
+		for _, assign := range copyRoles {
+			consider(assign.Provider, assign.Model)
+			for _, fb := range assign.Fallback {
+				consider(fb.Provider, fb.Model)
+			}
+		}
+		for _, assign := range copyRoles {
+			consider(assign.Provider, assign.Model)
+			for _, fb := range assign.Fallback {
+				consider(fb.Provider, fb.Model)
+			}
+		}
+	}
 
 	return Settings{
 		SchemaVersion:       s.SchemaVersion,
@@ -1064,6 +1164,8 @@ func (s *Settings) snapshotLocked(redact bool) Settings {
 		DisableDSMLFallback: s.DisableDSMLFallback,
 		CloudLLMOptIn:       cloudLLMOptIn(),
 		ProductionMode:      strings.ToLower(strings.TrimSpace(os.Getenv("KUBONA_ENV"))) == "production",
+		ProviderHealth:      providerHealth,
+		ModelAliases:        modelAliases,
 		Revision:            s.Revision,
 	}
 }

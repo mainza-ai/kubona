@@ -39,10 +39,10 @@ status: living
 > complete route OpenAPI coverage gate, stale-calibration fidelity refusal and
 > alias resolution, typed `needs_evaluation` routing with bounded live eval,
 > and quiet anonymous local-private Console. Current generated counts:
-> **225** route patterns, **299** OpenAPI paths / **357** operations, **62**
-> Go packages / **1,597** Go tests, **313** Python + **10** bridge test files,
-> **239** console test files / **1,365** cases, **36** Rust tests, **9** MCP
-> servers / **96** tools, **213** wiki pages, ledger schema **36**. L-04 live
+> **227** route patterns, **303** OpenAPI paths / **362** operations, **62**
+> Go packages / **1,618** Go tests, **317** Python + **10** bridge test files,
+> **239** console test files / **1,366** cases, **36** Rust tests, **9** MCP
+> servers / **96** tools, **213** wiki pages, ledger schema **37**. L-04 live
 > deployment reconciliation remains the operator/live action tracked in the
 > plan; no QPU/cloud spend occurred and external blockers are unchanged.
 
@@ -136,7 +136,7 @@ status: living
 
 > ⚑ Update (2026-12-17): **current state — cross-platform sandbox host profile +
 > pytest slow-tail fix.** On `origin/develop` and `origin/main` at `471c1457`
-> (documentation/wiki audit refresh follows), ledger schema is **36**; generated
+> (documentation/wiki audit refresh follows), ledger schema is **37**; generated
 > counts live in `docs/repo-counts.md` (**200** HTTP route patterns, **234**
 > OpenAPI paths / **280** operations, **60** Go packages / **1,553** Go tests,
 > **269** Python + **10** bridge test files, **235** console test files / **1,318**
@@ -913,3 +913,11 @@ a real verifier is injected. Full register: [[implementation-gaps]].
 > code-execution runner (missing adapter) and its evidence is 1.1.0. Report
 > [[framework-sdk-audit-2026-11-30]], plan
 > [[framework-sdk-modernisation-plan-2026-11-30]]. No QPU spend; no push.
+
+
+## 2026-12-20 implementation round (E-01…E-24)
+
+- Authoritative MCP↔Go plane (E-01/E-02): MCP cost/execution/control/provenance delegate to kubonad over HTTP when `KUBONA_MCP_PLANE=go`; local in-process fallback requires explicit `KUBONA_MCP_PLANE=local`; all tool results normalize to `{ok, data|error, meta}` with structuredContent and MCP `isError:true` for failures; `kubona://health` publishes profiles/scopes/dependencies/sidecar availability and the protocol compatibility matrix (`docs/mcp-protocol-compatibility.md`).
+- Publication standards (E-04/E-05/E-06): Chemistry and manuscript exports use RO-Crate **1.2** with license/author/ORCID/cite-as/checksums + FAIR Signposting Link headers; dry-run Zenodo/DataCite validation and opt-in sandbox adapter with idempotent draft→uploading→uploaded→published ledger state; detached Ed25519+ML-DSA-65 artifact manifests (`main.pdf.sig` / `verify-signature`) and explicit build/sign response semantics.
+- Contract consistency (E-07/E-08/E-10/E-11): `/api/experiments/kinds` catalog (22 guided kinds, schemas/examples/cost/claimability), top-level result-envelope projection on job views, QEC uniform evidence fields + DRAT proof-obligation truthfulness + report-lint warnings/threshold checks/benchmark cards, research capabilities detail, mission/lab lifecycle schemas + stale-lease recovery + QEC import quarantine metadata (`KUBONA_ALLOW_EXTERNAL_QEC_RUNS=1`).
+- Experience/tooling (E-12/E-13/E-14/E-15/E-16/E-17/E-18/E-22): hardened disposable scenario scripts, literature offline fixture/cache discovery + dynamic 10-tool count, QIR preview/version refusal honesty, backup verified-vs-configured + contract/artifact env diagnostics, theme/mobile/reduced-motion a11y axes, real browser Chemistry publication + signed artifact verify flow, MCP 2025-11-25/2026-07-28 dual-era compatibility/polling tasks evaluation, provider health + NVIDIA alias reconciliation in `/api/llm/settings`.

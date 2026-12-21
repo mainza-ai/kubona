@@ -105,3 +105,59 @@ def test_qpe_bridge_dispatch_roundtrip(tmp_path, monkeypatch):
     assert out.get("kind") == "chemistry_qpe"
     assert out.get("n_evaluation_qubits") == 8
     assert out.get("provenance_schema") == "kubona.chemistry.provenance/v1"
+
+
+def test_qpe_resolution_advisor_warns_and_auto_selects_target(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    pytest.importorskip("qiskit")
+    pytest.importorskip("qiskit_aer")
+    pytest.importorskip("qiskit_nature")
+    pytest.importorskip("scipy")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    spec = _h2_spec()
+
+    # n_eval=8 computes a resolution too coarse for 1.6 mHa chemical accuracy
+    # and surfaces an explicit warning plus the min n_eval needed.
+    coarse = run_qpe(spec, n_eval=8, shots=128, seed=7)
+    assert coarse["success"] is True, coarse
+    assert coarse["n_evaluation_qubits"] == 8
+    width = coarse["phase_window"]["width_hartree"]
+    assert coarse["phase_window_width"] == pytest.approx(width)
+    assert coarse["resolution_mha"] == pytest.approx(width / 256.0 * 1000.0, rel=1e-9)
+    assert coarse["accuracy_bound_mha"] == pytest.approx(coarse["resolution_mha"] / 2.0)
+    assert coarse["accuracy_bound_mha"] > 1.6
+    assert coarse["meets_chemical_accuracy_resolution"] is False
+    assert "1.6 mHa" in (coarse["accuracy_warning"] or "")
+    assert coarse["min_n_eval_for_chemical_accuracy"] >= 10
+    assert coarse["warning"] == coarse["accuracy_warning"]
+    assert coarse["phase_window"]["resolution_mha"] == pytest.approx(coarse["resolution_mha"])
+    assert coarse["phase_window"]["accuracy_bound_mha"] == pytest.approx(coarse["accuracy_bound_mha"])
+
+    # n_eval=10 meets the worst-case 1.6 mHa bound (full phase bin <= 3.2 mHa)
+    # and therefore carries no warning.
+    fine = run_qpe(spec, n_eval=10, shots=128, seed=7)
+    assert fine["success"] is True, fine
+    assert fine["accuracy_bound_mha"] <= 1.6
+    assert fine["meets_chemical_accuracy_resolution"] is True
+    assert fine["accuracy_warning"] is None
+    assert fine["resolution_mha"] == pytest.approx(width / 1024.0 * 1000.0, rel=1e-9)
+
+    # target_accuracy_mha auto-selects n_eval before the circuit when n_eval
+    # is omitted, meeting a 1.0 mHa target with n_eval >= 10.
+    auto = run_qpe(spec, shots=128, seed=7, target_accuracy_mha=1.0)
+    assert auto["success"] is True, auto
+    assert auto["n_evaluation_qubits"] >= 10
+    assert auto["target_accuracy_mha"] == 1.0
+    assert auto["target_accuracy_met"] is True
+    assert auto["accuracy_bound_mha"] <= 1.0
+    assert auto["resolution_mha"] == pytest.approx(width / (2 ** auto["n_evaluation_qubits"]) * 1000.0, rel=1e-9)
+    assert auto["min_n_eval_for_target_accuracy"] == auto["n_evaluation_qubits"]
+
+    # An explicit n_eval too coarse for the requested target refuses before circuit execution.
+    refused = run_qpe(spec, n_eval=8, shots=128, seed=7, target_accuracy_mha=1.0)
+    assert refused["success"] is False and refused["error_code"] == "invalid_problem"
+    assert "cannot meet target_accuracy_mha=1.0" in refused["error"]
+    # Malformed / out-of-range target inputs refuse.
+    for bad in (True, "1.0", 0.0, -1.0, float("nan"), float("inf"), 1001.0):
+        res = run_qpe(spec, n_eval=10, target_accuracy_mha=bad)
+        assert res["success"] is False and res["error_code"] == "invalid_problem", (bad, res)

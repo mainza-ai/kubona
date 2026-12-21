@@ -452,7 +452,16 @@ test.describe('Kubona console against the real local stack', () => {
     expect(protocol.body.steps_requested).toBeGreaterThanOrEqual(1);
     expect(protocol.body.steps_completed).toBeGreaterThanOrEqual(1);
     expect(protocol.body.measured_results).toBeGreaterThanOrEqual(1);
-    expect((protocol.body.results ?? []).every((row: { kind?: string }) => row.kind === 'spin_chain')).toBe(true);
+    expect(protocol.body.steps_failed).toBe(0);
+    const rows = (protocol.body.results ?? []) as Array<{ kind?: string; status?: string; result?: { kind?: string; measured?: boolean } }>;
+    // The cloud discovery planner may append a larger-qubit thermodynamic-limit
+    // extrapolation after the measured spin-chain step; both are the same TFIM
+    // spin-chain scaling protocol and must complete honestly.
+    expect(rows.some((row) => row.kind === 'spin_chain' && row.status === 'JOB_STATUS_COMPLETED' && row.result?.kind === 'spin_chain' && row.result?.measured === true)).toBe(true);
+    for (const row of rows) {
+      expect(['spin_chain', 'thermodynamic_limit', 'lattice_dynamics']).toContain(row.kind);
+      expect(row.status).toBe('JOB_STATUS_COMPLETED');
+    }
   });
 
   test('mobile shell keeps the inspector closed until opened as an overlay', async ({ page }) => {

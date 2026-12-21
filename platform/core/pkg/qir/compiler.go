@@ -31,6 +31,13 @@ type CircuitSummary struct {
 	// (gate count), not scheduled depth, and linearity is unchecked.
 	CompilerUsed     string `json:"compiler_used"`
 	FallbackEstimate bool   `json:"fallback_estimate"`
+	// PreviewEstimate marks a regex/heuristic Go parse that is NOT validated
+	// LLVM/QIR; callers must never present it as compiler-verified output.
+	PreviewEstimate bool `json:"preview_estimate"`
+	// LLVMValidated is true only if the emitted IR was round-tripped through
+	// a real LLVM verifier; textual QIR-like previews stay false.
+	LLVMValidated bool   `json:"llvm_validated"`
+	Validation    string `json:"validation"`
 }
 
 // Compiler manages lowering of OpenQASM circuits to QIR BaseProfile LLVM IR
@@ -117,10 +124,29 @@ func (c *Compiler) binaryCandidates() []string {
 	return out
 }
 
+var qasmVersionRe = regexp.MustCompile(`(?i)OPENQASM\s+([0-9]+(?:\.[0-9]+)?)`)
+
+// validateQASMVersion accepts the supported OpenQASM 2.0 surface and the
+// bounded OpenQASM 3.0 subset parsed by both the Rust and Go frontends. Any
+// other explicit version refuses typed rather than being silently treated as
+// QASM 2.
+func validateQASMVersion(qasm string) error {
+	for _, m := range qasmVersionRe.FindAllStringSubmatch(qasm, -1) {
+		v := m[1]
+		if v != "2.0" && v != "3.0" {
+			return fmt.Errorf("unsupported_version: OpenQASM %s is not supported (supported: 2.0, 3.0 subset): refusing", v)
+		}
+	}
+	return nil
+}
+
 // LowerToLLVM lowers OpenQASM to QIR BaseProfile LLVM IR
 func (c *Compiler) LowerToLLVM(qasm string) (string, error) {
 	if strings.TrimSpace(qasm) == "" {
 		return "", errors.New("empty QASM input")
+	}
+	if err := validateQASMVersion(qasm); err != nil {
+		return "", err
 	}
 
 	// Try executing native Rust qir-core binary if available
@@ -146,6 +172,9 @@ func (c *Compiler) LowerToLLVM(qasm string) (string, error) {
 
 // Analyze returns structured circuit summary metrics
 func (c *Compiler) Analyze(qasm string) (*CircuitSummary, error) {
+	if err := validateQASMVersion(qasm); err != nil {
+		return nil, err
+	}
 	candidates := c.binaryCandidates()
 
 	for _, abs := range candidates {
@@ -183,6 +212,9 @@ func (c *Compiler) Analyze(qasm string) (*CircuitSummary, error) {
 					LLVMIR:           llvm,
 					CompilerUsed:     "rust-qir-core",
 					FallbackEstimate: false,
+					PreviewEstimate:  false,
+					LLVMValidated:    false,
+					Validation:       "rust-qir-core textual QIR preview (not LLVM-verified)",
 				}, nil
 			}
 		}
@@ -208,6 +240,9 @@ func (c *Compiler) Analyze(qasm string) (*CircuitSummary, error) {
 		LLVMIR:           llvm,
 		CompilerUsed:     "go-fallback-estimate",
 		FallbackEstimate: true,
+		PreviewEstimate:  true,
+		LLVMValidated:    false,
+		Validation:       "unvalidated Go preview estimate (no Rust qir-core or LLVM verifier executed)",
 	}, nil
 }
 

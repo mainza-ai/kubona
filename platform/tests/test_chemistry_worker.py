@@ -85,13 +85,23 @@ def test_parallel_worker_batch_isolates_failures_and_preserves_order():
     bad = dict(req, operation="arbitrary_code")
     pool = ParallelChemistryWorker(max_workers=2)
     out = pool.submit_batch([req2, bad, req], timeout_s=20.0, max_workers=2)
-    assert out["ok"] is True and out["count"] == 3
+    assert out["ok"] is True and out["success"] is True and out["batch_status"] == "partial"
+    assert out["count"] == 3
     assert out["ok_count"] == 2 and out["failed_count"] == 1
     assert [r["batch_index"] for r in out["results"]] == [0, 1, 2]
     assert out["results"][0]["ok"] is True and out["results"][0]["job_id"] == "n2-second"
     assert out["results"][0]["energy_hartree"] == pytest.approx(eref, abs=1e-8)
     assert out["results"][1]["ok"] is False and out["results"][1]["error_code"] == "invalid_request"
     assert out["results"][2]["ok"] is True and out["results"][2]["job_id"] == req["job_id"]
+    all_ok = pool.submit_batch([req, req2], timeout_s=20.0, max_workers=2)
+    assert all_ok["ok"] is True and all_ok["success"] is True and all_ok["batch_status"] == "all_ok"
+    all_failed = pool.submit_batch([bad, dict(bad, job_id="bad-2")], timeout_s=20.0, max_workers=2)
+    assert all_failed["ok"] is False and all_failed["success"] is False
+    assert all_failed["batch_status"] == "all_failed"
+    assert all_failed["ok_count"] == 0 and all_failed["failed_count"] == 2
+    assert all_failed["error_code"] == "invalid_request" and "all 2 worker task(s) failed" in all_failed["error"]
+    assert [r["batch_index"] for r in all_failed["results"]] == [0, 1]
+    assert all(r["ok"] is False for r in all_failed["results"])
     # Structural refusals.
     assert pool.submit_batch([])["error_code"] == "invalid_request"
     assert pool.submit_batch([req] * (MAX_WORKER_BATCH_REQUESTS + 1))["error_code"] == "resource_constraint"
@@ -158,6 +168,15 @@ def test_hpc_command_worker_absent_present_and_malformed_fail_closed(monkeypatch
     assert resp.ok is True and payload.get("success") is True and payload.get("ok") is True
     assert payload["results"][0]["ok"] is True
     assert payload["results"][0]["energy_hartree"] == pytest.approx(eref, abs=1e-8)
+    assert payload.get("batch_status") == "all_ok" and payload.get("success") is True
+    bad_resp = svc.RunExperiment(SimpleNamespace(spec_json=_json.dumps({
+        "kind": "chemistry_worker_batch", "requests": [dict(req, operation="arbitrary_code")],
+        "max_workers": 1, "timeout_s": 10.0, "worker_mode": "local",
+    }), session_id="worker-batch-test"), None)
+    bad_payload = json.loads(bad_resp.result_json or "{}")
+    assert bad_resp.ok is False and bad_payload.get("success") is False and bad_payload.get("ok") is False
+    assert bad_payload.get("batch_status") == "all_failed"
+    assert bad_payload["results"][0]["ok"] is False and bad_payload["results"][0]["error_code"] == "invalid_request"
     assert os.environ.get("KUBONA_CHEMISTRY_HPC_WORKER_CMD")
 
 

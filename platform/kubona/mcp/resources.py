@@ -86,6 +86,18 @@ def register_resources(server: MCPServer) -> None:
     """Attach all read-only Kubona onboarding and contract resources to `server`."""
 
     @server.resource(
+        "kubona://health",
+        name="kubona_health",
+        title="Kubona MCP Capability and Sidecar Health",
+        description="Per-server/tool profiles, scopes, optional dependencies and current sidecar availability (no secrets).",
+        mime_type="application/json",
+    )
+    def health() -> str:
+        from kubona.mcp.health import health_resource_text
+
+        return health_resource_text()
+
+    @server.resource(
         "kubona://skills",
         name="kubona_skills_index",
         title="Kubona Agent Skills Index",

@@ -179,6 +179,22 @@ func (s *Server) handleManuscriptRoute(w http.ResponseWriter, r *http.Request, s
 		s.handleManuscriptSignoff(w, r, sessionID, strings.TrimSuffix(rest, "/signoff"))
 		return
 	}
+	if strings.HasSuffix(rest, "/deposit/validate") {
+		s.handleManuscriptDepositValidate(w, r, sessionID, strings.TrimSuffix(rest, "/deposit/validate"))
+		return
+	}
+	if strings.HasSuffix(rest, "/deposit/execute") {
+		s.handleManuscriptDepositExecute(w, r, sessionID, strings.TrimSuffix(rest, "/deposit/execute"))
+		return
+	}
+	if strings.HasSuffix(rest, "/detached-signature") {
+		s.handleManuscriptDetachedSignature(w, r, sessionID, strings.TrimSuffix(rest, "/detached-signature"))
+		return
+	}
+	if strings.HasSuffix(rest, "/verify-signature") {
+		s.handleManuscriptVerifySignature(w, r, sessionID, strings.TrimSuffix(rest, "/verify-signature"))
+		return
+	}
 	if strings.HasSuffix(rest, "/deposit/bundle.zip") {
 		s.handleManuscriptDepositBundle(w, r, sessionID, strings.TrimSuffix(rest, "/deposit/bundle.zip"))
 		return
@@ -719,6 +735,33 @@ func (s *Server) handleManuscriptArtifact(w http.ResponseWriter, r *http.Request
 		WriteAPIError(w, "method_not_allowed", "artifact reads are GET-only", nil)
 		return
 	}
+	if name == "main.pdf.sig" || name == "artifact-signatures.json" {
+		ms, merr := s.ledger.GetManuscript(sessionID, id)
+		if merr != nil {
+			WriteAPIError(w, "not_found", "unknown manuscript", nil)
+			return
+		}
+		sig, berr := s.buildDetachedArtifactSignature(sessionID, ms)
+		if berr != nil {
+			if strings.Contains(berr.Error(), "build_required") {
+				WriteAPIError(w, "build_required", berr.Error(), nil)
+				return
+			}
+			WriteAPIError(w, "reviewer_key_unconfigured", berr.Error(), nil)
+			return
+		}
+		s.setFAIRSignpostingHeaders(w, sessionID, ms)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+		if name == "main.pdf.sig" {
+			if _, psum, perr := s.ledger.GetManuscriptArtifact(sessionID, id, "main.pdf"); perr == nil {
+				w.Header().Set("X-Kubona-Signed-Artifact", "main.pdf")
+				w.Header().Set("X-Kubona-Signed-Artifact-SHA256", psum)
+			}
+		}
+		writeJSON(w, http.StatusOK, sig)
+		return
+	}
 	raw, sum, err := s.ledger.GetManuscriptArtifact(sessionID, id, name)
 	if errors.Is(err, ledger.ErrManuscriptNotFound) {
 		WriteAPIError(w, "not_found", "unknown manuscript artifact", nil)
@@ -729,6 +772,10 @@ func (s *Server) handleManuscriptArtifact(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.Header().Set("Content-Type", manuscriptArtifactMIME(name))
+	if ms, merr := s.ledger.GetManuscript(sessionID, id); merr == nil && ms != nil {
+		s.setFAIRSignpostingHeaders(w, sessionID, ms)
+		s.applyDetachedSignatureHeaders(w, sessionID, ms)
+	}
 	disp := "attachment"
 	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("disposition")), "inline") {
 		disp = "inline"
@@ -1425,6 +1472,7 @@ func (s *Server) handleManuscriptDeposit(w http.ResponseWriter, r *http.Request,
 		WriteAPIError(w, "internal", "manuscript event failed: "+err.Error(), nil)
 		return
 	}
+	s.setFAIRSignpostingHeaders(w, sessionID, ms)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "manifest": manifest})
 }
 
@@ -2814,9 +2862,11 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		"description":   ms.Abstract,
 		"datePublished": ms.CreatedAt,
 		"identifier":    ms.ID,
+		"cite-as":       "urn:kubona:manuscript:" + ms.ID,
 		"contentHash":   ms.ContentHash,
-		"license":       licenseStr,
+		"license":       normalizeLicenseForROCRate(licenseStr),
 	}
+	authorRefs, authorNodes := rocrateAuthorGraph(bundle)
 	if len(authorRefs) > 0 {
 		rootDataset["author"] = authorRefs
 	}
@@ -2824,11 +2874,12 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		{
 			"@id":        "ro-crate-metadata.json",
 			"@type":      "CreativeWork",
-			"conformsTo": map[string]any{"@id": "https://w3id.org/ro/crate/1.1"},
+			"conformsTo": map[string]any{"@id": ROCRateProfile1_2},
 			"about":      map[string]any{"@id": "./"},
 		},
 		rootDataset,
 	}
+	graph = append(graph, authorNodes...)
 	if ms.Signoff != nil {
 		graph = append(graph, map[string]any{
 			"@id": "#signoff", "@type": "EndorsementRating",
@@ -2885,11 +2936,12 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 	graph = append(graph, prov.ProvOGraph(bundle)...)
 	roCrate := map[string]any{
 		"@context": []any{
-			"https://w3id.org/ro/crate/1.1/context",
+			"https://w3id.org/ro/crate/1.2/context",
 			map[string]any{"prov": "http://www.w3.org/ns/prov#", "kubona": "https://kubona.ai/ns#"},
 		},
 		"@graph": graph,
 	}
+	s.setFAIRSignpostingHeaders(w, sessionID, ms)
 	if exportFmt == "zip" {
 		if !s.requirePublicationGate(w, sessionID, ms, inferManuscriptTrack(ms), "RO-Crate ZIP export") {
 			return
@@ -3007,7 +3059,7 @@ func (s *Server) handleSessionROCrate(w http.ResponseWriter, r *http.Request, se
 		{
 			"@id":        "ro-crate-metadata.json",
 			"@type":      "CreativeWork",
-			"conformsTo": map[string]any{"@id": "https://w3id.org/ro/crate/1.1"},
+			"conformsTo": map[string]any{"@id": ROCRateProfile1_2},
 			"about":      map[string]any{"@id": "./"},
 		},
 		{
@@ -3016,8 +3068,13 @@ func (s *Server) handleSessionROCrate(w http.ResponseWriter, r *http.Request, se
 			"name":          bundle.Title,
 			"datePublished": bundle.CreatedAt,
 			"identifier":    sessionID,
+			"cite-as":       "urn:kubona:session:" + sessionID,
+			"license":       manuscriptLicense(latestMS),
 		},
 	}
+	sessionAuthorRefs, sessionAuthorNodes := rocrateAuthorGraph(bundle)
+	graph[1]["author"] = sessionAuthorRefs
+	graph = append(graph, sessionAuthorNodes...)
 	if bundle.ContentHash != "" {
 		graph[1]["contentHash"] = bundle.ContentHash
 	}
@@ -3055,12 +3112,19 @@ func (s *Server) handleSessionROCrate(w http.ResponseWriter, r *http.Request, se
 
 	roCrate := map[string]any{
 		"@context": []any{
-			"https://w3id.org/ro/crate/1.1/context",
+			"https://w3id.org/ro/crate/1.2/context",
 			map[string]any{"prov": "http://www.w3.org/ns/prov#", "kubona": "https://kubona.ai/ns#"},
 		},
 		"@graph": graph,
 	}
 
+	if latestMS != nil {
+		s.setFAIRSignpostingHeaders(w, sessionID, latestMS)
+	} else {
+		w.Header().Set("X-Kubona-RO-Crate-Profile", ROCRateProfile1_2)
+		w.Header().Add("Link", fmt.Sprintf("<%s>; rel=\"conformsTo\"", ROCRateProfile1_2))
+		w.Header().Add("Link", fmt.Sprintf("<urn:kubona:session:%s>; rel=\"cite-as\"", sessionID))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_id":     sessionID,
 		"manuscript_id":  bundle.ManuscriptID,

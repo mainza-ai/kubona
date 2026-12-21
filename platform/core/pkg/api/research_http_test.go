@@ -123,3 +123,68 @@ func TestResearchRunConsoleGoPresetsAllReturn200(t *testing.T) {
 		})
 	}
 }
+
+func TestResearchCapabilitiesDetailExposesSchemasExamplesDependenciesAndArtifactRoot(t *testing.T) {
+	state := t.TempDir()
+	t.Setenv("KUBONA_STATE_DIR", state)
+	t.Setenv("KUBONA_ARTIFACTS_DIR", filepath.Join(state, "custom-artifacts"))
+	s := &Server{}
+	req := httptest.NewRequest(http.MethodGet, "/api/research/capabilities?detail=1", nil)
+	rec := httptest.NewRecorder()
+	s.handleResearchCapabilities(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["detail"] != true {
+		t.Fatalf("detail flag missing: %v", out["detail"])
+	}
+	caps, _ := out["capabilities"].([]any)
+	if len(caps) < 24 {
+		t.Fatalf("detail must include all capabilities, got %d", len(caps))
+	}
+	for _, raw := range caps {
+		c, _ := raw.(map[string]any)
+		for _, field := range []string{"id", "run_kinds", "input_schema", "example_payload", "dependencies"} {
+			if _, ok := c[field]; !ok {
+				t.Fatalf("detailed capability %v missing %s", c["id"], field)
+			}
+		}
+		if kinds, _ := c["run_kinds"].([]any); len(kinds) == 0 {
+			t.Fatalf("capability %v has no run kind", c["id"])
+		}
+		if deps, _ := c["dependencies"].([]any); len(deps) == 0 {
+			t.Fatalf("capability %v has no dependency metadata", c["id"])
+		}
+	}
+	ar, _ := out["artifact_root"].(map[string]any)
+	if ar["env"] != "KUBONA_ARTIFACTS_DIR" || ar["resolved"] != filepath.Join(state, "custom-artifacts") {
+		t.Fatalf("artifact root metadata wrong: %v", ar)
+	}
+	if !strings.Contains(string(rec.Body.Bytes()), "KUBONA_ARTIFACTS_DIR") || !strings.Contains(string(rec.Body.Bytes()), "input_schema") {
+		t.Fatalf("detail response missing required contract fields: %s", rec.Body.String())
+	}
+}
+
+func TestLiteratureMapStatusUsesDynamicReviewedLiteratureToolCount(t *testing.T) {
+	s := &Server{llmSettings: llm.DefaultSettings()}
+	req := httptest.NewRequest(http.MethodGet, "/api/literature/map/status", nil)
+	rec := httptest.NewRecorder()
+	s.handleLiteratureMapStatus(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["mcp_literature_tools"] != float64(10) {
+		t.Fatalf("mcp_literature_tools must equal the 10 mounted literature tools, got %v (%s)", out["mcp_literature_tools"], rec.Body.String())
+	}
+	if out["lacuna_available"] != false || out["disabled_reason"] == "" || out["enablement_steps"] == nil {
+		t.Fatalf("disabled literature sidecar must expose availability/reason/steps: %s", rec.Body.String())
+	}
+}

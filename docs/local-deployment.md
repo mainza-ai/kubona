@@ -733,3 +733,8 @@ The Python gateway and console API can also terminate TLS directly when both
 certificate/key paths are supplied: `KUBONA_GATEWAY_TLS_CERT` +
 `KUBONA_GATEWAY_TLS_KEY`, or `KUBONA_CONSOLE_API_TLS_CERT` +
 `KUBONA_CONSOLE_API_TLS_KEY`. Setting only one of a pair refuses to start.
+
+
+## External QEC run imports (quarantine escape hatch)
+
+Direct client writes to `POST /api/qec/runs` are refused by default (403). For explicitly quarantined imports only, set `KUBONA_ALLOW_EXTERNAL_QEC_RUNS=1`; imported rows are stored with `provenance_tier=external_unverified`, carry `quarantine: external_unverified` / `claimable: false`, and remain excluded from promotion, RO-Crate exports, claim validation, and authoritative report-lint evidence. Use `POST /api/experiments` with `qec_*` kinds for the normal server-measured path.

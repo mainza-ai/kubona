@@ -245,7 +245,7 @@ func exportManuscript(l *ledger.Ledger, sessionID, id, outDir string) error {
 		}
 		written[rel] = sum
 	}
-	// AG-6a: ship an RO-Crate 1.1 metadata document next to the artefacts so
+	// AG-6a: ship an RO-Crate 1.2 metadata document next to the artefacts so
 	// an external consumer can reconstruct the research object and hashes.
 	for _, rel := range []string{"metadata.json", "sections.json", "citations.json",
 		"reviews.json", "annotations.json", "prov.json", "credit.json"} {
@@ -329,14 +329,14 @@ func exportProvenanceBundle(l *ledger.Ledger, sessionID string, ms *ledger.Manus
 	return b, nil
 }
 
-// writeROCrate writes a minimal RO-Crate 1.1 metadata graph: the dataset, its
+// writeROCrate writes a minimal RO-Crate 1.2 metadata graph: the dataset, its
 // files with sha256, the signoff/review as entities, and the content hash that
 // binds them. It is intentionally small and stable rather than a full profile.
 func writeROCrate(dir string, ms *ledger.Manuscript, files map[string]string, provNodes []map[string]any) error {
 	graph := []map[string]any{{
 		"@id":        "ro-crate-metadata.json",
 		"@type":      "CreativeWork",
-		"conformsTo": map[string]any{"@id": "https://w3id.org/ro/crate/1.1"},
+		"conformsTo": map[string]any{"@id": "https://w3id.org/ro/crate/1.2"},
 		"about":      map[string]any{"@id": "./"},
 	}, {
 		"@id":           "./",
@@ -345,7 +345,12 @@ func writeROCrate(dir string, ms *ledger.Manuscript, files map[string]string, pr
 		"description":   ms.Abstract,
 		"datePublished": ms.CreatedAt,
 		"identifier":    ms.ID,
+		"cite-as":       "urn:kubona:manuscript:" + ms.ID,
 		"contentHash":   ms.ContentHash,
+		"license":       "https://creativecommons.org/licenses/by/4.0/",
+		"author":        []map[string]any{{"@id": "#author-operator"}},
+	}, {
+		"@id": "#author-operator", "@type": "Person", "name": "Kubona Operator",
 	}}
 	if ms.Signoff != nil {
 		graph = append(graph, map[string]any{
@@ -375,7 +380,7 @@ func writeROCrate(dir string, ms *ledger.Manuscript, files map[string]string, pr
 	graph = append(graph, provNodes...)
 	doc := map[string]any{
 		"@context": []any{
-			"https://w3id.org/ro/crate/1.1/context",
+			"https://w3id.org/ro/crate/1.2/context",
 			map[string]any{"prov": "http://www.w3.org/ns/prov#", "kubona": "https://kubona.ai/ns#"},
 		},
 		"@graph": graph,

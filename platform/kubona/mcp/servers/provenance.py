@@ -13,6 +13,7 @@ from collections import deque
 from mcp.server.mcpserver import MCPServer
 
 from kubona.provenance import Ledger
+from kubona.mcp import go_plane
 from kubona.security.tenant import CrossTenantRefusal, resolve_tenant
 from kubona.session import strict_tenant_slug
 
@@ -32,6 +33,7 @@ MAX_SCAN_RECORDS = 10000
 
 
 from kubona.provenance import Ledger
+from kubona.mcp import go_plane
 
 
 def _resolve_write_label(label: str | None, caller: dict | None) -> str | None:
@@ -87,6 +89,11 @@ def write_record(kind: str, payload: dict, label: str | None = None,
     that tenant). Unauthenticated explicit `tenant/<T>` labels route to
     shard T; ambient/public writes stay in the default file.
     """
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.write_record(kind, payload, label if label else None)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         resolved = _resolve_write_label(label, caller)
     except CrossTenantRefusal as e:
@@ -118,6 +125,11 @@ def query_records(kind: str | None = None, requester: str | None = None,
     rows only) and explicit requesters are strictly validated. Bounded
     scan + page.
     """
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.query_records(kind, requester, limit, offset)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     try:
         if caller is not None:
             effective = resolve_tenant(supplied=requester, caller=caller)

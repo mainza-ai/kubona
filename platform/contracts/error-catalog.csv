@@ -72,3 +72,7 @@ external_worker,capability,501,false,run the Python research worker for this cap
 runner_unavailable,upstream,503,true,"start the sandboxed quantum runner or configure sandboxd; autoresearch is refused before any LLM spend"
 runtime_not_configured,upstream,503,false,"set KUBONA_LOCAL_RUNTIME_URL to an Ollama/llama.cpp runtime, then activate the downloaded model"
 needs_evaluation,state,409,false,"run a bounded decision eval for the role/provider/model before using measured role routing"
+deposit_not_configured,state,409,false,set KUBONA_ZENODO_ENABLED=1 with KUBONA_ZENODO_TOKEN (sandbox by default) to enable external deposit
+deposit_validation_failed,validation,422,false,fix the .zenodo.json / DataCite 4.7 metadata errors reported in details before depositing
+deposit_upstream_failed,upstream,502,true,retry the idempotent deposit action later; existing draft/deposit id is preserved
+signature_invalid,validation,409,false,re-download the signed artifact and detached signature; tampered bytes or manifest are refused

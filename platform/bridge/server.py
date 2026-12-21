@@ -395,6 +395,52 @@ class _AuthInterceptor(grpc.ServerInterceptor):
         return handler
 
 
+
+_QEC_RESULT_KINDS = {
+    "qec_code_eval", "qec_distance", "qec_memory_sim",
+    "qec_campaign_a", "qec_campaign_b", "qec_magic_state_search",
+}
+
+
+def _enrich_qec_result_contract(result, kind):
+    """Uniform evidence fields across all six QEC result kinds (E-08).
+
+    claimable is always false for these simulator/computation results (never a
+    hardware/QPU claim); evidence_class and limitations are explicit.
+    """
+    if not isinstance(result, dict) or kind not in _QEC_RESULT_KINDS:
+        return result
+    result.setdefault("hardware", False)
+    result.setdefault("claimable", False)
+    result.setdefault("evidence_class", {
+        "qec_code_eval": "qec_code_property_computation",
+        "qec_distance": "qec_code_distance_proof_or_bound",
+        "qec_memory_sim": "qec_simulator_memory",
+        "qec_campaign_a": "qec_simulator_campaign_code_search",
+        "qec_campaign_b": "qec_simulator_campaign_schedule_search",
+        "qec_magic_state_search": "qec_bounded_magic_state_search",
+    }.get(kind, "qec_computation"))
+    result.setdefault("limitations", (
+        "Offline/simulator QEC result: hardware=false and claimable=false. "
+        "Distance/property results are bounded computations; simulated memory LER is Stim sampling "
+        "under the declared noise model, not a QPU measurement."
+    ))
+    result.setdefault("measured", bool(result.get("measured", False)))
+    if kind in ("qec_code_eval", "qec_distance"):
+        # Algebraic/computational code property: record shots metadata explicitly
+        # as non-shot unless the result itself is a sampling run.
+        result.setdefault("shots", 0)
+        result.setdefault("noise_model", str(result.get("noise_model") or "algebraic_exact"))
+        result.setdefault("decoder", str(result.get("decoder") or "exact_distance"))
+    if kind == "qec_magic_state_search":
+        # Bounded exact-stabilizer search: algebraic, non-shot metadata explicit.
+        result.setdefault("shots", 0)
+        result.setdefault("noise_model", "exact_stabilizer")
+        result.setdefault("decoder", "exact_stabilizer_verifier")
+        result.setdefault("noise", {"name": "exact_stabilizer", "p_2q": 0.0})
+    return result
+
+
 class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
     # Failure contract: handlers whose response carries success/error_message
     # return a structured failure (success=False + cause) on unexpected
@@ -677,19 +723,21 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             effective_session_id = request.session_id or None
             if not request.dry_run and _is_paid_backend(request.provider):
                 seed = int(_hl.sha256(request.idempotency_key.encode()).hexdigest()[:8], 16) % (2 ** 31)
-                pre = _exec.submit_job_with_provider_lease(
-                    circuit_qasm=request.qasm, provider=request.provider or "local-simulator",
-                    shots=request.shots if request.shots > 0 else 1024,
-                    session_id=request.session_id or None,
-                    caller_jurisdictions=caller_jurisdictions,
-                    caller_export_class=caller_export_class,
-                    require_review=require_review,
-                    wait=False, seed=seed,
-                    estimate_only=True,
-                    idempotency_key=None,
-                    idempotency_body_hash=None,
-                    provider_lease_id=lease_id,
-                )
+                from kubona.mcp.go_plane import internal_local_plane as _internal_local_plane
+                with _internal_local_plane():
+                    pre = _exec.submit_job_with_provider_lease(
+                        circuit_qasm=request.qasm, provider=request.provider or "local-simulator",
+                        shots=request.shots if request.shots > 0 else 1024,
+                        session_id=request.session_id or None,
+                        caller_jurisdictions=caller_jurisdictions,
+                        caller_export_class=caller_export_class,
+                        require_review=require_review,
+                        wait=False, seed=seed,
+                        estimate_only=True,
+                        idempotency_key=None,
+                        idempotency_body_hash=None,
+                        provider_lease_id=lease_id,
+                    )
                 if not pre.get("ok"):
                     return kubona_pb2.QuantumSubmitResponse(
                         ok=False, error_message=str(pre.get("error", "submit refused")),
@@ -722,19 +770,21 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             # never blocks on hardware. Seed derives from the idempotency
             # key: same key -> same seed -> reproducible retry.
             seed = int(_hl.sha256(request.idempotency_key.encode()).hexdigest()[:8], 16) % (2 ** 31)
-            out = _exec.submit_job_with_provider_lease(
-                circuit_qasm=request.qasm, provider=request.provider or "local-simulator",
-                shots=request.shots if request.shots > 0 else 1024,
-                session_id=effective_session_id,
-                caller_jurisdictions=caller_jurisdictions,
-                caller_export_class=caller_export_class,
-                require_review=require_review,
-                wait=False, seed=seed,
-                estimate_only=bool(request.dry_run),
-                idempotency_key=request.idempotency_key,
-                idempotency_body_hash=body_hash,
-                provider_lease_id=lease_id,
-            )
+            from kubona.mcp.go_plane import internal_local_plane as _internal_local_plane
+            with _internal_local_plane():
+                out = _exec.submit_job_with_provider_lease(
+                    circuit_qasm=request.qasm, provider=request.provider or "local-simulator",
+                    shots=request.shots if request.shots > 0 else 1024,
+                    session_id=effective_session_id,
+                    caller_jurisdictions=caller_jurisdictions,
+                    caller_export_class=caller_export_class,
+                    require_review=require_review,
+                    wait=False, seed=seed,
+                    estimate_only=bool(request.dry_run),
+                    idempotency_key=request.idempotency_key,
+                    idempotency_body_hash=body_hash,
+                    provider_lease_id=lease_id,
+                )
             if not out.get("ok"):
                 return kubona_pb2.QuantumSubmitResponse(
                     ok=False, error_message=str(out.get("error", "submit refused")),
@@ -788,12 +838,16 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             lease_id = getattr(request, "provider_lease_id", "") or ""
             from kubona.secrets import provider_lease
             with provider_lease(job_obj.provider if job_obj is not None else "", lease_id):
-                st = _exec.get_job_status(request.job_id)
+                from kubona.mcp.go_plane import internal_local_plane as _internal_local_plane
+                with _internal_local_plane():
+                    st = _exec.get_job_status(request.job_id)
                 if not st.get("ok"):
                     return kubona_pb2.QuantumJobStatusResponse(
                         ok=False, error_message=str(st.get("error", "unknown job")), job_id=request.job_id,
                         status="", result_json="", estimate_json="")
-                res = _exec.get_result(request.job_id)
+                from kubona.mcp.go_plane import internal_local_plane as _internal_local_plane
+                with _internal_local_plane():
+                    res = _exec.get_result(request.job_id)
             payload: dict = {}
             hw = st.get("hardware_job_id")
             if hw:
@@ -841,7 +895,9 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             lease_id = getattr(request, "provider_lease_id", "") or ""
             from kubona.secrets import provider_lease
             with provider_lease(job_obj.provider if job_obj is not None else "", lease_id):
-                rec = _exec.request_provider_recall(request.job_id)
+                from kubona.mcp.go_plane import internal_local_plane as _internal_local_plane
+                with _internal_local_plane():
+                    rec = _exec.request_provider_recall(request.job_id)
             return kubona_pb2.QuantumCancelResponse(
                 ok=bool(rec.get("ok")), error_message=str(rec.get("error") or rec.get("note", "")),
                 job_id=request.job_id,
@@ -1712,11 +1768,19 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         spec.get("result"), spec.get("problem"),
                         title=str(spec.get("title") or ""),
                         description=str(spec.get("description") or ""),
+                        authors=spec.get("authors") if isinstance(spec.get("authors"), list) else None,
+                        license=str(spec.get("license") or ""),
+                        identifier=str(spec.get("identifier") or ""),
                     )
+                    # Builder self-verifies the deterministic bundle before
+                    # returning it: verified=true means self_verified (not
+                    # externally signed). signature_verified stays false.
                     result = {
                         "success": True, "kind": "chemistry_publication_build",
                         "bundle": bundle, "bundle_sha256": bundle["bundle_sha256"],
-                        "signed": False, "verified": False,
+                        "signed": False, "self_verified": True,
+                        "verified": True, "signature_verified": False,
+                        "verification_note": "deterministic bundle self-verified; not externally signed",
                     }
                 except PublicationBundleError as exc:
                     result = {"success": False, "kind": "chemistry_publication_build",
@@ -1738,6 +1802,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                 result = {
                     "success": bool(out.get("ok")),
                     "kind": "chemistry_publication_verify",
+                    "self_verified": bool(out.get("ok")) and not bool(out.get("signature_verified")),
                     **out,
                 }
                 if not out.get("ok"):
@@ -2409,9 +2474,29 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         indep = prove_distance_independent(hx_mat, hz_mat, time_limit_s=min(5.0, time_limit_s))
                         result["independent_distance"] = indep
                     if bool(spec.get("export_drat")) and result.get("d") and result.get("d_kind") == "proved":
-                        result["drat_certificate"] = export_drat_distance_certificate(
+                        obligation = export_drat_distance_certificate(
                             hx_mat, hz_mat, int(result["d"]), claim_id=str(spec.get("code_name") or "")
                         )
+                        result["drat_proof_obligation"] = obligation
+                        result["proof_status"] = "obligation_only"
+                        result["proof_verified"] = False
+                        result["proof_sha256"] = None
+                        result["proof_obligation_sha256"] = obligation.get("cnf_problem_sha256")
+                        import shutil as _shutil
+                        if _shutil.which("cadical") or _shutil.which("kissat"):
+                            if _shutil.which("drat-trim"):
+                                from kubona.qec.formal import run_distance_certificate
+                                check = run_distance_certificate(
+                                    obligation, timeout_seconds=max(5, min(30, int(time_limit_s)))
+                                )
+                                result["proof_verification"] = check
+                                if check.get("ok") and check.get("proof_sha256"):
+                                    result["proof_status"] = "verified_proof"
+                                    result["proof_verified"] = True
+                                    result["proof_sha256"] = check["proof_sha256"]
+                                else:
+                                    result["proof_status"] = "obligation_only"
+                                    result["proof_verified"] = False
                 result["code_n"] = int(result.get("n") or 0)
                 if int(result.get("k") or 0) <= 0:
                     # NEW-P0-3: never present a k=0 degenerate stabilizer state as a valid error-correcting code.
@@ -3406,6 +3491,7 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         pt["calibration_age_hours"] = parent_cal_age
                     if pt.get("backend") is None and parent_backend:
                         pt["backend"] = parent_backend
+        result = _enrich_qec_result_contract(result, kind)
         return kubona_pb2.ExperimentResponse(
             ok=bool(result.get("success")),
             error_message=str(result.get("error") or result.get("error_message") or ""),
@@ -3522,9 +3608,11 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             gw = build_gateway(require_auth=True, auth=auth)
             ledger = Ledger()
             engine = WorkflowEngine(gateway=gw, ledger=ledger)
-            res = engine.run(wf, token=os.getenv("KUBONA_BRIDGE_TOKEN", ""),
-                             session_id=request.session_id or None,
-                             inputs=inputs, dry_run=True, force=True)
+            from kubona.mcp.go_plane import internal_local_plane as _internal_local_plane
+            with _internal_local_plane():
+                res = engine.run(wf, token=os.getenv("KUBONA_BRIDGE_TOKEN", ""),
+                                 session_id=request.session_id or None,
+                                 inputs=inputs, dry_run=True, force=True)
             return kubona_pb2.WorkflowPlanResponse(
                 ok=bool(res.get("ok", False)),
                 error_message="",
@@ -3600,8 +3688,10 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
             gw = build_gateway(require_auth=True, auth=auth)
             ledger = Ledger()
             engine = WorkflowEngine(gateway=gw, ledger=ledger)
-            res = engine.run(wf, token=token, session_id=request.session_id or None,
-                             inputs=inputs, dry_run=False, force=bool(request.force))
+            from kubona.mcp.go_plane import internal_local_plane as _internal_local_plane
+            with _internal_local_plane():
+                res = engine.run(wf, token=token, session_id=request.session_id or None,
+                                 inputs=inputs, dry_run=False, force=bool(request.force))
             if not res.get("ok"):
                 return kubona_pb2.WorkflowRunResponse(
                     ok=False,

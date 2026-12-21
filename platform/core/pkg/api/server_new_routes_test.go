@@ -3190,3 +3190,32 @@ func TestPQCHybridV2KeyAndVerifyEndpoint(t *testing.T) {
 		t.Fatalf("tampered v2 envelope must refuse: %s", badW.Body.String())
 	}
 }
+
+func TestQIRCompileEndpointLabelsPreviewAndRefusesUnsupportedVersion(t *testing.T) {
+	srv, cleanup := setupTestRoutesServer(t)
+	defer cleanup()
+	body := strings.NewReader(`{"qasm":"OPENQASM 2.0; include \"qelib1.inc\"; qreg q[2]; creg c[2]; h q[0]; cx q[0], q[1]; measure q -> c;"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/qir/compile", body)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("qir compile: %d %s", rec.Code, rec.Body.String())
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["compiler_used"] == "" || out["validation"] == nil || out["llvm_validated"] != false {
+		t.Fatalf("qir response must carry explicit validation labels: %v", out)
+	}
+	if (out["compiler_used"] == "go-fallback-estimate") != (out["preview_estimate"] == true) {
+		t.Fatalf("preview flag must match fallback compiler label: %v", out)
+	}
+	// Unsupported QASM version is a typed refusal in details.
+	req = httptest.NewRequest(http.MethodPost, "/api/qir/compile", strings.NewReader(`{"qasm":"OPENQASM 4.0; qreg q[1]; h q[0];"}`))
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "unsupported_version") {
+		t.Fatalf("unsupported version must 400 typed, got %d %s", rec.Code, rec.Body.String())
+	}
+}

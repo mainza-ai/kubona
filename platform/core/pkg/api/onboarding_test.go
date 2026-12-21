@@ -78,8 +78,27 @@ func TestOnboardingChecklistReflectsRealConfiguration(t *testing.T) {
 	}
 	t.Setenv("KUBONA_ALLOW_STATIC_API_TOKEN", "1")
 	out = read()
-	if statusOf(out, "api_token") != "ok" || statusOf(out, "backup") != "ok" {
-		t.Fatalf("configured items with explicit break-glass should be ok: %v", out["items"])
+	if statusOf(out, "api_token") != "ok" {
+		t.Fatalf("configured operator token with explicit break-glass should be ok: %v", out["items"])
+	}
+	// E-15: recipient configuration alone is not an observed backup artifact.
+	if statusOf(out, "backup") != "warn" {
+		t.Fatalf("configured backup recipient without artifact must warn: %v", out["items"])
+	}
+	var backupItem map[string]any
+	for _, raw := range out["items"].([]any) {
+		item, _ := raw.(map[string]any)
+		if item["id"] == "backup" {
+			backupItem = item
+		}
+	}
+	if backupItem == nil || backupItem["code"] != "configured_only" || !strings.Contains(backupItem["detail"].(string), "configured_only") {
+		t.Fatalf("configured-only backup item must carry explicit code/detail: %+v", backupItem)
+	}
+	backupMeta, _ := out["backup"].(map[string]any)
+	if backupMeta["status"] != "configured_only" || backupMeta["verified_artifacts"] != float64(0) ||
+		backupMeta["latest_artifact_at"] != nil || backupMeta["max_age_hours"] != float64(26) {
+		t.Fatalf("backup metadata must distinguish configured_only: %+v", backupMeta)
 	}
 	if statusOf(out, "reviewer_key") != "warn" {
 		t.Fatalf("ephemeral signer should warn: %v", out["items"])
@@ -118,6 +137,12 @@ func TestOnboardingChecklistRecognizesObservedEncryptedBackupArtifact(t *testing
 			Status string `json:"status"`
 			Detail string `json:"detail"`
 		} `json:"items"`
+		Backup struct {
+			Status            string  `json:"status"`
+			VerifiedArtifacts int     `json:"verified_artifacts"`
+			LatestArtifactAt  *string `json:"latest_artifact_at"`
+			MaxAgeHours       float64 `json:"max_age_hours"`
+		} `json:"backup"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	if !out.LaunchReady {
@@ -127,6 +152,44 @@ func TestOnboardingChecklistRecognizesObservedEncryptedBackupArtifact(t *testing
 		if item.ID == "backup" && (item.Status != "ok" || !strings.Contains(item.Detail, ".kbenv")) {
 			t.Fatalf("backup item should recognize observed .kbenv: %+v", item)
 		}
+	}
+	if out.Backup.Status != "verified" || out.Backup.VerifiedArtifacts != 1 || out.Backup.LatestArtifactAt == nil || out.Backup.MaxAgeHours != 26 {
+		t.Fatalf("observed backup metadata wrong: %+v", out.Backup)
+	}
+}
+
+func TestOnboardingCapabilitiesExposeRequiredConfigAndOpenAPIRemediation(t *testing.T) {
+	t.Setenv("KUBONA_CONTRACTS_DIR", "")
+	srv, _, cleanup := replanHookTestServer(t, filepath.Join(t.TempDir(), "onboarding-cap.db"))
+	defer cleanup()
+	h := srv.Handler()
+	req := httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	// Depending on CWD the contract may resolve; when present, fields still
+	// report the resolved location. Force an unresolvable path via temp CWD.
+	if w.Code == http.StatusOK {
+		req = httptest.NewRequest(http.MethodGet, "/api/capabilities", nil)
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "KUBONA_CONTRACTS_DIR") || !strings.Contains(w.Body.String(), "KUBONA_ARTIFACTS_DIR") {
+			t.Fatalf("capabilities missing required config discovery: %d %s", w.Code, w.Body.String())
+		}
+	}
+	// Invoke handler directly with an isolated cwd where contracts cannot resolve.
+	oldwd, _ := os.Getwd()
+	empty := t.TempDir()
+	if err := os.Chdir(empty); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(oldwd) }()
+	req = httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
+	w = httptest.NewRecorder()
+	srv2, _, cleanup2 := replanHookTestServer(t, filepath.Join(t.TempDir(), "onboarding-cap2.db"))
+	defer cleanup2()
+	srv2.Handler().ServeHTTP(w, req)
+	if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "KUBONA_CONTRACTS_DIR") || !strings.Contains(w.Body.String(), "KUBONA_ARTIFACTS_DIR") {
+		t.Fatalf("openapi 503 must name required config remediation: %d %s", w.Code, w.Body.String())
 	}
 }
 

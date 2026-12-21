@@ -97,6 +97,21 @@ describe('apiFetch timeouts + 401 broadcast', () => {
     }
   });
 
+  it('gives cloud reasoning tribunal SSE streams the full server-bounded timeout', async () => {
+    const { apiFetch, API_TRIBUNAL_TIMEOUT_MS, API_LONG_TIMEOUT_MS } = await freshApi();
+    expect(API_TRIBUNAL_TIMEOUT_MS).toBeGreaterThanOrEqual(API_LONG_TIMEOUT_MS * 3);
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    (globalThis as { fetch?: unknown }).fetch = vi.fn(async () => ({ ok: true, status: 200 }));
+    try {
+      await apiFetch('http://x/api/chat/tribunal', { method: 'POST' });
+      expect(timeoutSpy).toHaveBeenLastCalledWith(API_TRIBUNAL_TIMEOUT_MS);
+      await apiFetch('http://x/api/tribunal/resume', { method: 'POST' });
+      expect(timeoutSpy).toHaveBeenLastCalledWith(API_TRIBUNAL_TIMEOUT_MS);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
   it('does not override a caller-provided abort signal', async () => {
     const { apiFetch } = await freshApi();
     const ctrl = new AbortController();

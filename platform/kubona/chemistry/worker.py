@@ -477,16 +477,33 @@ class ParallelChemistryWorker:
             rec["batch_index"] = int(idx)
             final_results.append(rec)
         ok_count = sum(1 for r in final_results if r.get("ok") is True)
-        return {
-            "ok": True,
+        failed_count = len(final_results) - int(ok_count)
+        if ok_count == len(final_results):
+            batch_status = "all_ok"
+        elif ok_count > 0:
+            batch_status = "partial"
+        else:
+            batch_status = "all_failed"
+        out = {
+            "ok": batch_status != "all_failed",
+            "success": batch_status != "all_failed",
+            "batch_status": batch_status,
             "schema": WORKER_SCHEMA,
             "worker_mode": "parallel_local_or_adapter",
             "requested_workers": int(conc),
             "count": len(final_results),
             "ok_count": int(ok_count),
-            "failed_count": len(final_results) - int(ok_count),
+            "failed_count": int(failed_count),
             "results": final_results,
         }
+        if batch_status == "all_failed":
+            first_error = next((r for r in final_results if r.get("ok") is not True), {})
+            out["error_code"] = str(first_error.get("error_code") or "worker_failed")
+            out["error"] = (
+                f"all {len(final_results)} worker task(s) failed: "
+                f"{first_error.get('error') or 'worker failed'}"
+            )[:500]
+        return out
 
 
 class DistributedChemistryDiagonalizer:

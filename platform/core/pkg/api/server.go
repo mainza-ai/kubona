@@ -365,35 +365,7 @@ func NewServer(
 	// Local providers never record. Unset cap = track-only (current
 	// behavior preserved).
 	llmCli.OnSpend = func(rec llm.SpendRecord) {
-		payload := map[string]any{
-			"provider": rec.Provider, "model": rec.Model,
-			"prompt_tokens": rec.PromptTokens, "completion_tokens": rec.CompletionTokens,
-			"cached_input_tokens": rec.CachedInputTokens, "cache_write_tokens": rec.CacheWriteTokens,
-			"usage_reported": rec.UsageReported, "heuristic": true,
-		}
-		if rec.CeilingApplied {
-			// W0.19: tokens unknown, ceiling billed at the output rate.
-			est, ok := llm.EstimateCeilingCostUSD(llm.ProviderType(rec.Provider), rec.Model, rec.CeilingTokens)
-			payload["ceiling_applied"] = true
-			payload["ceiling_tokens"] = rec.CeilingTokens
-			if ok {
-				payload["estimated_usd"] = est
-			} else {
-				payload["estimated_usd"] = nil
-			}
-		} else if rec.Unmetered {
-			// Streams with no usage and no ceiling: flagged, never
-			// zero-priced. The budget gate trips on these when capped.
-			payload["unmetered"] = true
-			payload["estimated_usd"] = nil
-		} else {
-			est, ok := llm.EstimateCostUSDForSettings(llmSet, llm.ProviderType(rec.Provider), rec.Model, rec.PromptTokens, rec.CompletionTokens, rec.CachedInputTokens, rec.CacheWriteTokens)
-			if ok {
-				payload["estimated_usd"] = est
-			} else {
-				payload["estimated_usd"] = nil
-			}
-		}
+		payload := llm.BuildSpendEventPayload(llmSet, rec)
 		if _, err := l.AppendEventWithSpool("global", "llm_spend_estimated", payload); err != nil {
 			slog.Error("[Kubona Core] LLM spend event lost (ledger and spool failed)", "error", err)
 		}
@@ -830,6 +802,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/proposals/", s.handleProposalByID)
 	s.route("/api/jobs", s.handleJobs)
 	s.route("/api/jobs/", s.handleJobByID)
+	s.route("/api/experiments/kinds", s.handleExperimentKinds)
 	s.route("/api/experiments", s.handleExperiments)
 	s.route("/api/experiments/qaoa/hardware/prepare", s.handleQAOAHardware)
 	s.route("/api/experiments/qaoa/hardware", s.handleQAOAHardware)
@@ -858,6 +831,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/fleet/calibration/refresh", s.requireBearer(s.handleCalibrationRefresh))
 	s.route("/api/radar", s.handleRadar)
 	s.route("/api/ledger/verify", s.requireBearer(s.handleLedgerVerify))
+	s.route("/api/provenance/records", s.requireBearer(s.handleProvenanceRecords))
 	s.route("/api/onboarding/checklist", s.handleOnboardingChecklist)
 	s.route("/api/crypto/policy", s.handleCryptoPolicy)
 	s.route("/api/crypto/audit/reports", s.requireBearer(s.handleCryptoAuditReports))
@@ -1481,6 +1455,19 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"reviewer_configured":      s.reviewerKeyConfiguredNow(),
 			"ephemeral_signer_allowed": os.Getenv("KUBONA_ALLOW_EPHEMERAL_SIGNER") == "1",
 			"bridge_connected":         s.bridgeClient() != nil,
+		},
+		"config": map[string]any{
+			"required_env":      []string{"KUBONA_CONTRACTS_DIR", "KUBONA_ARTIFACTS_DIR"},
+			"contracts_dir_env": strings.TrimSpace(os.Getenv("KUBONA_CONTRACTS_DIR")),
+			"contracts_dir_resolved": func() string {
+				if p := resolveOpenAPIPath(); p != "" {
+					return filepath.Dir(p)
+				}
+				return ""
+			}(),
+			"openapi_available":     resolveOpenAPIPath() != "",
+			"artifacts_dir_env":     strings.TrimSpace(os.Getenv("KUBONA_ARTIFACTS_DIR")),
+			"artifacts_dir_default": filepath.Join(kubonaStateDir(), "artifacts"),
 		},
 	})
 }

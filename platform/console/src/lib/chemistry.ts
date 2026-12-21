@@ -1,5 +1,5 @@
 import { CHEMISTRY_NON_CLAIMABLE_KINDS } from './generated/chemistryClaimPolicy';
-import { apiFetch, authHeaders } from '@/lib/api';
+import { API_BASE, apiFetch, authHeaders } from '@/lib/api';
 import { formatDecimal } from '@/lib/format-science';
 
 // Chemistry Studio pure model/decoder helpers. Fail-closed: advisory results
@@ -815,11 +815,20 @@ export function parseGeometryPreview(draft: ChemistryDraft): { points: GeometryP
 export async function postChemistryJson(
   path: string,
   body: Record<string, unknown>,
+  operatorToken?: string,
 ): Promise<{ ok: boolean; payload?: Record<string, unknown>; error?: string }> {
   try {
-    const res = await apiFetch(path, {
+    // Console and bridge are separate origins in production (Next console vs
+    // kubonad API); direct chemistry routes must target API_BASE like every
+    // other API helper instead of the Console origin (which 404s).
+    const url = path.startsWith('http') ? path : `${API_BASE}${path}`;
+    const token = (operatorToken || '').trim();
+    const res = await apiFetch(url, {
       method: 'POST', cache: 'no-store',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      headers: {
+        ...authHeaders({ 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify(body),
     });
     const text = await res.text();

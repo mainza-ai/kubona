@@ -92,8 +92,11 @@ func (s *Server) handleMissionSchemas(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"schemas": missionDomainSchemas,
-		"domains": missionDomainList(),
+		"schemas":             missionDomainSchemas,
+		"domains":             missionDomainList(),
+		"lifecycle":           missionLifecycleContract(),
+		"lab_task_lifecycle":  labTaskLifecycleContract(),
+		"qec_external_import": qecExternalImportContract(),
 	})
 }
 
@@ -215,5 +218,101 @@ func jsonNumber(v any) (float64, bool) {
 		return float64(n), true
 	default:
 		return 0, false
+	}
+}
+
+// missionLifecycleContract publishes the strict server-owned mission state
+// machine, lease metadata and endpoints (E-11). Mirrors missionAllowedTransitions
+// and validStatuses in missions.go.
+func missionLifecycleContract() map[string]any {
+	states := make([]string, 0, len(validStatuses))
+	for k := range validStatuses {
+		states = append(states, k)
+	}
+	sort.Strings(states)
+	actions := make([]string, 0, len(missionAllowedTransitions))
+	transitions := map[string]map[string]any{}
+	for action, from := range missionAllowedTransitions {
+		actions = append(actions, action)
+		sortedFrom := append([]string(nil), from...)
+		sort.Strings(sortedFrom)
+		transitions[action] = map[string]any{
+			"from":     sortedFrom,
+			"endpoint": fmt.Sprintf("POST /api/sessions/{session_id}/missions/{mission_id}/%s", action),
+		}
+	}
+	sort.Strings(actions)
+	return map[string]any{
+		"schema":            "kubona.mission.lifecycle/v1",
+		"initial_state":     "draft",
+		"states":            states,
+		"terminal_states":   []string{"aborted", "completed", "failed"},
+		"actions":           actions,
+		"transitions":       transitions,
+		"transition_matrix": missionAllowedTransitions,
+		"endpoints": map[string]any{
+			"create":   "POST /api/sessions/{session_id}/missions",
+			"list":     "GET /api/sessions/{session_id}/missions",
+			"detail":   "GET /api/sessions/{session_id}/missions/{mission_id}",
+			"events":   "GET /api/sessions/{session_id}/missions/{mission_id}/events",
+			"approve":  "POST /api/sessions/{session_id}/missions/{mission_id}/approve",
+			"start":    "POST /api/sessions/{session_id}/missions/{mission_id}/start",
+			"step":     "POST /api/sessions/{session_id}/missions/{mission_id}/step",
+			"run":      "POST /api/sessions/{session_id}/missions/{mission_id}/run",
+			"pause":    "POST /api/sessions/{session_id}/missions/{mission_id}/pause",
+			"resume":   "POST /api/sessions/{session_id}/missions/{mission_id}/resume",
+			"complete": "POST /api/sessions/{session_id}/missions/{mission_id}/complete",
+			"stop":     "POST /api/sessions/{session_id}/missions/{mission_id}/stop",
+		},
+		"lease": map[string]any{
+			"owner_field":         "lease_owner",
+			"expiry_field":        "lease_until",
+			"checkpoint_field":    "checkpoint_id",
+			"ttl_seconds":         120,
+			"renewal":             "the runner renews the lease before/after each step; concurrent runners refuse request_in_progress while a live lease is held",
+			"stale_lease_reclaim": "an expired or empty lease (lease_until < now) is safely reclaimed by the next runner; orphaned 'running' steps are reconciled to failed before resume",
+			"terminal_release":    "stop/complete/failure releases the lease; terminal states are immutable",
+			"server_owned_fields": []string{"lease_owner", "lease_until", "checkpoint", "evidence_basis", "report", "signed", "signature_hex", "signer_pubkey_hex", "report_sha256"},
+		},
+		"autonomy": map[string]any{
+			"execute_stage": []string{"suggest", "approve", "act"},
+			"note":          "step/run mutate state under the session execute autonomy stage; approval is recorded with human minutes and fatigue ceiling auto-pause",
+		},
+	}
+}
+
+func labTaskLifecycleContract() map[string]any {
+	return map[string]any{
+		"schema":          "kubona.lab_task.lifecycle/v1",
+		"states":          []string{"queued", "leased", "completed", "failed", "cancelled"},
+		"initial_state":   "queued",
+		"terminal_states": []string{"completed", "failed", "cancelled"},
+		"endpoints": map[string]any{
+			"list":      "GET /api/lab/tasks",
+			"enqueue":   "POST /api/lab/tasks",
+			"lease":     "POST /api/lab/tasks/lease (action=lease)",
+			"heartbeat": "POST /api/lab/tasks/lease (action=heartbeat)",
+			"complete":  "POST /api/lab/tasks/lease (action=complete)",
+		},
+		"lease": map[string]any{
+			"owner_field":     "lease_owner",
+			"expiry_field":    "lease_until",
+			"heartbeat_field": "lease_seconds",
+			"stale_reclaim":   "expired leases return the task to the queue with attempt_count incremented; claim is atomic and idempotent for the same owner",
+		},
+	}
+}
+
+func qecExternalImportContract() map[string]any {
+	return map[string]any{
+		"schema":           "kubona.qec.external_import/v1",
+		"default_posture":  "refused",
+		"env_escape_hatch": "KUBONA_ALLOW_EXTERNAL_QEC_RUNS=1",
+		"quarantine_field": "quarantine",
+		"quarantine_value": "external_unverified",
+		"provenance_tier":  "external_unverified",
+		"normal_path":      "POST /api/experiments with qec_* kind (server-executed job -> qec_runs provenance_tier=server_measured)",
+		"remediation":      "set KUBONA_ALLOW_EXTERNAL_QEC_RUNS=1 only for explicitly quarantined imports; quarantined rows are excluded from promotion, RO-Crate exports, claims, and report-lint authority unless explicitly validated",
+		"response_fields":  []string{"quarantine", "claimable=false", "run.provenance_tier=external_unverified"},
 	}
 }

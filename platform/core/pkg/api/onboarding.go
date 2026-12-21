@@ -22,6 +22,7 @@ type onboardingItem struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
 	Status      string `json:"status"` // ok | warn | action_required
+	Code        string `json:"code,omitempty"`
 	Detail      string `json:"detail"`
 	Remediation string `json:"remediation"`
 	Docs        string `json:"docs"`
@@ -84,39 +85,54 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 	hybrid := envSet("KUBONA_BACKUP_HYBRID_RECIPIENTS")
 	age := envSet("KUBONA_BACKUP_AGE_RECIPIENT")
 	plaintextAck := os.Getenv("KUBONA_BACKUP_PLAINTEXT_ACK") == "1"
-	backupCount, backupAge, backupOK, newestBackup := backupDirNewest(strings.TrimSpace(os.Getenv("KUBONA_BACKUP_DIR")))
-	encryptedArtifact := backupOK && (strings.HasSuffix(newestBackup, ".age") || strings.HasSuffix(newestBackup, ".kbenv"))
+	const backupMaxAgeHours = 26.0
+	backupDir := strings.TrimSpace(os.Getenv("KUBONA_BACKUP_DIR"))
+	backupEvidenceObserved := scanBackupDir(backupDir)
+	backupCount := backupEvidenceObserved.Count
+	backupOK := backupEvidenceObserved.Count > 0
+	newestBackup := backupEvidenceObserved.NewestName
+	backupAge := 0.0
+	if backupOK {
+		backupAge = time.Since(backupEvidenceObserved.LatestAt).Seconds()
+	}
+	encryptedArtifact := backupOK && backupEvidenceObserved.EncryptedCount > 0 && (strings.HasSuffix(newestBackup, ".age") || strings.HasSuffix(newestBackup, ".kbenv"))
 	backupAgeText := "Newest artifact is " + time.Duration(backupAge*float64(time.Second)).Round(time.Second).String() + " old (" + strconv.Itoa(backupCount) + " artifact(s))."
+	backupState := "missing"
+	var latestArtifactAt any
+	if !backupEvidenceObserved.LatestAt.IsZero() {
+		latestArtifactAt = backupEvidenceObserved.LatestAt.UTC().Format(time.RFC3339)
+	}
 	switch {
 	case backupOK && encryptedArtifact:
 		format := "hybrid envelope (.kbenv)"
 		if strings.HasSuffix(newestBackup, ".age") {
 			format = "age (.age, legacy-readable)"
 		}
+		backupState = "verified"
 		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "ok",
 			Detail: format + " artifact verified present: " + newestBackup + ". " + backupAgeText})
 	case backupOK && !encryptedArtifact:
+		backupState = "plaintext"
 		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "warn",
 			Detail:      "Plaintext backup artifact present: " + newestBackup + ". " + backupAgeText,
 			Remediation: "Configure KUBONA_BACKUP_HYBRID_RECIPIENTS (preferred) or KUBONA_BACKUP_AGE_RECIPIENT and keep the explicit plaintext waiver only if intentional.",
 			Docs:        "docs/backup-restore.md"})
 	case hybrid:
-		detail := "Hybrid X25519+ML-KEM-768 backup recipient configured."
-		if backupOK {
-			detail += " Newest artifact is " + time.Duration(backupAge*float64(time.Second)).Round(time.Second).String() + " old (" + strconv.Itoa(backupCount) + " artifact(s))."
-		} else {
-			detail += " No backup artifact visible in KUBONA_BACKUP_DIR yet (backup profile may still be starting)."
-		}
-		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "ok", Detail: detail})
+		backupState = "configured_only"
+		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "warn", Code: "configured_only",
+			Detail:      "Hybrid X25519+ML-KEM-768 backup recipient configured, but no verified backup artifact exists yet in KUBONA_BACKUP_DIR (configured_only).",
+			Remediation: "Run the backup profile / `kubonad backup` and verify an artifact with `kubonad backup-status --dir <dir> --max-age 26h`.",
+			Docs:        "docs/backup-restore.md"})
 	case age:
-		detail := "Legacy age recipient configured (readable target format; hybrid envelope preferred)."
-		if backupOK {
-			detail += " Newest artifact is " + time.Duration(backupAge*float64(time.Second)).Round(time.Second).String() + " old (" + strconv.Itoa(backupCount) + " artifact(s))."
-		}
-		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "ok", Detail: detail})
+		backupState = "configured_only"
+		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "warn", Code: "configured_only",
+			Detail:      "Legacy age recipient configured (readable target format; hybrid envelope preferred) but no verified backup artifact exists yet in KUBONA_BACKUP_DIR (configured_only).",
+			Remediation: "Run the backup profile / `kubonad backup` and verify an artifact with `kubonad backup-status --dir <dir> --max-age 26h`.",
+			Docs:        "docs/backup-restore.md"})
 	case plaintextAck:
+		backupState = "plaintext_waiver"
 		add(onboardingItem{ID: "backup", Label: "Encrypted backup", Status: "warn",
-			Detail:      "Plaintext same-host backup waiver is active (KUBONA_BACKUP_PLAINTEXT_ACK=1).",
+			Detail:      "Plaintext same-host backup waiver is active (KUBONA_BACKUP_PLAINTEXT_ACK=1) but no artifact exists yet in KUBONA_BACKUP_DIR.",
 			Remediation: "Configure KUBONA_BACKUP_HYBRID_RECIPIENTS (preferred) or KUBONA_BACKUP_AGE_RECIPIENT and remove the waiver.",
 			Docs:        "docs/backup-restore.md"})
 	default:
@@ -125,7 +141,10 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 			Remediation: "Set KUBONA_BACKUP_HYBRID_RECIPIENTS (or KUBONA_BACKUP_AGE_RECIPIENT) and start `--profile backup`.",
 			Docs:        "docs/backup-restore.md"})
 	}
-	if backupOK && backupAge > 26*3600 {
+	if backupOK && backupAge > backupMaxAgeHours*3600 {
+		if backupState == "verified" {
+			backupState = "stale"
+		}
 		add(onboardingItem{ID: "backup_freshness", Label: "Backup freshness", Status: "warn",
 			Detail:      "Newest backup artifact is older than 26h; check the backup profile health.",
 			Remediation: "Inspect `docker logs` for the backup service and `kubonad backup-status --dir /backups --max-age 26h`.",
@@ -229,6 +248,14 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 		"launch_ready": counts["action_required"] == 0,
 		"items":        items,
 		"counts":       counts,
+		"backup": map[string]any{
+			"status":             backupState,
+			"verified_artifacts": backupEvidenceObserved.EncryptedCount,
+			"artifacts_observed": backupCount,
+			"latest_artifact_at": latestArtifactAt,
+			"max_age_hours":      backupMaxAgeHours,
+			"dir_configured":     backupDir != "",
+		},
 		"lab_mode":     map[string]any{"single_lab_declared": declared, "single_lab_effective": single},
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 	}

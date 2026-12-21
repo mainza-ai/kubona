@@ -54,7 +54,7 @@ released, and verified — not the history of how it got there.
 | [`ibm-hardware-readiness.md`](ibm-hardware-readiness.md) | IBM Heron hardware rail (`IBM-01`–`IBM-20`): zero-spend live status & ISA preflight, deferred polling, `qec_hardware`, PAYG/Open billing & quota guards, `FakeMarrakesh` CI |
 | [`lab-and-qec-discovery.md`](lab-and-qec-discovery.md) | M1–M4 QEC run store, replay CLI, context compaction, claims/disputes, Blackboard, leased tasks, console surfaces |
 | [`circuit-codesign.md`](circuit-codesign.md) | Evaluator-guided circuit co-design rail: code map, APIs, cost MCP tools, circuit-claim verification |
-| [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Mission Control Plane (tables introduced at schema 23; current ledger schema **36**), ESTRA, Fold/Unfold, Blame-Before-Repair, oversight, default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
+| [`autonomous-missions-and-alien-sampler.md`](autonomous-missions-and-alien-sampler.md) | Mission Control Plane (tables introduced at schema 23; current ledger schema **37**), ESTRA, Fold/Unfold, Blame-Before-Repair, oversight, default-off Lacuna MCP sidecar, Experiment Atoms & Alien Sampler, ML Spine, Lean 4.36 Prover & `QecCore` |
 | [`bio-align.md`](bio-align.md) | BioAlign governed protein-structure C-alpha alignment/search and BioAlign Studio linked-view Console workbench: PDB/mmCIF parsing, predicted-model pLDDT masking, TM-align-style metrics, Discovery Ladder/validation handoff, formal experimental-validation disclaimer, and fail-closed epistemic gates |
 | [`chemistry-threat-model.md`](chemistry-threat-model.md) | Chemistry threat model and refusal taxonomy (C0.11): parsers, artifacts, provenance, MCP/bridge boundaries, privacy/logging, and stable error-code mapping |
 | [`chemistry-dependency-register.md`](chemistry-dependency-register.md) | Chemistry dependency/licence/SBOM register (C0.12): pinned Pyscf/RDKit/Qiskit stack, absent optional packages fail-closed, adoption policy |
@@ -137,3 +137,5 @@ the cleanup), and durable conclusions were folded into `wiki/`.
 > Historical `docs/<name>.md` citations inside `wiki/` (and older issues) refer
 > to this table; a few of them (`docs/api.md`, `docs/storage.md`, …) never
 > existed and are stale pointers, not files removed here.
+
+- [MCP protocol compatibility matrix](mcp-protocol-compatibility.md) — 2025-11-25 vs 2026-07-28, polling/tasks evaluation, and result/error contract.

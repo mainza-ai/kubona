@@ -64,7 +64,7 @@ test('research evidence kernel is live and persistent', async ({ page }) => {
 });
 
 test('research evidence LLM rails are live and persistent', async ({ page }) => {
-  test.setTimeout(420_000);
+  test.setTimeout(900_000);
   const token = process.env.E2E_OPERATOR_TOKEN;
   test.skip(!token, 'E2E_OPERATOR_TOKEN not set: bearer-gated research writes skipped');
   test.skip(process.env.E2E_LIVE_LLM !== '1', 'E2E_LIVE_LLM not set: live LLM rails skipped');
@@ -136,15 +136,61 @@ test('research evidence LLM rails are live and persistent', async ({ page }) => 
     const res = await fetch(`${base}/api/chat/tribunal`, {
       method: 'POST',
       credentials: 'omit',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ session_id: sid, prompt: 'Review the measured campaign and propose a falsifiable next experiment with a classical anchor.' }),
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ session_id: sid, stream: true, prompt: 'Review the measured campaign and propose a falsifiable next experiment with a classical anchor.' }),
     });
-    return { status: res.status, body: await res.json() };
+    if (!res.ok) return { status: res.status, error: await res.text(), turns: [], done: null as Record<string, unknown> | null };
+    const reader = res.body?.getReader();
+    if (!reader) return { status: res.status, error: 'missing SSE stream body', turns: [], done: null };
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const turns: Array<Record<string, unknown>> = [];
+    let done: Record<string, unknown> | null = null;
+    let streamError: string | null = null;
+    const handleFrame = (frame: string) => {
+      let event = 'message';
+      const dataLines: string[] = [];
+      for (const line of frame.split(/\r?\n/)) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+      }
+      if (!dataLines.length) return;
+      try {
+        const parsed = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+        if (event === 'turn') turns.push(parsed);
+        else if (event === 'done') done = parsed;
+        else if (event === 'error') streamError = String(parsed.error || 'tribunal stream error');
+      } catch { /* partial frame */ }
+    };
+    for (;;) {
+      const { value, done: streamDone } = await reader.read();
+      if (value) {
+        buffer += decoder.decode(value, { stream: !streamDone });
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? '';
+        for (const frame of parts) if (frame.trim()) handleFrame(frame);
+      }
+      if (streamDone) {
+        if (buffer.trim()) handleFrame(buffer);
+        break;
+      }
+    }
+    return { status: res.status, error: streamError, turns, done };
   }, { base: apiUrl, token, sid });
-  expect(tribunal.status, JSON.stringify(tribunal.body)).toBe(200);
-  expect(tribunal.body.process_eval?.steps).toBe(4);
-  expect(tribunal.body.tribunal_consensus?.consensus).toBeDefined();
-  expect((tribunal.body.tribunal?.turns ?? []).some((t: { content?: string }) => (t.content ?? '').length > 0)).toBe(true);
+  expect(tribunal.error, JSON.stringify(tribunal)).toBeNull();
+  expect(tribunal.status, JSON.stringify(tribunal)).toBe(200);
+  expect(tribunal.turns).toHaveLength(4);
+  expect(tribunal.turns.map((t) => String(t.verdict))).toEqual(['PROPOSED', 'ANCHORED', 'AUDITED', 'COLLAPSED']);
+  for (const turn of tribunal.turns) expect(String(turn.content ?? '').length).toBeGreaterThan(20);
+  const done = tribunal.done as {
+    process_eval?: { steps?: number };
+    tribunal_consensus?: { consensus?: unknown };
+    tribunal?: { consensus_passed?: boolean; turns?: Array<{ content?: string }> };
+  };
+  expect(done?.process_eval?.steps).toBe(4);
+  expect(done?.tribunal_consensus?.consensus).toBeDefined();
+  expect(done?.tribunal?.consensus_passed).toBe(true);
+  expect((done?.tribunal?.turns ?? []).some((t) => (t.content ?? '').length > 0)).toBe(true);
 });
 
 test('Research Evidence panel is live and read-only', async ({ page }) => {

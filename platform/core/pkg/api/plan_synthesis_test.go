@@ -145,3 +145,56 @@ func TestPlanSynthesisRefusesWhenCampaignCannotGroundIt(t *testing.T) {
 		t.Fatalf("explicit-spec plan = %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestPlanSynthesisManualPESHypothesisCreatesExecutableSpec(t *testing.T) {
+	bridge := &fakeManuscriptBridge{}
+	srv, cleanup := setupManuscriptServer(t, bridge)
+	defer cleanup()
+	sid := createSession(t, srv, "default")
+	seedMeasuredH2(t, srv, sid)
+	w := doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/hypotheses", "", map[string]any{
+		"statement": "A grounded PES scan tests the H2 dissociation profile.",
+		"rationale": "Single-point campaign.", "falsifier": "Scan minimum differs from anchor by > 2 mHa.",
+		"experiment_kind": "pes", "experiment_hint": "scan near equilibrium",
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create hypothesis = %d: %s", w.Code, w.Body.String())
+	}
+	var gen struct {
+		Hypotheses []struct {
+			ID            string `json:"id"`
+			PlanSupported *bool  `json:"plan_supported"`
+		} `json:"hypotheses"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &gen)
+	if len(gen.Hypotheses) != 1 || gen.Hypotheses[0].PlanSupported == nil || !*gen.Hypotheses[0].PlanSupported {
+		t.Fatalf("manual PES hypothesis not planable: %s", w.Body.String())
+	}
+	id := gen.Hypotheses[0].ID
+	w = doJSON(t, srv, http.MethodPatch, "/api/sessions/"+sid+"/hypotheses/"+id, "", map[string]any{"status": "shortlisted"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("shortlist = %d: %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/plans", "", map[string]any{
+		"hypothesis_id": id, "observable": "energy",
+		"acceptance_metric": "fci_exact_energy", "tolerance": 0.02,
+		"stop_rule": "one run; reject if outside tolerance", "budget_usd": 1.0,
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("PES plan = %d: %s", w.Code, w.Body.String())
+	}
+	var created struct {
+		Plan struct {
+			ID   string `json:"id"`
+			Spec string `json:"spec"`
+		} `json:"plan"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &created)
+	var spec map[string]any
+	if err := json.Unmarshal([]byte(created.Plan.Spec), &spec); err != nil {
+		t.Fatalf("PES plan spec unreadable: %v", err)
+	}
+	if spec["kind"] != "pes" || spec["molecule"] != "H2" || spec["r_min"] != 0.5 || spec["r_max"] != 2.0 || spec["steps"] != float64(5) {
+		t.Fatalf("PES plan spec = %+v", spec)
+	}
+}

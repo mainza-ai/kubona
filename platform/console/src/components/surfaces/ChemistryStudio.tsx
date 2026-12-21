@@ -5,6 +5,7 @@ import { Activity, AlertTriangle, Atom, Beaker, Check, FlaskConical, Play } from
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { formatDecimal } from '@/lib/format-science';
+import { isTerminalJobStatus, jobStatusLabel } from '@/lib/job-status';
 import { fetchJob, runExperiment } from '@/domain/research';
 import {
   CHEMISTRY_BASES,
@@ -41,7 +42,14 @@ import type { Job } from '@/types';
 type StudioTab = 'problem' | 'active-space' | 'orbital-3d' | 'periodic' | 'spectrum' | 'frontier' | 'export' | 'chem-bio';
 
 function isTerminal(job: Job): boolean {
-  return ['COMPLETED', 'FAILED', 'CANCELLED', 'INTERRUPTED'].includes(String(job.status));
+  // Job views mix lowercase API strings ("completed"), uppercase labels
+  // ("COMPLETED"), and numeric status codes; use the shared normalizer so a
+  // successful backend job is never misread as non-terminal forever.
+  return isTerminalJobStatus(job.status ?? job.status_code);
+}
+
+function jobCompleted(job: Job): boolean {
+  return jobStatusLabel(job.status ?? job.status_code) === 'COMPLETED';
 }
 
 export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
@@ -78,6 +86,10 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const [pwDepth, setPwDepth] = useState('0.5');
   const [pwSigma, setPwSigma] = useState('0.8');
   const [pwCoreRadius, setPwCoreRadius] = useState('1.0');
+  const [publicationBundle, setPublicationBundle] = useState<Record<string, unknown> | null>(null);
+  const [publicationSigned, setPublicationSigned] = useState<Record<string, unknown> | null>(null);
+  const [publicationStatus, setPublicationStatus] = useState<string | null>(null);
+  const [operatorToken, setOperatorToken] = useState('');
 
   const built = useMemo(() => buildChemistryProblemDraft(draft), [draft]);
   const preview = useMemo(() => parseGeometryPreview(draft), [draft]);
@@ -147,8 +159,8 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
         job = await fetchJob(job.id, sessionId);
       }
       if (!job) { setError('job disappeared while polling'); return; }
-      if (String(job.status) !== 'COMPLETED') {
-        setError(`job ${job.id.slice(0, 8)} ended ${String(job.status)}`);
+      if (!jobCompleted(job)) {
+        setError(`job ${job.id.slice(0, 8)} ended ${jobStatusLabel(job.status ?? job.status_code).toLowerCase()}`);
         return;
       }
       recordDecoded(kind, job.result_json, label);
@@ -171,7 +183,7 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
         job = await fetchJob(job.id, sessionId);
       }
       if (!job) { setError('job disappeared while polling'); return; }
-      if (String(job.status) !== 'COMPLETED') { setError(`job ${job.id.slice(0, 8)} ended ${String(job.status)}`); return; }
+      if (!jobCompleted(job)) { setError(`job ${job.id.slice(0, 8)} ended ${jobStatusLabel(job.status ?? job.status_code).toLowerCase()}`); return; }
       recordDecoded(kind, job.result_json, label);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -287,6 +299,92 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
     if (runs.length < 2) return null;
     return compareChemistryRuns(runs[runs.length - 2], runs[runs.length - 1]);
   }, [runs]);
+
+  const buildPublication = useCallback(async () => {
+    if (!selected || !built.ok) { setError('Run a chemistry result before building a publication bundle.'); return; }
+    setBusy('publication-build'); setError(null); setPublicationStatus(null); setPublicationSigned(null);
+    try {
+      const res = await postChemistryJson('/api/chemistry/publication/build', {
+        result: selected.payload,
+        problem: built.problem,
+        title: `Kubona ${systemTitle} chemistry publication`,
+        description: `${selected.kind} result from Chemistry Studio (${systemTitle})`,
+        authors: [{ name: 'Kubona Operator', affiliation: 'Kubona Lab' }],
+        license: 'CC-BY-4.0',
+      });
+      if (!res.ok || res.payload?.success !== true || !res.payload?.bundle) {
+        setError(res.error || String(res.payload?.error || 'publication build refused'));
+        return;
+      }
+      const bundle = res.payload.bundle as Record<string, unknown>;
+      setPublicationBundle(bundle);
+      setPublicationStatus(`Built RO-Crate 1.2 publication bundle ${String(res.payload.bundle_sha256 || bundle.bundle_sha256).slice(0, 16)}… · self_verified=${String(res.payload.self_verified)} signed=${String(res.payload.signed)}`);
+    } finally { setBusy(null); }
+  }, [built, selected, systemTitle]);
+
+  const verifyPublication = useCallback(async () => {
+    if (!publicationBundle) { setError('Build a publication bundle first.'); return; }
+    setBusy('publication-verify'); setError(null);
+    try {
+      const res = await postChemistryJson('/api/chemistry/publication/verify', { bundle: publicationBundle });
+      if (!res.ok || res.payload?.verified !== true) {
+        const errs = Array.isArray(res.payload?.errors) ? (res.payload?.errors as string[]).join('; ') : '';
+        const msg = res.error || String(res.payload?.error || errs || 'publication verification failed');
+        setError(`Publication verify failed: ${msg}`);
+        setPublicationStatus(`Verify failed: ${msg}`);
+        return;
+      }
+      setPublicationStatus(`Verified bundle ${String(res.payload.bundle_sha256).slice(0, 16)}… · verified=true signature_verified=${String(res.payload.signature_verified)} signatures=0 (unsigned bundle)`);
+    } finally { setBusy(null); }
+  }, [publicationBundle]);
+
+  const signPublication = useCallback(async () => {
+    if (!publicationBundle) { setError('Build a publication bundle first.'); return; }
+    setBusy('publication-sign'); setError(null);
+    try {
+      const res = await postChemistryJson('/api/chemistry/publication/sign', { bundle: publicationBundle }, operatorToken);
+      if (!res.ok || res.payload?.signed !== true || !res.payload?.signed_bundle) {
+        setError(res.error || String(res.payload?.message || res.payload?.error || 'publication sign refused (operator token required)'));
+        return;
+      }
+      setPublicationSigned(res.payload.signed_bundle as Record<string, unknown>);
+      setPublicationStatus(`Signed bundle ${String(res.payload.bundle_sha256).slice(0, 16)}… · signed=true kid=${String(res.payload.kid)} ledger_event_id=${String(res.payload.ledger_event_id)}`);
+    } finally { setBusy(null); }
+  }, [operatorToken, publicationBundle]);
+
+  const verifySignedPublication = useCallback(async (tamper = false) => {
+    if (!publicationSigned) { setError('Sign the publication bundle first.'); return; }
+    setBusy('publication-verify-signed'); setError(null);
+    try {
+      let signed = publicationSigned;
+      if (tamper) {
+        const cloned = JSON.parse(JSON.stringify(publicationSigned)) as Record<string, unknown>;
+        const rawBundle = cloned.bundle;
+        const inner: Record<string, unknown> = rawBundle && typeof rawBundle === 'object' && !Array.isArray(rawBundle)
+          ? (rawBundle as Record<string, unknown>) : {};
+        cloned.bundle = { ...inner, title: `${String(inner.title || '')} (tampered)` };
+        signed = cloned;
+      }
+      const res = await postChemistryJson('/api/chemistry/publication/verify', { signed_bundle: signed });
+      if (!res.ok || res.payload?.signature_verified !== true || res.payload?.verified !== true) {
+        const errs = Array.isArray(res.payload?.errors) ? (res.payload?.errors as string[]).join('; ') : '';
+        const msg = res.error || String(res.payload?.error || errs || 'signed publication verification failed');
+        setError(`Signed publication verify failed${tamper ? ' (tampered bundle refused)' : ''}: ${msg}`);
+        setPublicationStatus(`Signed verify failed${tamper ? ' (tampered)' : ''}: ${msg}`);
+        return;
+      }
+      setPublicationStatus(`Signed publication verified: signature_verified=true domain=${String(res.payload.signature_domain)} bundle_sha256=${String(res.payload.bundle_sha256).slice(0, 16)}…`);
+    } finally { setBusy(null); }
+  }, [publicationSigned]);
+
+  const downloadPublicationJson = useCallback((filename: string, payload: Record<string, unknown>) => {
+    if (typeof window === 'undefined') return;
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, []);
 
   const ladder = selected ? claimLadder(selected) : [];
 
@@ -667,6 +765,41 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                   <p className="text-caption text-muted">GIAO-RHF gas-phase tensors; absolute shielding is not a chemical shift or experimental spectrum.</p>
                 </div>
               )}
+              <div className="border-t border-border pt-3 space-y-2" aria-label="Publication bundle and detached signature">
+                <h4 className="font-medium">Publication bundle (RO-Crate 1.2) &amp; detached signature</h4>
+                <p className="text-caption text-muted">
+                  Builds a deterministic RO-Crate 1.2 bundle from the selected measured/simulated result and canonical problem;
+                  signing requires the operator bearer and produces a detached Ed25519+ML-DSA-65 signed envelope. A tampered
+                  bundle must be refused by verification (never shown as verified).
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button disabled={!selected || !built.ok || busy !== null} onClick={() => void buildPublication()}>
+                    Build publication bundle
+                  </Button>
+                  <Button disabled={!publicationBundle || busy !== null} variant="secondary" onClick={() => void verifyPublication()}>
+                    Verify publication bundle
+                  </Button>
+                  <Button disabled={!publicationBundle || busy !== null} variant="secondary" onClick={() => void signPublication()}>
+                    Sign publication bundle
+                  </Button>
+                  <Button disabled={!publicationSigned || busy !== null} variant="secondary" onClick={() => void verifySignedPublication(false)}>
+                    Verify signed publication
+                  </Button>
+                  <Button disabled={!publicationSigned || busy !== null} variant="secondary" onClick={() => void verifySignedPublication(true)}>
+                    Verify tampered publication (must fail)
+                  </Button>
+                  <Button disabled={!publicationBundle} variant="secondary" onClick={() => publicationBundle && downloadPublicationJson('kubona-chemistry-publication.json', publicationBundle)}>
+                    Download bundle JSON
+                  </Button>
+                  <Button disabled={!publicationSigned} variant="secondary" onClick={() => publicationSigned && downloadPublicationJson('kubona-chemistry-publication.signed.json', publicationSigned)}>
+                    Download signed bundle
+                  </Button>
+                </div>
+                <Field label="Operator token (signing only; kept in memory)" type="password" value={operatorToken} onChange={(e) => setOperatorToken(e.target.value)} placeholder="operator bearer" />
+                {publicationStatus && (
+                  <p role="status" className="text-caption break-all" data-testid="publication-status">{publicationStatus}</p>
+                )}
+              </div>
             </div>
           )}
           {tab === 'chem-bio' && (

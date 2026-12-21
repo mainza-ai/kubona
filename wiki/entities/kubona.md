@@ -26,7 +26,7 @@ reproducible results (see [[science-discovery]]) — unifying [[qiskit]], [[penn
 [[mcp-and-context-flooding|MCP]] interface (source-gap-analysis-plan).
 
 > ⚑ **Current state (2026-12-17, `471c1457` on `origin/develop` and `origin/main`; documentation/wiki audit refresh follows):**
-> ledger schema **36**; generated counts live in `docs/repo-counts.md` (**200**
+> ledger schema **37**; generated counts live in `docs/repo-counts.md` (**200**
 > HTTP route patterns, **234** OpenAPI paths / **280** operations, **60** Go
 > packages / **1,553** Go tests, **269** Python test files (+10 bridge), **235**
 > console test files / **1,318** cases, **36** Rust tests, **9** MCP servers /

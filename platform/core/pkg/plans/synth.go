@@ -149,6 +149,51 @@ func Synthesize(req Request, f Facts) (map[string]any, []string, error) {
 		spec["molecule"], spec["bond_distance"] = molecule, bond
 		spec["layers"], spec["shots"], spec["seed"] = layers, shots, seed
 		spec["max_iterations"], spec["repeats"] = iterations, repeats
+	case "pes":
+		molecule, bond, note, err := moleculeFacts(f)
+		if err != nil {
+			return nil, nil, err
+		}
+		basis = append(basis, note)
+		iterations := defaultIterations(f.MaxIterations, 80)
+		if err := applyIterations(req.Patch, &iterations); err != nil {
+			return nil, nil, err
+		}
+		rMin, rMax, steps := 0.5, 2.0, 5
+		if raw, ok := req.Patch["r_min"]; ok {
+			v, err := number(raw)
+			if err != nil {
+				return nil, nil, fmt.Errorf("hypothesis patch r_min: %w", err)
+			}
+			rMin = v
+		}
+		if raw, ok := req.Patch["r_max"]; ok {
+			v, err := number(raw)
+			if err != nil {
+				return nil, nil, fmt.Errorf("hypothesis patch r_max: %w", err)
+			}
+			rMax = v
+		}
+		if raw, ok := req.Patch["steps"]; ok {
+			v, err := number(raw)
+			if err != nil || v != math.Trunc(v) {
+				return nil, nil, fmt.Errorf("hypothesis patch steps must be an integer")
+			}
+			steps = int(v)
+		}
+		if !(rMin >= 0.3 && rMin < rMax && rMax <= 10.0) {
+			return nil, nil, fmt.Errorf("PES scan requires 0.3 <= r_min < r_max <= 10.0")
+		}
+		if steps < 2 || steps > 21 {
+			return nil, nil, fmt.Errorf("PES steps must be in [2,21]")
+		}
+		basis = append(basis,
+			fmt.Sprintf("r_min=%g r_max=%g steps=%d from the bridge default or hypothesis patch", rMin, rMax, steps),
+			fmt.Sprintf("max_iterations=%d from the bridge default or hypothesis patch", iterations))
+		spec["molecule"], spec["bond_distance"] = molecule, bond
+		spec["r_min"], spec["r_max"], spec["steps"] = rMin, rMax, steps
+		spec["layers"], spec["shots"], spec["seed"] = layers, shots, seed
+		spec["max_iterations"] = iterations
 	case "geometry_optimization":
 		molecule, bond, note, err := moleculeFacts(f)
 		if err != nil {

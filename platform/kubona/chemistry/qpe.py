@@ -117,6 +117,7 @@ def run_qpe(
     n_eval: int | None = None,
     shots: int = 2048,
     seed: int = 7,
+    target_accuracy_mha: float | None = None,
     store: Any | None = None,
 ) -> dict[str, Any]:
     """Execute bounded active-space QPE and compare with the CASCI anchor."""
@@ -146,6 +147,7 @@ def run_qpe(
         return {"success": False, "kind": "chemistry_qpe",
                 "error": str(exc), "error_code": exc.code}
 
+    explicit_n_eval = n_eval is not None or spec.get("n_eval") is not None
     raw_n_eval = n_eval if n_eval is not None else spec.get("n_eval", 10)
     if isinstance(raw_n_eval, bool) or not isinstance(raw_n_eval, int):
         return {"success": False, "kind": "chemistry_qpe",
@@ -154,6 +156,16 @@ def run_qpe(
         return {"success": False, "kind": "chemistry_qpe",
                 "error": f"n_eval must be in [{MIN_QPE_EVALUATION_QUBITS},{MAX_QPE_EVALUATION_QUBITS}]",
                 "error_code": "invalid_problem"}
+    raw_target = target_accuracy_mha if target_accuracy_mha is not None else spec.get("target_accuracy_mha")
+    target_mha: float | None = None
+    if raw_target is not None:
+        if isinstance(raw_target, bool) or not isinstance(raw_target, (int, float)):
+            return {"success": False, "kind": "chemistry_qpe",
+                    "error": "target_accuracy_mha must be a number in [0.01, 1000]", "error_code": "invalid_problem"}
+        target_mha = float(raw_target)
+        if not (math.isfinite(target_mha) and 0.01 <= target_mha <= 1000.0):
+            return {"success": False, "kind": "chemistry_qpe",
+                    "error": "target_accuracy_mha must be a finite number in [0.01, 1000]", "error_code": "invalid_problem"}
     if isinstance(shots, bool) or not isinstance(shots, int) or shots < 128 or shots > 50000:
         return {"success": False, "kind": "chemistry_qpe",
                 "error": "shots must be an integer in [128,50000]", "error_code": "invalid_problem"}
@@ -228,6 +240,42 @@ def run_qpe(
         window_width = float((hi - lo) + 2.0 * margin)
         if window_width <= 0.0 or not math.isfinite(window_width):
             raise ValueError("invalid QPE phase window")
+        # Resolution advisor (computed before the Aer circuit runs): the
+        # phase bin width is window_width / 2^n_eval and the worst-case
+        # quantization error is half a bin (accuracy_bound_mha), both derived
+        # from the certified Gershgorin window — never an exact-energy shortcut.
+        def _resolution_mha(n_eval_bits: int) -> float:
+            return float(window_width / float(1 << n_eval_bits) * 1000.0)
+
+        def _accuracy_bound_mha(n_eval_bits: int) -> float:
+            return _resolution_mha(n_eval_bits) / 2.0
+
+        min_n_eval_chem = int(max(
+            MIN_QPE_EVALUATION_QUBITS,
+            math.ceil(math.log2(window_width / (2.0 * 0.0016))) if window_width > 2.0 * 0.0016 else 0,
+        ))
+        if target_mha is not None:
+            target_ha = target_mha / 1000.0
+            required_n_eval = int(max(
+                MIN_QPE_EVALUATION_QUBITS,
+                math.ceil(math.log2(window_width / (2.0 * target_ha))) if window_width > 2.0 * target_ha else 0,
+            ))
+            if required_n_eval > MAX_QPE_EVALUATION_QUBITS:
+                return {"success": False, "kind": "chemistry_qpe",
+                        "error": (f"target_accuracy_mha={target_mha} requires n_eval>={required_n_eval}, "
+                                  f"above max {MAX_QPE_EVALUATION_QUBITS}: refusing before circuit execution"),
+                        "error_code": "invalid_problem"}
+            if explicit_n_eval and raw_n_eval < required_n_eval:
+                return {"success": False, "kind": "chemistry_qpe",
+                        "error": (f"requested n_eval={raw_n_eval} accuracy bound {_accuracy_bound_mha(raw_n_eval):.4f} mHa "
+                                  f"cannot meet target_accuracy_mha={target_mha}; use n_eval>={required_n_eval} "
+                                  "or omit n_eval for auto-selection"),
+                        "error_code": "invalid_problem"}
+            raw_n_eval = raw_n_eval if explicit_n_eval else required_n_eval
+        if not (MIN_QPE_EVALUATION_QUBITS <= raw_n_eval <= MAX_QPE_EVALUATION_QUBITS):
+            return {"success": False, "kind": "chemistry_qpe",
+                    "error": f"selected n_eval={raw_n_eval} outside [{MIN_QPE_EVALUATION_QUBITS},{MAX_QPE_EVALUATION_QUBITS}]",
+                    "error_code": "invalid_problem"}
         time_unit = 2.0 * math.pi / window_width
         e_casci = _casci_anchor(
             atom=atom, basis=basis, charge=charge, spin=spin,
@@ -247,6 +295,13 @@ def run_qpe(
                 "error": f"QPE classical preparation failed: {type(exc).__name__}: {exc}",
                 "error_code": "numerical_error"}
 
+    min_n_eval_for_target = (
+        None if target_mha is None else int(max(
+            MIN_QPE_EVALUATION_QUBITS,
+            math.ceil(math.log2(window_width / (2.0 * (target_mha / 1000.0))))
+            if window_width > 2.0 * (target_mha / 1000.0) else 0,
+        ))
+    )
     try:
         shifted = hmat - window_shift * np.eye(1 << n_qubits)
         m = int(raw_n_eval)
@@ -278,6 +333,23 @@ def run_qpe(
 
     total_shots = int(sum(counts.values()))
     resolution_ha = window_width / float(1 << m)
+    resolution_mha = float(resolution_ha * 1000.0)
+    accuracy_bound_mha = float(resolution_mha / 2.0)
+    accuracy_warning = None
+    if target_mha is not None:
+        if accuracy_bound_mha > target_mha + 1e-12:
+            accuracy_warning = (
+                f"requested n_eval={m} yields phase-bin accuracy bound {accuracy_bound_mha:.4f} mHa, "
+                f"above target_accuracy_mha={target_mha}; use n_eval>={min_n_eval_for_target}"
+            )
+        target_met = bool(accuracy_bound_mha <= target_mha + 1e-12)
+    else:
+        target_met = None
+        if accuracy_bound_mha > 1.6:
+            accuracy_warning = (
+                f"requested n_eval={m} yields phase-bin accuracy bound {accuracy_bound_mha:.4f} mHa, "
+                f"above the 1.6 mHa chemical-accuracy limit; use n_eval>={min_n_eval_chem}"
+            )
 
     def _energy_for_bits(bits: str) -> tuple[int, float, float]:
         clean = str(bits).replace(" ", "")[-m:]
@@ -324,15 +396,34 @@ def run_qpe(
         "seed": int(seed),
         "circuit_depth": int(transpiled.depth()),
         "circuit_gate_count": int(len(transpiled.data)),
+        "phase_window_width": float(window_width),
+        "phase_window_width_hartree": float(window_width),
+        "resolution_hartree": float(resolution_ha),
+        "resolution_mha": float(resolution_mha),
+        "accuracy_bound_hartree": float(resolution_ha / 2.0),
+        "accuracy_bound_mha": float(accuracy_bound_mha),
+        "min_n_eval_for_chemical_accuracy": int(min_n_eval_chem),
+        "min_n_eval_for_target_accuracy": min_n_eval_for_target,
+        "target_accuracy_mha": target_mha,
+        "target_accuracy_met": target_met,
+        "meets_chemical_accuracy_resolution": bool(accuracy_bound_mha <= 1.6),
+        "accuracy_warning": accuracy_warning,
+        "warning": accuracy_warning,
         "phase_window": {
             "unit": "hartree",
             "gershgorin_lower_hartree": float(lo),
             "gershgorin_upper_hartree": float(hi),
             "shift_hartree": float(window_shift),
             "width_hartree": float(window_width),
+            "phase_window_width": float(window_width),
             "bound_policy": "classical_gershgorin_bound_no_anchor_shortcut",
             "resolution_hartree": float(resolution_ha),
-            "resolution_mha": float(resolution_ha * 1000.0),
+            "resolution_mha": float(resolution_mha),
+            "accuracy_bound_hartree": float(resolution_ha / 2.0),
+            "accuracy_bound_mha": float(accuracy_bound_mha),
+            "min_n_eval_for_chemical_accuracy": int(min_n_eval_chem),
+            "meets_chemical_accuracy": bool(accuracy_bound_mha <= 1.6),
+            "accuracy_warning": accuracy_warning,
         },
         "reference_state": "hartree_fock",
         "hf_energy_hartree": float(hf_energy + nuclear_repulsion),

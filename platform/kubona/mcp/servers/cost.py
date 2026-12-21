@@ -17,6 +17,7 @@ from kubona.circuits import parse_qasm2
 from kubona.cost.payment import payments_for
 from kubona.schema import load_provider
 from kubona.mcp.servers._stores import GOVERNANCE as _gov, SESSIONS as _sessions
+from kubona.mcp import go_plane
 
 mcp = MCPServer(
     "kubona-cost",
@@ -38,9 +39,22 @@ _quotes_lock = threading.Lock()
 
 
 def create_session(name: str, owner: str, budget_ceiling_usd: float | None = None) -> dict:
-    """Open a session with a hard budget ceiling (None = free-tier only enforced)."""
+    """Open a session with a hard budget ceiling (None = default ceiling).
+
+    Plane discipline (E-01): when the authoritative Go plane is configured the
+    session is minted by kubonad so REST/Console/MCP share one session id and
+    spend book. The in-process Python store is used only when the local plane
+    is explicitly selected with KUBONA_MCP_PLANE=local.
+    """
+    plane = go_plane.resolve_plane()
+    if plane == go_plane.PLANE_GO:
+        return go_plane.create_session(name, owner, budget_ceiling_usd)
+    if plane != go_plane.PLANE_LOCAL:
+        return go_plane.plane_unconfigured_error()
     s = _sessions.create(name=name, owner=owner, budget_ceiling_usd=budget_ceiling_usd)
-    return {"ok": True, "session_id": s.session_id, "budget_ceiling_usd": s.budget_ceiling_usd}
+    return {"ok": True, "session_id": s.session_id, "budget_ceiling_usd": s.budget_ceiling_usd,
+            "authoritative_plane": "local", "authoritative": False,
+            "note": "local in-process dev plane explicitly selected (KUBONA_MCP_PLANE=local)"}
 
 
 def estimate_cost(circuit_qasm: str, provider: str = "local-simulator", shots: int = 1024,
@@ -49,6 +63,21 @@ def estimate_cost(circuit_qasm: str, provider: str = "local-simulator", shots: i
     circuit = parse_qasm2(circuit_qasm)
     capability = load_provider(provider)
     if session_id:
+        if go_plane.resolve_plane() == go_plane.PLANE_GO:
+            found = go_plane.get_session(session_id)
+            if not found.get("ok"):
+                return {"ok": False, "error": f"unknown session_id {session_id!r}", "error_code": "not_found"}
+            sess = found["session"]
+            est = capability.cost_estimate(shots, circuit)
+            limit = float(sess.get("spend_limit_usd") or 0.0)
+            spent = float(sess.get("current_spend_usd") or 0.0)
+            estimated = float(est.get("estimated_usd") or 0.0)
+            ok = (limit <= 0 and estimated <= 0.0) or (limit > 0 and spent + estimated <= limit)
+            return {"ok": True, "provider": provider, "session_id": session_id,
+                    "preflight_ok": ok,
+                    "reason": "free tier" if estimated <= 0.0 else (
+                        "within session ceiling" if ok else "estimate exceeds session remaining budget"),
+                    "estimate": est, "authoritative_plane": "go"}
         session = _sessions.get(session_id)
         pf = _gov.preflight(capability, circuit, shots, session)
         return {"provider": provider, "session_id": session_id,
@@ -59,12 +88,39 @@ def estimate_cost(circuit_qasm: str, provider: str = "local-simulator", shots: i
             "estimate": est}
 
 
+def _go_approval_event(action: str, payload: dict) -> dict:
+    rec = go_plane.write_record("mcp_approval", {"action": action, **payload})
+    if not rec.get("ok"):
+        return rec
+    return rec
+
+
 def request_approval(session_id: str, amount_usd: float, reason: str) -> dict:
+    if go_plane.resolve_plane() == go_plane.PLANE_GO:
+        found = go_plane.get_session(session_id)
+        if not found.get("ok"):
+            return {"ok": False, "error": f"unknown session_id {session_id!r}", "error_code": "not_found"}
+        if amount_usd is None or amount_usd != amount_usd or amount_usd in (float("inf"), float("-inf")) or amount_usd < 0:
+            return {"ok": False, "error": "approval amount must be finite and >= 0", "error_code": "bad_request"}
+        import uuid
+        approval_id = uuid.uuid4().hex[:16]
+        rec = _go_approval_event("requested", {"approval_id": approval_id, "session_id": session_id,
+                                               "amount_usd": float(amount_usd), "reason": reason, "state": "requested"})
+        if not rec.get("ok"):
+            return rec
+        return {"ok": True, "approval_id": approval_id, "state": "requested", "authoritative_plane": "go",
+                "ledger_record_hash": rec.get("record_hash")}
     a = _gov.request_approval(session_id, amount_usd, reason)
     return {"ok": True, "approval_id": a.approval_id, "state": a.state}
 
 
 def hold_approval(approval_id: str, reviewer: str = "operator") -> dict:
+    if go_plane.resolve_plane() == go_plane.PLANE_GO:
+        rec = _go_approval_event("held", {"approval_id": approval_id, "reviewer": reviewer, "state": "held"})
+        if not rec.get("ok"):
+            return rec
+        return {"ok": True, "approval_id": approval_id, "state": "held", "authoritative_plane": "go",
+                "ledger_record_hash": rec.get("record_hash")}
     a = _gov.hold_approval(approval_id, reviewer)
     return {"ok": True, "approval_id": a.approval_id, "state": a.state}
 
@@ -80,6 +136,16 @@ def approve_approval(approval_id: str, reviewer: str = "operator", note: str | N
         key = operator_key_from_env()
     except ValueError as e:
         return {"ok": False, "error": str(e)}
+    if go_plane.resolve_plane() == go_plane.PLANE_GO:
+        if not tenant_id or not job_hash:
+            return {"ok": False, "error": "approve on the Go plane requires tenant_id and job_hash", "error_code": "bad_request"}
+        rec = _go_approval_event("approved", {"approval_id": approval_id, "reviewer": reviewer,
+                                              "note": note or "", "tenant_id": tenant_id,
+                                              "job_hash": job_hash, "state": "approved"})
+        if not rec.get("ok"):
+            return rec
+        return {"ok": True, "approval_id": approval_id, "state": "approved", "authoritative_plane": "go",
+                "ledger_record_hash": rec.get("record_hash")}
     try:
         a = _gov.approve(approval_id, reviewer, note,
                          tenant_id=tenant_id, job_hash=job_hash, signing_key=key)
@@ -89,11 +155,20 @@ def approve_approval(approval_id: str, reviewer: str = "operator", note: str | N
 
 
 def reject_approval(approval_id: str, reviewer: str = "operator", note: str = "") -> dict:
+    if go_plane.resolve_plane() == go_plane.PLANE_GO:
+        rec = _go_approval_event("rejected", {"approval_id": approval_id, "reviewer": reviewer,
+                                              "note": note, "state": "rejected"})
+        if not rec.get("ok"):
+            return rec
+        return {"ok": True, "approval_id": approval_id, "state": "rejected", "authoritative_plane": "go",
+                "ledger_record_hash": rec.get("record_hash")}
     a = _gov.reject(approval_id, reviewer, note)
     return {"ok": True, "approval_id": a.approval_id, "state": a.state}
 
 
 def session_burn_rate(session_id: str) -> dict:
+    if go_plane.resolve_plane() == go_plane.PLANE_GO:
+        return go_plane.session_burn_rate(session_id)
     try:
         br = _gov.burn_rate(session_id)
         return {"ok": True, **br}
@@ -102,6 +177,10 @@ def session_burn_rate(session_id: str) -> dict:
 
 
 def quote_payment(session_id: str, amount_usd: float) -> dict:
+    if go_plane.resolve_plane() == go_plane.PLANE_GO:
+        found = go_plane.get_session(session_id)
+        if not found.get("ok"):
+            return {"ok": False, "error": f"unknown session_id {session_id!r}", "error_code": "not_found"}
     """x402-compatible quote: the request IS the transaction (HTTP 402)."""
     try:
         _sessions.get(session_id)
@@ -118,6 +197,10 @@ def quote_payment(session_id: str, amount_usd: float) -> dict:
 
 
 def verify_payment(session_id: str, proof: str, amount_usd: float) -> dict:
+    if go_plane.resolve_plane() == go_plane.PLANE_GO:
+        found = go_plane.get_session(session_id)
+        if not found.get("ok"):
+            return {"ok": False, "error": f"unknown session_id {session_id!r}", "error_code": "not_found"}
     """Verify a proof against the STORED quote for this session (W0.16)."""
     try:
         _sessions.get(session_id)

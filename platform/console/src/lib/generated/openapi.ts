@@ -270,6 +270,8 @@ export type LlmSettings = {
   "revision"?: number;
   "providers"?: Record<string, unknown>;
   "role_assignments"?: Record<string, unknown>;
+  "provider_health"?: Record<string, unknown>;
+  "model_aliases"?: Record<string, unknown>;
   "role_catalog"?: {
   "role": string;
   "group": string;
@@ -1063,6 +1065,24 @@ export type ExperimentSubmit = {
   "job": unknown;
 };
 
+export type ExperimentsKinds = {
+  "schema": string;
+  "count": number;
+  "result_schema_version"?: string;
+  "result_schema_resource"?: string;
+  "result_envelope"?: {
+  "required": string[];
+  "recommended_common": string[];
+  "notes": string;
+};
+  "units"?: {
+  "energy": string;
+  "energy_note": string;
+  "delta": string;
+};
+  "kinds": unknown[];
+};
+
 export type ExperimentExport = {
   "ok": boolean;
   "payload": {
@@ -1305,6 +1325,36 @@ export type LlmKeyDelete = {
   "providers": Record<string, unknown>;
   "role_assignments": Record<string, unknown>;
 };
+};
+
+export type ManuscriptsDetachedSignature = {
+  "schema": string;
+  "manuscript_id"?: string;
+  "session_id"?: string;
+  "manifest"?: Record<string, unknown>;
+  "manifest_sha256": string;
+  "signature_algorithm"?: string;
+  "signature_domain"?: string;
+  "signature"?: Record<string, unknown>;
+  "signer_ed25519_pubkey_hex"?: string;
+  "signer_mldsa65_pubkey_hex"?: string;
+  "kid"?: string;
+  "signed": boolean;
+  "trusted_signer"?: boolean;
+};
+
+export type ManuscriptsSignatureVerification = {
+  "ok": boolean;
+  "verified": boolean;
+  "signature_verified"?: boolean;
+  "files_verified"?: boolean;
+  "manifest_sha256"?: string;
+  "signature_domain"?: string;
+  "kid"?: string;
+  "signer_ed25519_pubkey_hex"?: string;
+  "signer_mldsa65_pubkey_hex"?: string;
+  "trusted_signer"?: boolean;
+  "errors"?: unknown[];
 };
 
 export type ManuscriptsVerify = {
@@ -1926,6 +1976,7 @@ export type ChemistryWorkerBatch = {
   "success": boolean;
   "ok"?: boolean;
   "kind"?: string;
+  "batch_status"?: string;
   "worker_mode"?: string;
   "distributed"?: boolean;
   "count"?: number;
@@ -1949,6 +2000,9 @@ export type ChemistryPublicationBuild = {
   "bundle_sha256"?: string;
   "signed"?: boolean;
   "verified"?: boolean;
+  "self_verified"?: boolean;
+  "signature_verified"?: boolean;
+  "verification_note"?: string;
   "error"?: string;
   "error_code"?: string;
 };
@@ -1958,6 +2012,7 @@ export type ChemistryPublicationVerify = {
   "kind"?: string;
   "ok"?: boolean;
   "verified"?: boolean;
+  "self_verified"?: boolean;
   "signature_verified"?: boolean;
   "bundle_verified"?: boolean;
   "errors"?: unknown[];
@@ -1971,8 +2026,12 @@ export type ChemistryPublicationVerify = {
 export type ChemistryPublicationSign = {
   "success": boolean;
   "kind"?: string;
+  "signed"?: boolean;
+  "bundle"?: unknown;
   "signed_bundle"?: unknown;
   "bundle_sha256"?: string;
+  "verified"?: boolean;
+  "self_verified"?: boolean;
   "signature_domain"?: string;
   "signature"?: unknown;
   "signer_ed25519_pubkey_hex"?: string;
@@ -2016,6 +2075,23 @@ export type ChemistrySolver = {
   "circuit"?: unknown;
 };
 
+export type ProvenanceRecords = {
+  "ok": boolean;
+  "record_id"?: string;
+  "record_hash"?: string;
+  "content_hash"?: string;
+  "chain_ok"?: boolean;
+  "label"?: string;
+  "kind"?: string;
+  "count"?: number;
+  "returned"?: number;
+  "offset"?: number;
+  "limit"?: number;
+  "truncated"?: boolean;
+  "records"?: unknown[];
+  "authoritative_plane"?: string;
+};
+
 export type SystemHealth = {
   "status": string;
   "service"?: string;
@@ -2035,19 +2111,30 @@ export type SystemReady = {
 
 export type LiteratureMapStatus = {
   "lacuna_enabled": boolean;
+  "lacuna_available"?: boolean;
   "lacuna_env_opt_in"?: boolean;
   "air_gapped": boolean;
+  "disabled_reason"?: string;
+  "enablement_steps"?: string[];
+  "offline_mode"?: boolean;
+  "offline_cache_enabled"?: boolean;
+  "fixture_configured"?: boolean;
+  "cache_available"?: boolean;
+  "cache_path"?: string;
+  "sidecar_discovery"?: Record<string, unknown>;
   "default_posture"?: string;
   "lacuna_default_posture"?: string;
   "redaction_active"?: boolean;
   "grounding_redaction_active"?: boolean;
   "grounding_air_gap_enforced"?: boolean;
   "cache_ttl_hours"?: number;
+  "cache_strategy"?: string;
   "quantum_rerank"?: boolean;
   "bridge_connected"?: boolean;
   "grounding_sources"?: string[];
   "alien_sampler_ready"?: boolean;
   "mcp_literature_tools"?: number;
+  "mcp_literature_tools_source"?: string;
 };
 
 export type SamplerPropose = {
@@ -2148,6 +2235,48 @@ export type HarnessesList = {
 export type MissionsSchemas = {
   "schemas": Record<string, unknown>;
   "domains": string[];
+  "lifecycle": {
+  "schema": string;
+  "initial_state": string;
+  "states": string[];
+  "terminal_states": string[];
+  "actions": string[];
+  "transitions": Record<string, unknown>;
+  "transition_matrix": Record<string, unknown>;
+  "endpoints": Record<string, unknown>;
+  "lease": {
+  "owner_field": string;
+  "expiry_field": string;
+  "checkpoint_field": string;
+  "ttl_seconds": number;
+  "renewal": string;
+  "stale_lease_reclaim": string;
+  "terminal_release": string;
+};
+  "autonomy": {
+  "execute_stage": string[];
+  "note": string;
+};
+};
+  "lab_task_lifecycle"?: {
+  "schema": string;
+  "states": string[];
+  "initial_state": string;
+  "terminal_states": string[];
+  "endpoints": Record<string, unknown>;
+  "lease": Record<string, unknown>;
+};
+  "qec_external_import"?: {
+  "schema": string;
+  "default_posture": string;
+  "env_escape_hatch": string;
+  "quarantine_field": string;
+  "quarantine_value": string;
+  "provenance_tier": string;
+  "normal_path": string;
+  "remediation": string;
+  "response_fields": string[];
+};
 };
 
 export type LlmRoute = {

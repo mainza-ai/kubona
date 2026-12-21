@@ -114,6 +114,10 @@ var errorRegistry = map[string]errorSpec{
 	"autonomy_policy_unreadable":   {"internal", 500, false, "repair or roll back the session autonomy policy; enforcement never silently enables agentic work"},
 	"tool_approval_not_pending":    {"state", 409, false, "this tool call was already decided or spent; a new call creates a new request"},
 	"undo_not_reversible":          {"state", 409, false, "only an agentic mode flip, an unrun plan decision, or a deferral can be undone"},
+	"deposit_not_configured":       {"state", 409, false, "set KUBONA_ZENODO_ENABLED=1 with KUBONA_ZENODO_TOKEN (sandbox by default) to enable external deposit"},
+	"deposit_validation_failed":    {"validation", 422, false, "fix the .zenodo.json / DataCite 4.7 metadata errors reported in details before depositing"},
+	"deposit_upstream_failed":      {"upstream", 502, true, "retry the idempotent deposit action later; existing draft/deposit id is preserved"},
+	"signature_invalid":            {"validation", 409, false, "re-download the signed artifact and detached signature; tampered bytes or manifest are refused"},
 }
 
 // NewAPIError builds a typed refusal. Unknown codes refuse construction:

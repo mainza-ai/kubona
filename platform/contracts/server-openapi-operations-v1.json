@@ -835,6 +835,24 @@
         "type": "string",
         "format": "binary"
       }
+    },
+    {
+      "operation_id": "getExperimentKinds",
+      "method": "GET",
+      "path": "/api/experiments/kinds",
+      "contract": "experiments.kinds"
+    },
+    {
+      "operation_id": "postProvenanceRecord",
+      "method": "POST",
+      "path": "/api/provenance/records",
+      "contract": "provenance.records"
+    },
+    {
+      "operation_id": "queryProvenanceRecords",
+      "method": "GET",
+      "path": "/api/provenance/records",
+      "contract": "provenance.records"
     }
   ]
 }

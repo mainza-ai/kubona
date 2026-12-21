@@ -74,6 +74,14 @@ func confineSpoolPath(rawPath string) (string, error) {
 func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/qec/runs")
 	path = strings.TrimPrefix(path, "/")
+	if path == "cards" {
+		if r.Method != http.MethodGet {
+			WriteAPIError(w, "method_not_allowed", "GET required for /api/qec/runs/cards", nil)
+			return
+		}
+		s.writeQecRunCards(w, r, nil)
+		return
+	}
 	if path != "" {
 		if r.Method != http.MethodGet {
 			WriteAPIError(w, "method_not_allowed", "GET required for /api/qec/runs/{run_id}", nil)
@@ -113,6 +121,8 @@ func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 			CampaignID:        q.Get("campaign_id"),
 			CodeCanonicalHash: q.Get("code_canonical_hash"),
 			CodeFamily:        q.Get("code_family"),
+			Kind:              q.Get("kind"),
+			CodeName:          q.Get("code_name"),
 			ScheduleID:        q.Get("schedule_id"),
 			NoiseModel:        q.Get("noise_model"),
 			Decoder:           q.Get("decoder"),
@@ -129,7 +139,11 @@ func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "internal", err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "count": len(runs), "runs": runs})
+		out := map[string]any{"ok": true, "count": len(runs), "runs": runs}
+		if q.Get("cards") == "1" || q.Get("view") == "benchmark-cards" {
+			out["cards"] = qecRunCards(runs)
+		}
+		writeJSON(w, http.StatusOK, out)
 
 	case http.MethodPost:
 		var rec ledger.QecRunRecord
@@ -157,7 +171,11 @@ func (s *Server) handleQecRuns(w http.ResponseWriter, r *http.Request) {
 			WriteAPIError(w, "bad_request", err.Error(), nil)
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "run": saved})
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"ok": true, "run": saved, "quarantine": "external_unverified",
+			"claimable": false,
+			"note":      "direct imports are quarantined external_unverified and excluded from promotion/RO-Crate/claim gates unless explicitly validated",
+		})
 
 	default:
 		WriteAPIError(w, "method_not_allowed", "GET or POST required", nil)
@@ -294,13 +312,19 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 		Text   string `json:"text"`
 	}
 	var violations []violation
+	var warnings []string
 	checked := 0
+	ignoredNumeric := 0
+	claimTermRE := regexp.MustCompile(`(?i)\b(?:ler|logical_error_rate|threshold|distance|ci_low|ci_high)\b`)
 	for idx, line := range strings.Split(req.ReportMarkdown, "\n") {
 		numMatch := reportNumericClaimRE.FindStringSubmatch(line)
 		codeMatch := reportCodeParamRE.FindStringSubmatch(line)
 		distMatch := reportDistClaimRE.FindStringSubmatch(line)
 		threshMatch := reportThresholdClaimRE.FindStringSubmatch(line)
 		if len(numMatch) < 2 && len(codeMatch) < 4 && len(distMatch) < 2 && len(threshMatch) < 2 {
+			if claimTermRE.MatchString(line) && regexp.MustCompile(`[0-9]`).MatchString(line) {
+				ignoredNumeric++
+			}
 			continue
 		}
 		checked++
@@ -362,11 +386,120 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}
+		if len(threshMatch) >= 2 {
+			reportedThr, perr := strconv.ParseFloat(threshMatch[1], 64)
+			if perr != nil {
+				violations = append(violations, violation{Line: idx + 1, Reason: "unparseable_threshold_claim", Text: strings.TrimSpace(line)})
+			} else if runRec.Threshold <= 0 {
+				warnings = append(warnings, fmt.Sprintf("line %d: threshold claim cites run %s with no recorded threshold field; not verified", idx+1, runRec.RunID))
+			} else {
+				tol := math.Max(1e-6, math.Abs(runRec.Threshold)*0.02)
+				if math.Abs(reportedThr-runRec.Threshold) > tol {
+					violations = append(violations, violation{
+						Line:   idx + 1,
+						Reason: fmt.Sprintf("threshold_mismatch (reported=%g, recorded=%g, run_id=%s)", reportedThr, runRec.Threshold, runRec.RunID),
+						Text:   strings.TrimSpace(line),
+					})
+				}
+			}
+		}
+	}
+	if checked == 0 && ignoredNumeric > 0 {
+		warnings = append(warnings, fmt.Sprintf("numeric QEC terms found on %d line(s) but no recognized ler/logical_error_rate/threshold=value claim pattern matched; claims_checked=0", ignoredNumeric))
+	}
+	if warnings == nil {
+		warnings = []string{}
+	}
+	if violations == nil {
+		violations = []violation{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":              len(violations) == 0,
-		"claims_checked":  checked,
-		"violation_count": len(violations),
-		"violations":      violations,
+		"ok":                    len(violations) == 0,
+		"claims_checked":        checked,
+		"violation_count":       len(violations),
+		"violations":            violations,
+		"warnings":              warnings,
+		"ignored_numeric_lines": ignoredNumeric,
+	})
+}
+
+// qecRunCards projects authoritative qec_runs rows into benchmark cards with
+// code hash, noise, decoder, CI, measurement/outcome and claimability.
+func qecRunCards(runs []ledger.QecRunRecord) []map[string]any {
+	cards := make([]map[string]any, 0, len(runs))
+	for _, r := range runs {
+		claimable := r.Shots > 0 && r.ExecutionStatus == "completed" &&
+			r.MeasurementStatus == "valid" && r.ProvenanceTier == "server_measured" &&
+			r.CodeCanonicalHash != "" && !math.IsNaN(r.LogicalErrorRate) &&
+			r.LogicalErrorRate >= 0 && r.LogicalErrorRate <= 1
+		kind := strings.TrimSpace(r.Kind)
+		if kind == "" {
+			kind = "qec_run"
+		}
+		evidenceClass := "qec_run_computation_non_shot"
+		limitations := "Non-shot QEC computation; logical_error_rate/ci are null and claimable=false."
+		if r.Shots > 0 {
+			evidenceClass = "qec_run_simulated_memory"
+			limitations = "Simulator-measured QEC memory run (hardware=false): conditional on recorded noise/decoder/shots."
+		}
+		if r.ProvenanceTier == "external_unverified" {
+			claimable = false
+			evidenceClass = "qec_run_external_unverified"
+			limitations = "External unverified QEC row (quarantined)."
+		}
+		card := map[string]any{
+			"run_id": r.RunID, "session_id": r.SessionID, "kind": kind,
+			"code_name": r.CodeName, "code_family": r.CodeFamily,
+			"code_canonical_hash": r.CodeCanonicalHash,
+			"n":                   r.N, "k": r.K, "d": r.DProved, "d_kind": r.DKind,
+			"noise_model": r.NoiseModel, "noise_params": r.NoiseParamsJSON,
+			"p_physical": r.PPhysical, "decoder": r.Decoder, "rounds": r.Rounds,
+			"shots": r.Shots, "errors": r.Errors,
+			"ci_level": r.CILevel, "execution_status": r.ExecutionStatus,
+			"measurement_status": r.MeasurementStatus, "scientific_outcome": r.ScientificOutcome,
+			"provenance_tier": r.ProvenanceTier, "claimable": claimable,
+			"evidence_class": evidenceClass, "limitations": limitations,
+			"job_id": r.JobID, "created_at": r.CreatedAt,
+		}
+		if r.Shots > 0 {
+			card["ler"] = r.LogicalErrorRate
+			card["ci_low"] = r.CILow
+			card["ci_high"] = r.CIHigh
+		} else {
+			card["ler"] = nil
+			card["ci_low"] = nil
+			card["ci_high"] = nil
+		}
+		cards = append(cards, card)
+	}
+	return cards
+}
+
+func (s *Server) writeQecRunCards(w http.ResponseWriter, r *http.Request, runs []ledger.QecRunRecord) {
+	q := r.URL.Query()
+	sid, ok := s.authorizeLabReadScope(w, r, q.Get("session_id"))
+	if !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if runs == nil {
+		var err error
+		runs, err = s.ledger.QueryQecRuns(ledger.QecRunFilter{
+			SessionID: sid, Kind: q.Get("kind"), CodeFamily: q.Get("code_family"),
+			NoiseModel: q.Get("noise_model"), Decoder: q.Get("decoder"),
+			MeasurementStatus: q.Get("measurement_status"), Limit: limit,
+		})
+		if err != nil {
+			WriteAPIError(w, "internal", err.Error(), nil)
+			return
+		}
+	}
+	cards := qecRunCards(runs)
+	if cards == nil {
+		cards = []map[string]any{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "schema": "kubona.qec.benchmark_cards/v1",
+		"count": len(cards), "cards": cards,
 	})
 }

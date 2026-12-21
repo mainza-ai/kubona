@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--image", default="")
     r.add_argument("--timeout", type=int, default=600)
     ev = sub.add_parser("benchmark-eval")
-    ev.add_argument("--base-url", default="http://127.0.0.1:8080")
+    ev.add_argument("--base-url", default="", help="explicit Kubona API base URL (required; loopback/local only unless KUBONA_BENCHMARK_ALLOW_REMOTE=1)")
     ev.add_argument("--provider", default="")
     ev.add_argument("--model", default="")
     ev.add_argument("--n", type=int, default=5)
@@ -89,8 +89,20 @@ def main(argv: list[str] | None = None) -> int:
         out = run_reproduction(manifest, args.root, image=args.image or default_image(), timeout=args.timeout)
     elif args.cmd == "benchmark-eval":
         import os
+        from urllib.parse import urlparse
         token = os.environ.get("KUBONA_API_TOKEN", "")
-        base = args.base_url
+        base = (args.base_url or "").strip()
+        if not base:
+            print("benchmark-eval: --base-url is required (no implicit localhost/production default)", file=sys.stderr)
+            return 2
+        parsed = urlparse(base)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            print(f"benchmark-eval: invalid --base-url {base!r}", file=sys.stderr)
+            return 2
+        loopback = parsed.hostname in ("localhost", "127.0.0.1", "::1")
+        if not loopback and os.environ.get("KUBONA_BENCHMARK_ALLOW_REMOTE", "").strip() != "1":
+            print("benchmark-eval: refusing non-loopback --base-url without KUBONA_BENCHMARK_ALLOW_REMOTE=1 (never send benchmark prompts to an unintended host)", file=sys.stderr)
+            return 2
         provider, model = args.provider, args.model
         if not provider or not model:
             import urllib.request as _u

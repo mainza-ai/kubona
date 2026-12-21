@@ -75,6 +75,20 @@ func (s *Server) chemistryInternalCall(w http.ResponseWriter, r *http.Request, s
 		return nil, false
 	}
 	if !resp.Ok {
+		// Per-task batch outcomes are a valid batch result even when every task
+		// failed: return 200 with explicit batch_status=all_failed, ok=false,
+		// success=false and the ordered per-task results[] intact (never hide
+		// individual errors behind a collapsed 400). Structural refusals
+		// (caps/malformed/timeout) carry no batch_status and still map to 400.
+		if kind == "chemistry_worker_batch" {
+			var refused map[string]any
+			if strings.TrimSpace(resp.ResultJson) != "" && json.Unmarshal([]byte(resp.ResultJson), &refused) == nil {
+				if batchStatus, _ := refused["batch_status"].(string); batchStatus == "all_failed" {
+					writeJSON(w, http.StatusOK, refused)
+					return nil, false
+				}
+			}
+		}
 		// The bridge sets ok=false whenever result.success=false but still
 		// populates result_json with the typed refusal (error_code/error).
 		// Decode that first so replay_mismatch/artifact_corrupt keep their
@@ -98,6 +112,12 @@ func (s *Server) chemistryInternalCall(w http.ResponseWriter, r *http.Request, s
 		return nil, false
 	}
 	if success, ok := out["success"].(bool); ok && !success {
+		if kind == "chemistry_worker_batch" {
+			if batchStatus, _ := out["batch_status"].(string); batchStatus == "all_failed" {
+				writeJSON(w, http.StatusOK, out)
+				return nil, false
+			}
+		}
 		writeChemistryRefusal(w, out)
 		return nil, false
 	}

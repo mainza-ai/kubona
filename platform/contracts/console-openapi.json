@@ -431,6 +431,29 @@
                   },
                   "description": {
                     "type": "string"
+                  },
+                  "authors": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "affiliation": {
+                          "type": "string"
+                        },
+                        "orcid": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "license": {
+                    "type": "string"
+                  },
+                  "identifier": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -4064,6 +4087,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/manuscripts.completeness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/manuscripts/{id}/detached-signature": {
+      "get": {
+        "operationId": "fetchManuscriptDetachedSignature",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: manuscripts.detachedSignature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/manuscripts.detachedSignature"
                 }
               }
             }
@@ -9406,6 +9467,44 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/manuscripts/{id}/verify-signature": {
+      "post": {
+        "operationId": "verifyManuscriptDetachedSignature",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: manuscripts.signatureVerification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/manuscripts.signatureVerification"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/mandates/verify": {
       "post": {
         "operationId": "verifySpendMandate",
@@ -10811,6 +10910,67 @@
           }
         }
       }
+    },
+    "/api/experiments/kinds": {
+      "get": {
+        "operationId": "getExperimentKinds",
+        "tags": [
+          "experiments"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: experiments.kinds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/experiments.kinds"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "experiments.kinds"
+      }
+    },
+    "/api/provenance/records": {
+      "post": {
+        "operationId": "postProvenanceRecord",
+        "tags": [
+          "provenance"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: provenance.records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/provenance.records"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "provenance.records"
+      },
+      "get": {
+        "operationId": "queryProvenanceRecords",
+        "tags": [
+          "provenance"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: provenance.records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/provenance.records"
+                }
+              }
+            }
+          }
+        },
+        "x-contract": "provenance.records"
+      }
     }
   },
   "components": {
@@ -11789,6 +11949,16 @@
             "properties": {}
           },
           "role_assignments": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "provider_health": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "model_aliases": {
             "type": "object",
             "required": [],
             "properties": {}
@@ -14302,6 +14472,76 @@
           "job": {}
         }
       },
+      "experiments.kinds": {
+        "type": "object",
+        "required": [
+          "schema",
+          "count",
+          "kinds"
+        ],
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "result_schema_version": {
+            "type": "string"
+          },
+          "result_schema_resource": {
+            "type": "string"
+          },
+          "result_envelope": {
+            "type": "object",
+            "required": [
+              "required",
+              "recommended_common",
+              "notes"
+            ],
+            "properties": {
+              "required": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "recommended_common": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "notes": {
+                "type": "string"
+              }
+            }
+          },
+          "units": {
+            "type": "object",
+            "required": [
+              "energy",
+              "energy_note",
+              "delta"
+            ],
+            "properties": {
+              "energy": {
+                "type": "string"
+              },
+              "energy_note": {
+                "type": "string"
+              },
+              "delta": {
+                "type": "string"
+              }
+            }
+          },
+          "kinds": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
       "experiment.export": {
         "type": "object",
         "required": [
@@ -15150,6 +15390,102 @@
                 "properties": {}
               }
             }
+          }
+        }
+      },
+      "manuscripts.detachedSignature": {
+        "type": "object",
+        "required": [
+          "schema",
+          "manifest_sha256",
+          "signed"
+        ],
+        "properties": {
+          "schema": {
+            "type": "string"
+          },
+          "manuscript_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "manifest": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "manifest_sha256": {
+            "type": "string"
+          },
+          "signature_algorithm": {
+            "type": "string"
+          },
+          "signature_domain": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "signer_ed25519_pubkey_hex": {
+            "type": "string"
+          },
+          "signer_mldsa65_pubkey_hex": {
+            "type": "string"
+          },
+          "kid": {
+            "type": "string"
+          },
+          "signed": {
+            "type": "boolean"
+          },
+          "trusted_signer": {
+            "type": "boolean"
+          }
+        }
+      },
+      "manuscripts.signatureVerification": {
+        "type": "object",
+        "required": [
+          "ok",
+          "verified"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "signature_verified": {
+            "type": "boolean"
+          },
+          "files_verified": {
+            "type": "boolean"
+          },
+          "manifest_sha256": {
+            "type": "string"
+          },
+          "signature_domain": {
+            "type": "string"
+          },
+          "kid": {
+            "type": "string"
+          },
+          "signer_ed25519_pubkey_hex": {
+            "type": "string"
+          },
+          "signer_mldsa65_pubkey_hex": {
+            "type": "string"
+          },
+          "trusted_signer": {
+            "type": "boolean"
+          },
+          "errors": {
+            "type": "array",
+            "items": {}
           }
         }
       },
@@ -16983,6 +17319,9 @@
           "kind": {
             "type": "string"
           },
+          "batch_status": {
+            "type": "string"
+          },
           "worker_mode": {
             "type": "string"
           },
@@ -17050,6 +17389,15 @@
           "verified": {
             "type": "boolean"
           },
+          "self_verified": {
+            "type": "boolean"
+          },
+          "signature_verified": {
+            "type": "boolean"
+          },
+          "verification_note": {
+            "type": "string"
+          },
           "error": {
             "type": "string"
           },
@@ -17074,6 +17422,9 @@
             "type": "boolean"
           },
           "verified": {
+            "type": "boolean"
+          },
+          "self_verified": {
             "type": "boolean"
           },
           "signature_verified": {
@@ -17116,9 +17467,19 @@
           "kind": {
             "type": "string"
           },
+          "signed": {
+            "type": "boolean"
+          },
+          "bundle": {},
           "signed_bundle": {},
           "bundle_sha256": {
             "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "self_verified": {
+            "type": "boolean"
           },
           "signature_domain": {
             "type": "string"
@@ -17240,6 +17601,57 @@
           "circuit": {}
         }
       },
+      "provenance.records": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "record_id": {
+            "type": "string"
+          },
+          "record_hash": {
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string"
+          },
+          "chain_ok": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "returned": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "records": {
+            "type": "array",
+            "items": {}
+          },
+          "authoritative_plane": {
+            "type": "string"
+          }
+        }
+      },
       "system.health": {
         "type": "object",
         "required": [
@@ -17300,11 +17712,43 @@
           "lacuna_enabled": {
             "type": "boolean"
           },
+          "lacuna_available": {
+            "type": "boolean"
+          },
           "lacuna_env_opt_in": {
             "type": "boolean"
           },
           "air_gapped": {
             "type": "boolean"
+          },
+          "disabled_reason": {
+            "type": "string"
+          },
+          "enablement_steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "offline_mode": {
+            "type": "boolean"
+          },
+          "offline_cache_enabled": {
+            "type": "boolean"
+          },
+          "fixture_configured": {
+            "type": "boolean"
+          },
+          "cache_available": {
+            "type": "boolean"
+          },
+          "cache_path": {
+            "type": "string"
+          },
+          "sidecar_discovery": {
+            "type": "object",
+            "required": [],
+            "properties": {}
           },
           "default_posture": {
             "type": "string"
@@ -17324,6 +17768,9 @@
           "cache_ttl_hours": {
             "type": "number"
           },
+          "cache_strategy": {
+            "type": "string"
+          },
           "quantum_rerank": {
             "type": "boolean"
           },
@@ -17341,6 +17788,9 @@
           },
           "mcp_literature_tools": {
             "type": "number"
+          },
+          "mcp_literature_tools_source": {
+            "type": "string"
           }
         }
       },
@@ -17622,7 +18072,8 @@
         "type": "object",
         "required": [
           "schemas",
-          "domains"
+          "domains",
+          "lifecycle"
         ],
         "properties": {
           "schemas": {
@@ -17634,6 +18085,202 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "lifecycle": {
+            "type": "object",
+            "required": [
+              "schema",
+              "initial_state",
+              "states",
+              "terminal_states",
+              "actions",
+              "transitions",
+              "transition_matrix",
+              "endpoints",
+              "lease",
+              "autonomy"
+            ],
+            "properties": {
+              "schema": {
+                "type": "string"
+              },
+              "initial_state": {
+                "type": "string"
+              },
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "terminal_states": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "transitions": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              },
+              "transition_matrix": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              },
+              "endpoints": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              },
+              "lease": {
+                "type": "object",
+                "required": [
+                  "owner_field",
+                  "expiry_field",
+                  "checkpoint_field",
+                  "ttl_seconds",
+                  "renewal",
+                  "stale_lease_reclaim",
+                  "terminal_release"
+                ],
+                "properties": {
+                  "owner_field": {
+                    "type": "string"
+                  },
+                  "expiry_field": {
+                    "type": "string"
+                  },
+                  "checkpoint_field": {
+                    "type": "string"
+                  },
+                  "ttl_seconds": {
+                    "type": "number"
+                  },
+                  "renewal": {
+                    "type": "string"
+                  },
+                  "stale_lease_reclaim": {
+                    "type": "string"
+                  },
+                  "terminal_release": {
+                    "type": "string"
+                  }
+                }
+              },
+              "autonomy": {
+                "type": "object",
+                "required": [
+                  "execute_stage",
+                  "note"
+                ],
+                "properties": {
+                  "execute_stage": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "lab_task_lifecycle": {
+            "type": "object",
+            "required": [
+              "schema",
+              "states",
+              "initial_state",
+              "terminal_states",
+              "endpoints",
+              "lease"
+            ],
+            "properties": {
+              "schema": {
+                "type": "string"
+              },
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "initial_state": {
+                "type": "string"
+              },
+              "terminal_states": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "endpoints": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              },
+              "lease": {
+                "type": "object",
+                "required": [],
+                "properties": {}
+              }
+            }
+          },
+          "qec_external_import": {
+            "type": "object",
+            "required": [
+              "schema",
+              "default_posture",
+              "env_escape_hatch",
+              "quarantine_field",
+              "quarantine_value",
+              "provenance_tier",
+              "normal_path",
+              "remediation",
+              "response_fields"
+            ],
+            "properties": {
+              "schema": {
+                "type": "string"
+              },
+              "default_posture": {
+                "type": "string"
+              },
+              "env_escape_hatch": {
+                "type": "string"
+              },
+              "quarantine_field": {
+                "type": "string"
+              },
+              "quarantine_value": {
+                "type": "string"
+              },
+              "provenance_tier": {
+                "type": "string"
+              },
+              "normal_path": {
+                "type": "string"
+              },
+              "remediation": {
+                "type": "string"
+              },
+              "response_fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
             }
           }
         }

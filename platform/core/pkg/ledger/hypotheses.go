@@ -46,24 +46,30 @@ const (
 )
 
 type Hypothesis struct {
-	ID              string         `json:"id"`
-	SessionID       string         `json:"session_id"`
-	Statement       string         `json:"statement"`
-	Rationale       string         `json:"rationale"`
-	Falsifier       string         `json:"falsifier"`
-	ExperimentKind  string         `json:"experiment_kind"`
-	ExperimentHint  string         `json:"experiment_hint"`
-	Literature      []string       `json:"literature_refs"`
-	SpecPatch       map[string]any `json:"spec_patch,omitempty"`
-	NoveltyStatus   string         `json:"novelty_status"`
-	NoveltyMethod   string         `json:"novelty_method,omitempty"`
-	NoveltyDistance *float64       `json:"novelty_distance,omitempty"`
-	Score           float64        `json:"score"`
-	Status          string         `json:"status"`
-	Source          string         `json:"source"`
-	ClaimID         string         `json:"claim_id,omitempty"`
-	CreatedAt       string         `json:"created_at"`
-	UpdatedAt       string         `json:"updated_at"`
+	ID             string         `json:"id"`
+	SessionID      string         `json:"session_id"`
+	Statement      string         `json:"statement"`
+	Rationale      string         `json:"rationale"`
+	Falsifier      string         `json:"falsifier"`
+	ExperimentKind string         `json:"experiment_kind"`
+	ExperimentHint string         `json:"experiment_hint"`
+	Literature     []string       `json:"literature_refs"`
+	SpecPatch      map[string]any `json:"spec_patch,omitempty"`
+	// PlanSupported / PlanRequirements are computed on the API response from
+	// the current campaign facts (never persisted): false means shortlisting
+	// this probe and asking for a synthesized plan would return a typed
+	// spec_unavailable refusal until the listed input is supplied.
+	PlanSupported    *bool    `json:"plan_supported,omitempty"`
+	PlanRequirements []string `json:"plan_requirements,omitempty"`
+	NoveltyStatus    string   `json:"novelty_status"`
+	NoveltyMethod    string   `json:"novelty_method,omitempty"`
+	NoveltyDistance  *float64 `json:"novelty_distance,omitempty"`
+	Score            float64  `json:"score"`
+	Status           string   `json:"status"`
+	Source           string   `json:"source"`
+	ClaimID          string   `json:"claim_id,omitempty"`
+	CreatedAt        string   `json:"created_at"`
+	UpdatedAt        string   `json:"updated_at"`
 }
 
 var ErrHypothesisNotFound = errors.New("hypothesis not found")

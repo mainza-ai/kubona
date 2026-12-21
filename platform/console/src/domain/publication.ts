@@ -12,6 +12,7 @@ export {
   fetchManuscript,
   fetchManuscriptArtifactBlob,
   fetchManuscriptCompleteness,
+  fetchManuscriptDetachedSignature,
   fetchManuscriptDiff,
   fetchManuscripts,
   replaceManuscriptCitations,
@@ -24,6 +25,7 @@ export {
   submitFormalVerification,
   updateManuscriptDraft,
   verifyManuscript,
+  verifyManuscriptDetachedSignature,
 } from '@/lib/api';
 export type {
   FormalVerificationEntry,
@@ -31,9 +33,11 @@ export type {
   ManuscriptCompletenessCheck,
   ManuscriptCompletenessReport,
   ManuscriptDetail,
+  ManuscriptDetachedSignature,
   ManuscriptDiffReport,
   ManuscriptDiffSection,
   ManuscriptExportBundle,
+  ManuscriptSignatureVerification,
   ManuscriptSummary,
   ManuscriptVerificationReport,
   StructuredAuthor,

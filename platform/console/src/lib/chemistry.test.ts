@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { API_BASE } from '@/lib/api';
 import {
   buildChemistryProblemDraft,
   buildLegacyPesSpec,
@@ -205,8 +206,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('postChemistryJson response branches', () => {
   it('returns payload, message/error/HTTP refusals and transport errors', async () => {
-    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ success: true }) }));
+    let calledUrl = '';
+    vi.stubGlobal('fetch', async (url: string) => { calledUrl = String(url); return { ok: true, status: 200, text: async () => JSON.stringify({ success: true }) }; });
     expect(await postChemistryJson('/api/chemistry/x', { a: 1 })).toEqual({ ok: true, payload: { success: true } });
+    expect(calledUrl).toBe(`${API_BASE}/api/chemistry/x`);
     vi.stubGlobal('fetch', async () => ({ ok: false, status: 400, text: async () => JSON.stringify({ message: 'bad input' }) }));
     expect((await postChemistryJson('/api/chemistry/x', {})).error).toBe('bad input');
     vi.stubGlobal('fetch', async () => ({ ok: false, status: 409, text: async () => JSON.stringify({ error: 'conflict' }) }));

@@ -67,6 +67,39 @@ describe('ChemistryStudio in a real browser', () => {
           content_sha256: 'c'.repeat(64), measured: false, hardware: false, claimable: false,
         });
       }
+      if (call.method === 'POST' && call.path === '/api/chemistry/publication/build') {
+        return json({
+          success: true, kind: 'chemistry_publication_build', signed: false, verified: true,
+          self_verified: true, signature_verified: false, bundle_sha256: 'a'.repeat(64),
+          bundle: { schema: 'kubona.chemistry.publication_bundle/v1', bundle_sha256: 'a'.repeat(64), title: 'Bundle' },
+        });
+      }
+      if (call.method === 'POST' && call.path === '/api/chemistry/publication/verify') {
+        const signed = call.body?.signed_bundle as Record<string, unknown> | undefined;
+        if (signed) {
+          const inner = signed.bundle as Record<string, unknown>;
+          if (!String(inner.title || '').includes('tampered')) {
+            return json({
+              success: true, kind: 'chemistry_publication_verify', ok: true, verified: true,
+              signature_verified: true, bundle_verified: true, bundle_sha256: 'a'.repeat(64),
+              signature_domain: 'kubona.chemistry.publication.v1:test',
+            });
+          }
+          return json({ message: 'bundle_sha256 mismatch (tampered)' }, 409);
+        }
+        return json({
+          success: true, kind: 'chemistry_publication_verify', ok: true, verified: true,
+          signature_verified: false, bundle_verified: true, bundle_sha256: 'a'.repeat(64),
+        });
+      }
+      if (call.method === 'POST' && call.path === '/api/chemistry/publication/sign') {
+        return json({
+          success: true, kind: 'chemistry_signed_publication_bundle', signed: true, verified: true,
+          self_verified: true, signature_verified: true, bundle_sha256: 'a'.repeat(64),
+          bundle: call.body?.bundle, signed_bundle: { schema: 'kubona.chemistry.signed_publication_bundle/v1', signed: true, bundle: call.body?.bundle, bundle_sha256: 'a'.repeat(64), signature_domain: 'kubona.chemistry.publication.v1:test' },
+          signature_domain: 'kubona.chemistry.publication.v1:test', kid: 'ed25519:test', ledger_event_id: 5,
+        });
+      }
       if (call.method === 'POST' && call.path === '/api/chemistry/chem-bio') {
         return json({
           success: true, kind: 'chem_bio_lead', measured: false, hardware: false, claimable: false,
@@ -102,6 +135,24 @@ describe('ChemistryStudio in a real browser', () => {
     expect(txt).not.toContain('No chemistry result yet');
     expect(screen.container.textContent ?? '').toContain('Provenance: kubona.chemistry.provenance/v1');
 
+    // E-17: RO-Crate 1.2 build/verify/sign/tampered-verify UI state.
+    await screen.getByRole('tab', { name: /Export & provenance/ }).click();
+    await screen.getByRole('button', { name: 'Build publication bundle' }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Built RO-Crate 1.2 publication bundle');
+    await screen.getByRole('button', { name: 'Verify publication bundle' }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Verified bundle');
+    await screen.getByLabelText('Operator token (signing only; kept in memory)').fill('op-token');
+    await screen.getByRole('button', { name: 'Sign publication bundle' }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Signed bundle');
+    const signedCall = calls.find((c) => c.path === '/api/chemistry/publication/sign');
+    expect(signedCall?.body?.bundle).toBeTruthy();
+    await screen.getByRole('button', { name: 'Verify signed publication', exact: true }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Signed publication verified: signature_verified=true');
+    await screen.getByRole('button', { name: /Verify tampered publication/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Signed verify failed (tampered)');
+    expect(screen.container.textContent ?? '').toContain('Signed publication verify failed (tampered bundle refused)');
+
+    await screen.getByRole('tab', { name: /QSE spectrum/ }).click();
     await screen.getByRole('button', { name: /Run SKQD sampling/ }).click();
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('unique bitstrings 2');
     const skqdCall = calls.find((c) => c.path === '/api/chemistry/skqd');
@@ -177,7 +228,7 @@ describe('ChemistryStudio in a real browser', () => {
       reaction_energy: 0.15, reaction_energy_exact: 0.149,
     };
     const jobFor = (id: string, kind: string, result: Record<string, unknown>) => ({
-      id, session_id: 's1', status: 'COMPLETED', job_type: kind, params_json: {},
+      id, session_id: 's1', status: 'completed', job_type: kind, params_json: {},
       result_json: result, created_at: '', completed_at: '',
     });
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -214,6 +265,7 @@ describe('ChemistryStudio in a real browser', () => {
     await screen.getByRole('button', { name: /Run PES scan/ }).click();
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('R 0.6000 Å');
     expect(screen.getByLabelText('PES profile')).toBeTruthy();
+    expect(screen.container.textContent ?? '').not.toContain('ended completed');
     expect(screen.container.textContent ?? '').toContain('R 0.6000 Å');
     expect(String(experiments[0]?.atom)).toContain('{r}');
     expect(experiments[0]?.r_min).toBe(0.6);
@@ -276,7 +328,7 @@ describe('ChemistryStudio in a real browser', () => {
       if (method === 'GET' && parsed.pathname === '/api/jobs/orb-1') {
         return json({
           job: {
-            id: 'orb-1', session_id: 's1', status: 'COMPLETED', job_type: 'chemistry_active_space',
+            id: 'orb-1', session_id: 's1', status: 'completed', job_type: 'chemistry_active_space',
             params_json: {}, result_json: result, created_at: '', completed_at: '',
           },
         });

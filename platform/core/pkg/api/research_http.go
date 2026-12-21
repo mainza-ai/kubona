@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -26,11 +27,51 @@ func (s *Server) handleResearchCapabilities(w http.ResponseWriter, r *http.Reque
 		WriteAPIError(w, "method_not_allowed", "GET required", nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	pythonIDs := []string{"PRA-10", "PRA-16", "PRA-19", "PRA-21", "PRA-23", "F-03", "F-06", "F-07a", "F-07b", "QEM-RDM"}
+	payload := map[string]any{
 		"go":                    research.Capabilities(),
-		"python":                []string{"PRA-10", "PRA-16", "PRA-19", "PRA-21", "PRA-23", "F-03", "F-06", "F-07a", "F-07b", "QEM-RDM"},
+		"python":                pythonIDs,
 		"frontier_capabilities": research.FrontierCapabilities(),
-	})
+	}
+	detailParam := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("detail")))
+	if detailParam == "1" || detailParam == "true" || detailParam == "full" {
+		details := research.DetailedCapabilities()
+		byKind := map[string][]research.CapabilityDetail{"go": {}, "frontier": {}, "python": {}}
+		pythonSet := map[string]bool{}
+		for _, id := range pythonIDs {
+			pythonSet[id] = true
+		}
+		frontierSet := map[string]bool{}
+		for _, c := range research.FrontierCapabilities() {
+			frontierSet[c.ID] = true
+		}
+		for _, d := range details {
+			if pythonSet[d.ID] {
+				byKind["python"] = append(byKind["python"], d)
+			} else if frontierSet[d.ID] {
+				byKind["frontier"] = append(byKind["frontier"], d)
+			} else {
+				byKind["go"] = append(byKind["go"], d)
+			}
+		}
+		artifactRoot := strings.TrimSpace(os.Getenv("KUBONA_ARTIFACTS_DIR"))
+		if artifactRoot == "" {
+			artifactRoot = filepath.Join(kubonaStateDir(), "artifacts")
+		}
+		payload["detail"] = true
+		payload["capabilities"] = details
+		payload["go_detail"] = byKind["go"]
+		payload["python_detail"] = byKind["python"]
+		payload["frontier_detail"] = byKind["frontier"]
+		payload["artifact_root"] = map[string]any{
+			"env":         "KUBONA_ARTIFACTS_DIR",
+			"resolved":    artifactRoot,
+			"default":     filepath.Join(kubonaStateDir(), "artifacts"),
+			"confinement": "reproduce/reproduce_run roots must resolve strictly inside the artifact root (no traversal/symlink escape); relative roots resolve under it and outside roots refuse before execution",
+		}
+		payload["docs"] = []string{"docs/local-deployment.md", "docs/security-review.md", "platform/contracts/server-openapi-operations-v1.json"}
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) researchCallerTenant(r *http.Request) (tenant string, isOperator bool) {

@@ -183,18 +183,26 @@ func backupDirStatus(dir string) (count int, ageSeconds float64, ok bool) {
 	return count, ageSeconds, ok
 }
 
-// backupDirNewest finds the newest backup artifact (plaintext, .age, or
-// .kbenv) and returns its name so callers can report encrypted vs plaintext
-// from observed artifacts rather than only daemon-visible env vars.
-func backupDirNewest(dir string) (count int, ageSeconds float64, ok bool, newestName string) {
+type backupEvidence struct {
+	Count          int
+	EncryptedCount int
+	LatestAt       time.Time
+	NewestName     string
+}
+
+// scanBackupDir observes backup artifacts on disk: structurally valid regular
+// files with a .backup- timestamp suffix (plaintext, .age, or .kbenv). This
+// reports attestable filesystem evidence; cryptographic receipt verification
+// remains the job of `kubonad backup-status --verify-decrypt`.
+func scanBackupDir(dir string) backupEvidence {
+	var out backupEvidence
 	if strings.TrimSpace(dir) == "" {
-		return 0, 0, false, ""
+		return out
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return 0, 0, false, ""
+		return out
 	}
-	var newest time.Time
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
@@ -204,17 +212,28 @@ func backupDirNewest(dir string) (count int, ageSeconds float64, ok bool, newest
 			continue
 		}
 		info, err := entry.Info()
-		if err != nil {
+		if err != nil || info.Size() <= 0 {
 			continue
 		}
-		count++
-		if info.ModTime().After(newest) {
-			newest = info.ModTime()
-			newestName = name
+		out.Count++
+		if strings.HasSuffix(name, ".age") || strings.HasSuffix(name, ".kbenv") {
+			out.EncryptedCount++
+		}
+		if info.ModTime().After(out.LatestAt) {
+			out.LatestAt = info.ModTime()
+			out.NewestName = name
 		}
 	}
-	if count == 0 {
+	return out
+}
+
+// backupDirNewest finds the newest backup artifact (plaintext, .age, or
+// .kbenv) and returns its name so callers can report encrypted vs plaintext
+// from observed artifacts rather than only daemon-visible env vars.
+func backupDirNewest(dir string) (count int, ageSeconds float64, ok bool, newestName string) {
+	ev := scanBackupDir(dir)
+	if ev.Count == 0 {
 		return 0, 0, false, ""
 	}
-	return count, time.Since(newest).Seconds(), true, newestName
+	return ev.Count, time.Since(ev.LatestAt).Seconds(), true, ev.NewestName
 }

@@ -97,7 +97,7 @@ func TestManuscriptExportWritesVerifiableEvidence(t *testing.T) {
 		t.Fatalf("ro-crate: %v", err)
 	}
 	for _, want := range []string{
-		"https://w3id.org/ro/crate/1.1/context", "ms1", "artifacts/main.pdf", "sha256",
+		"https://w3id.org/ro/crate/1.2/context", "ms1", "artifacts/main.pdf", "sha256",
 		"prov:wasGeneratedBy", "kubona:VerificationReport", "kubona:creditRole",
 		"prov.json", "credit.json",
 	} {

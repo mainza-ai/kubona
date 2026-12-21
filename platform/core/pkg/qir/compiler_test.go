@@ -243,3 +243,31 @@ h b[0];
 		t.Errorf("b[0] must lower to global qubit 2, got:\n%s", llvm)
 	}
 }
+
+func TestQIRPreviewMetadataAndVersionRefusal(t *testing.T) {
+	c := &Compiler{QIRCoreBinaryPath: "/nonexistent/qir-core-test-binary"}
+	summary, err := c.Analyze("OPENQASM 2.0; qreg q[2]; creg c[2]; h q[0]; cx q[0], q[1]; measure q -> c;")
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	if summary.CompilerUsed != "go-fallback-estimate" || !summary.FallbackEstimate || !summary.PreviewEstimate || summary.LLVMValidated || summary.Validation == "" {
+		t.Fatalf("fallback must be explicitly labeled as unvalidated preview: %+v", summary)
+	}
+	for _, bad := range []string{
+		"OPENQASM 4.0; qreg q[1]; h q[0];",
+		"OPENQASM 3.1; qubit[1] q; h q[0];",
+		// QASM3 control-flow/opaque definitions outside the bounded subset refuse typed.
+		"OPENQASM 3.0; qubit[2] q; if (true) { h q[0]; }",
+	} {
+		if _, err := c.Analyze(bad); err == nil {
+			t.Fatalf("unsupported QASM must refuse: %q", bad)
+		} else if strings.HasPrefix(bad, "OPENQASM 4") || strings.HasPrefix(bad, "OPENQASM 3.1") {
+			if !strings.Contains(err.Error(), "unsupported_version") {
+				t.Fatalf("version refusal must be typed: %v", err)
+			}
+		}
+		if _, err := c.LowerToLLVM(bad); err == nil {
+			t.Fatalf("unsupported QASM lowering must refuse: %q", bad)
+		}
+	}
+}

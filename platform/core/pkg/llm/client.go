@@ -292,6 +292,36 @@ func (c *Client) SettingsMaxTokens() int {
 	return c.settings.GetSnapshot().MaxTokens
 }
 
+// RolePrimaryIsLocal reports whether the role's primary hop targets a local
+// (unmetered, loopback) provider. Roles with no explicit assignment inherit
+// the active provider. A nil client is treated as local so legacy fallback
+// tests keep their bounded behavior.
+func (c *Client) RolePrimaryIsLocal(role string) bool {
+	if c == nil || c.settings == nil {
+		return true
+	}
+	snap := c.settings.GetSnapshot()
+	plan := c.settings.ResolveRolePlan(role)
+	if len(plan.Hops) == 0 {
+		return snap.IsProviderLocal(snap.ActiveProvider)
+	}
+	return snap.IsProviderLocal(plan.Hops[0].Provider)
+}
+
+// RoleMaxTokens returns the effective output ceiling configured for a role:
+// a per-role override when set, otherwise the global operator ceiling. Zero
+// means uncapped (local EOS generation).
+func (c *Client) RoleMaxTokens(role string) int {
+	if c == nil || c.settings == nil {
+		return 0
+	}
+	plan := c.settings.ResolveRolePlan(role)
+	if plan.MaxTokens > 0 {
+		return plan.MaxTokens
+	}
+	return c.settings.GetSnapshot().MaxTokens
+}
+
 // Complete executes a chat completion request with the configured provider and model
 func (c *Client) Complete(ctx context.Context, role string, messages []ChatMessage) (string, *ChatCompletionResponse, time.Duration, error) {
 	return c.completeWithMaxTokens(ctx, role, messages, -1)
@@ -366,6 +396,7 @@ type completionAttemptOpts struct {
 	Seed            *int64
 	MaxTokens       int
 	ReasoningEffort string
+	ResponseFormat  map[string]any
 	AttemptCount    int
 }
 
@@ -398,7 +429,24 @@ func resolveAttemptMaxTokens(plan ResolvedRolePlan, maxTokensOverride int) int {
 
 // CompleteWithTarget executes a completion against an explicit provider+model
 // while enforcing all air-gap, opt-in, metering, and spend-hook invariants.
+// TargetCompletionOptions are per-call overrides for an explicit target
+// completion (E-20). Zero values keep the settings defaults.
+type TargetCompletionOptions struct {
+	MaxTokens       int
+	ReasoningEffort string
+	ResponseFormat  map[string]any
+}
+
 func (c *Client) CompleteWithTarget(ctx context.Context, providerType ProviderType, model string, messages []ChatMessage, maxTokensOverride int) (string, *ChatCompletionResponse, time.Duration, error) {
+	return c.CompleteWithTargetOptions(ctx, providerType, model, messages, TargetCompletionOptions{MaxTokens: maxTokensOverride})
+}
+
+// CompleteWithTargetOptions is CompleteWithTarget with explicit per-call
+// reasoning-effort and structured response-format controls. The controls are
+// only attached to the provider wire when non-empty; providers that do not
+// support them surface a typed upstream refusal rather than fabricating a
+// result.
+func (c *Client) CompleteWithTargetOptions(ctx context.Context, providerType ProviderType, model string, messages []ChatMessage, opts TargetCompletionOptions) (string, *ChatCompletionResponse, time.Duration, error) {
 	snap := c.settings.GetSnapshot()
 	if strings.TrimSpace(model) == "" {
 		if pc, ok := snap.Providers[providerType]; ok {
@@ -410,13 +458,15 @@ func (c *Client) CompleteWithTarget(ctx context.Context, providerType ProviderTy
 		return "", nil, 0, err
 	}
 	maxTokens := snap.MaxTokens
-	if maxTokensOverride >= 0 {
-		maxTokens = maxTokensOverride
+	if opts.MaxTokens >= 0 {
+		maxTokens = opts.MaxTokens
 	}
 	content, _, chatResp, dur, err := c.runCompletionAttempt(ctx, providerType, provConfig, model, messages, nil, completionAttemptOpts{
-		Temperature:  snap.Temperature,
-		MaxTokens:    maxTokens,
-		AttemptCount: 1,
+		Temperature:     snap.Temperature,
+		MaxTokens:       maxTokens,
+		ReasoningEffort: strings.TrimSpace(opts.ReasoningEffort),
+		ResponseFormat:  opts.ResponseFormat,
+		AttemptCount:    1,
 	})
 	return content, chatResp, dur, err
 }
@@ -517,6 +567,7 @@ func (c *Client) runCompletionAttempt(ctx context.Context, providerType Provider
 		MaxTokens:       opts.MaxTokens,
 		HardMaxTokens:   hardMaxTokens,
 		ReasoningEffort: opts.ReasoningEffort,
+		ResponseFormat:  opts.ResponseFormat,
 	}
 
 	callCtx := ctx
