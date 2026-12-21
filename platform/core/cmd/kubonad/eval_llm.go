@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -17,6 +16,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 
+	"github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/evals"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
@@ -157,7 +157,7 @@ var evalCheckpointUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 func liveCheckpointPath(dir, role, provider, model string) string {
 	key := role + "\x00" + provider + "\x00" + model
-	sum := sha256.Sum256([]byte(key))
+	sum := crypto.HashSHA256([]byte(key))
 	safe := func(v string) string {
 		v = evalCheckpointUnsafe.ReplaceAllString(strings.TrimSpace(v), "_")
 		if len(v) > 48 {

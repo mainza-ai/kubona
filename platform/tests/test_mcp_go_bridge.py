@@ -14,8 +14,6 @@ import os
 import shutil
 import socket
 import subprocess
-import sys
-import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -178,7 +176,7 @@ def test_mcp_go_plane_create_session_provenance_and_job_visible_to_rest(live_kub
         assert loop["isError"] is False and loop["structured"]["authoritative_plane"] == "go", loop
         lid = loop["structured"]["loop_id"]
         code, loops = _rest(base, token, "GET", "/api/loops")
-        assert code == 200 and any(str(l.get("id") or l.get("loop_id")) == lid for l in loops.get("loops", [])), loops
+        assert code == 200 and any(str(loop.get("id") or loop.get("loop_id")) == lid for loop in loops.get("loops", [])), loops
         # Job submission delegates to Go: the returned job id is in Go's /api/jobs row/ledger.
         qasm = 'OPENQASM 2.0;\ninclude "qelib1.inc";\nqreg q[1];\ncreg c[1];\nx q[0];\nmeasure q -> c;\n'
         sub = _mcp_call(client, "submit_job", {

@@ -3,8 +3,6 @@ falls back to an implicit production/default endpoint."""
 
 from __future__ import annotations
 
-import pytest
-
 from kubona.research import cli as research_cli
 
 

@@ -32,10 +32,6 @@ MAX_QUERY_RECORDS = 1000
 MAX_SCAN_RECORDS = 10000
 
 
-from kubona.provenance import Ledger
-from kubona.mcp import go_plane
-
-
 def _resolve_write_label(label: str | None, caller: dict | None) -> str | None:
     """Label for a new record (injected identity wins, fail-closed).
 

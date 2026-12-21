@@ -9,7 +9,6 @@ package api
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -581,7 +580,7 @@ func (s *Server) handleManuscriptDepositExecute(w http.ResponseWriter, r *http.R
 			"manuscript_id": ms.ID, "content_hash": ms.ContentHash, "build_hash": ms.BuildHash,
 			"state": "uploaded", "deposit_id": depositID, "links": links,
 			"metadata_sha256": func() string {
-				s := sha256.Sum256(metaBytes)
+				s := kcrypto.HashSHA256(metaBytes)
 				return hex.EncodeToString(s[:])
 			}(),
 			"updated_at": time.Now().UTC().Format(time.RFC3339),
@@ -616,7 +615,7 @@ func (s *Server) handleManuscriptDepositExecute(w http.ResponseWriter, r *http.R
 			return
 		}
 		state = "published"
-		sum := sha256.Sum256(resp.Body)
+		sum := kcrypto.HashSHA256(resp.Body)
 		payload := map[string]any{
 			"manuscript_id": ms.ID, "content_hash": ms.ContentHash, "build_hash": ms.BuildHash,
 			"state": "published", "deposit_id": depositID, "doi": doi, "record_url": recordURL,

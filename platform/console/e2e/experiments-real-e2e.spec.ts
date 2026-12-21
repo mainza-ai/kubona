@@ -69,25 +69,43 @@ async function openExperimentLab(page: Page) {
   return panel;
 }
 
-test('EXP-01 real Settings UI exposes active NVIDIA provider, max_tokens=16384 and track-only cloud posture', async ({ page }) => {
+test('EXP-01 real Settings UI reflects backend provider, max_tokens and track-only posture', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/?surface=mesh&tab=settings');
   await expect(page.getByText('Sovereign Intelligence Configuration')).toBeVisible();
-  await expect(page.locator('#llm-max-tokens')).toHaveValue('16384');
-  await expect(page.locator('#llm-active-provider')).toHaveValue('nvidia');
-  await expect(page.locator('#llm-active-model')).toHaveValue(/nemotron/);
-  await expect(page.getByText(/Cloud LLM egress is enabled/i)).toBeVisible();
-  await expect(page.getByRole('button', { name: /Air-gap: egress open/i })).toBeVisible();
   const base = await apiBase(page);
   const posture = await page.evaluate(async (base) => {
     const cost = await (await fetch(`${base}/api/cost/summary`)).json() as Record<string, unknown>;
     const settings = await (await fetch(`${base}/api/llm/settings`)).json() as Record<string, unknown>;
+    const access = await (await fetch(`${base}/api/access`)).json() as Record<string, unknown>;
     const openapi = await (await fetch(`${base}/api/openapi.json`)).json() as { paths?: Record<string, unknown> };
-    return { cost, settings, pathCount: Object.keys(openapi.paths || {}).length };
+    return { cost, settings, access, pathCount: Object.keys(openapi.paths || {}).length };
   }, base);
-  expect(posture.settings.active_provider).toBe('nvidia');
-  expect(posture.settings.max_tokens).toBe(16384);
-  expect(posture.settings.air_gapped).toBe(false);
+
+  // The rendered controls must equal the authoritative backend snapshot.
+  expect(typeof posture.settings.active_provider).toBe('string');
+  expect(posture.settings.active_provider).not.toBe('');
+  expect(typeof posture.settings.max_tokens).toBe('number');
+  expect(Number(posture.settings.max_tokens)).toBeGreaterThanOrEqual(0);
+  await expect(page.locator('#llm-max-tokens')).toHaveValue(String(posture.settings.max_tokens));
+  await expect(page.locator('#llm-active-provider')).toHaveValue(String(posture.settings.active_provider));
+  await expect(page.locator('#llm-active-model')).toHaveValue(String(posture.settings.active_model || ''));
+
+  // Air-gap/egress UI must match the backend's local-vs-cloud posture.
+  if (posture.access.llm_local === false) {
+    await expect(page.getByRole('button', { name: /Air-gap: egress open/i })).toBeVisible();
+  } else {
+    await expect(page.getByRole('button', { name: /Air-gap: sovereign/i })).toBeVisible();
+  }
+  const cloudBanner = page.getByTestId('cloud-llm-posture-banner');
+  if (posture.access.cloud_llm_enabled === true) {
+    await expect(cloudBanner).toBeVisible();
+    await expect(cloudBanner).toContainText(new RegExp(`active provider: ${String(posture.settings.active_provider)}`, 'i'));
+  } else {
+    await expect(cloudBanner).toHaveCount(0);
+  }
+
+  // Stock stack remains track-only with no dollar cap; OpenAPI discovery stays live.
   expect(posture.cost.track_only).toBe(true);
   expect(posture.cost.cap_usd).toBe(0);
   expect(posture.pathCount).toBeGreaterThan(250);

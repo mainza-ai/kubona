@@ -6,7 +6,6 @@ import copy
 import json
 import os
 import time
-from pathlib import Path
 
 import pytest
 
@@ -74,8 +73,6 @@ def test_e04_rocrate_12_golden_metadata_authors_license_checksums_and_legacy_opt
 def test_e08_qec_uniform_evidence_and_drat_obligation_truthfulness(tmp_path, monkeypatch):
     pytest.importorskip("pyscf")
     monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
-    import numpy as np
-    from kubona.chemistry import run_active_space_qse
     from kubona.qec.codes import build_color_code_666
     from kubona.qec.formal import export_drat_distance_certificate, run_distance_certificate
     from kubona.qec.records import lint_report_numbers

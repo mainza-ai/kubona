@@ -74,7 +74,7 @@ def _env_set(*names: str) -> bool:
 
 def sidecar_health() -> dict[str, Any]:
     """Current availability of optional sidecars/dependencies (no secret values)."""
-    from kubona.literature.lacuna import LacunaCache, is_lacuna_enabled
+    from kubona.literature.lacuna import is_lacuna_enabled
 
     airgapped = is_airgapped()
     fixture = (os.environ.get("KUBONA_LACUNA_FIXTURE") or "").strip()
