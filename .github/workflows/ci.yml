@@ -975,8 +975,9 @@ jobs:
       # three images carry 80/46/67 HIGHs today (mostly distro churn) — a
       # HIGH gate would cry wolf on day one; ratchet to HIGH after the
       # backlog is triaged. Images build fresh here (hermetic, no registry).
-      # .trivyignore pins the ONE accepted residual (console zlib1g, no
-      # distro fix available); every other CRITICAL fails the build.
+      # .trivyignore pins the accepted residuals with bounded expiry and
+      # threat rationale (console zlib1g, bridge orjson); every other CRITICAL
+      # fails the build.
       # Verified locally 2026-10-28: kubonad needed a go1.27.2 bump
       # (CVE-2026-56857, fixed same-slice) plus apt-get upgrade in the final
       # stage for brotli/perl CRITICALs; bridge/console green modulo the

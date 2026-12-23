@@ -8539,3 +8539,8 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 ## [2026-12-22] verification | Pillow advisory exception after hosted dependency audit
 
 - Hosted CI dependency audit surfaced new Python advisory `GHSA-rr9w-vmjp-9cg9` (Pillow ≤ 13.0.0; no patched release yet, latest PyPI 13.0.0) via transitive `matplotlib` 3.11.2. Added a bounded exception (`expires 2027-03-15`) with threat rationale in `platform/contracts/dependency-audit-exceptions.json` and tracked it in [[risks]]; Kubona only processes self-generated figures/circuits, not untrusted images. No runtime or dependency change; re-check on patched Pillow release.
+
+## [2026-12-22] verification | Hosted CI supply-chain repairs on pushed develop
+
+- Dependency audit npm surfaced `GHSA-wp8c-jm64-5g84` in `parse5` 8.0.1 (dev-only via vitest/jsdom); added workspace override `parse5: 8.1.1` in `platform/console/pnpm-workspace.yaml`, regenerated `pnpm-lock.yaml`, and verified `pnpm audit` clean with the full console unit/browser/lint/build suites still green.
+- Trivy image scan surfaced CRITICAL `CVE-2026-120506` in transitive `orjson` 3.13.0 (latest PyPI release, no fixed version; not imported/called by Kubona) inside the bridge image; added a bounded `.trivyignore` entry (`expires 2027-03-15`) with threat rationale matching `PYSEC-2026-4403..4406`, updated the workflow comment, and refreshed [[risks]]. No QPU/cloud spend and no runtime application change.
