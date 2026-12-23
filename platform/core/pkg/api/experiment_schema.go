@@ -1,10 +1,14 @@
 package api
 
+import (
+	"fmt"
+	"math"
+)
+
 // guidedResultSchema publishes a JSON Schema 2020-12 contract for one guided
-// experiment kind. The authoritative server-side validation remains the
-// shared experimentresult decoder + job-boundary check; this schema mirrors
-// those expected result fields so Console/agents/export tools share one typed,
-// machine-readable shape (core consts, field types, evidence class).
+// experiment kind. ValidateGuidedResult enforces these exact required keys,
+// const values, and property types against settled payloads so schema-vs-wire
+// drift is caught fail-closed rather than remaining descriptive metadata only.
 func guidedResultSchema(k guidedKindSpec) map[string]any {
 	boolFields := map[string]bool{
 		"measured": true, "hardware": true, "claimable": true, "chemical_accuracy": true,
@@ -67,4 +71,86 @@ func guidedResultSchema(k guidedKindSpec) map[string]any {
 		"properties":              props,
 		"x-kubona-evidence-class": k.EvidenceClass,
 	}
+}
+
+// ValidateGuidedResult validates a decoded experiment result payload against
+// the published guidedResultSchema for kind. Returns nil for unknown kinds
+// (non-guided custom routes) and a descriptive error for missing required
+// keys, const mismatches, or JSON type mismatches on present properties.
+func ValidateGuidedResult(kind string, payload map[string]any) error {
+	if payload == nil {
+		return fmt.Errorf("guided result %q: payload is nil", kind)
+	}
+	var spec *guidedKindSpec
+	for _, k := range guidedKindCatalog() {
+		if k.Kind == kind {
+			kk := k
+			spec = &kk
+			break
+		}
+	}
+	if spec == nil {
+		return nil
+	}
+	schema := guidedResultSchema(*spec)
+	req, _ := schema["required"].([]string)
+	for _, key := range req {
+		if _, ok := payload[key]; !ok {
+			return fmt.Errorf("guided result %q missing required field %q", kind, key)
+		}
+	}
+	props, _ := schema["properties"].(map[string]any)
+	for name, rawRule := range props {
+		val, present := payload[name]
+		if !present || val == nil {
+			continue
+		}
+		rule, _ := rawRule.(map[string]any)
+		if rule == nil {
+			continue
+		}
+		if wantConst, hasConst := rule["const"]; hasConst && val != wantConst {
+			return fmt.Errorf("guided result %q field %q=%v want const %v", kind, name, val, wantConst)
+		}
+		typ, _ := rule["type"].(string)
+		switch typ {
+		case "string":
+			if _, ok := val.(string); !ok {
+				return fmt.Errorf("guided result %q field %q must be string, got %T", kind, name, val)
+			}
+		case "boolean":
+			if _, ok := val.(bool); !ok {
+				return fmt.Errorf("guided result %q field %q must be boolean, got %T", kind, name, val)
+			}
+		case "number":
+			f, ok := val.(float64)
+			if !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+				return fmt.Errorf("guided result %q field %q must be finite number, got %T", kind, name, val)
+			}
+		case "integer":
+			f, ok := val.(float64)
+			if !ok || math.IsNaN(f) || math.IsInf(f, 0) || math.Trunc(f) != f {
+				return fmt.Errorf("guided result %q field %q must be integer, got %T", kind, name, val)
+			}
+		case "array":
+			arr, ok := val.([]any)
+			if !ok {
+				return fmt.Errorf("guided result %q field %q must be array, got %T", kind, name, val)
+			}
+			if itemsRule, ok := rule["items"].(map[string]any); ok {
+				if itemType, _ := itemsRule["type"].(string); itemType == "string" {
+					for i, el := range arr {
+						if _, ok := el.(string); !ok {
+							return fmt.Errorf("guided result %q field %q[%d] must be string, got %T", kind, name, i, el)
+						}
+					}
+				}
+			}
+		case "object":
+			if _, ok := val.(map[string]any); !ok {
+				return fmt.Errorf("guided result %q field %q must be object, got %T", kind, name, val)
+			}
+		}
+	}
+	return nil
 }

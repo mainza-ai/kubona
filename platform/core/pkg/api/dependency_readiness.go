@@ -2,6 +2,7 @@ package api
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -174,13 +175,51 @@ func (s *Server) dependencyReadiness() map[string]any {
 		map[string]any{"air_gapped": airGapped, "fixture_configured": strings.TrimSpace(os.Getenv("KUBONA_LACUNA_FIXTURE")) != ""})
 
 	// Hardware QPU provider presence (credentials only; no spend probe).
-	ibmConfigured := strings.TrimSpace(os.Getenv("KUBONA_IBM_QISKIT_TOKEN")) != "" || strings.TrimSpace(os.Getenv("QISKIT_IBM_TOKEN")) != ""
+	ibmConfigured := strings.TrimSpace(os.Getenv("KUBONA_IBM_QISKIT_TOKEN")) != "" ||
+		strings.TrimSpace(os.Getenv("QISKIT_IBM_TOKEN")) != "" ||
+		strings.TrimSpace(os.Getenv("KUBONA_OPENBAO_ADDR")) != ""
 	dwaveConfigured := strings.TrimSpace(os.Getenv("DWAVE_API_TOKEN")) != ""
 	qpuOK := ibmConfigured || dwaveConfigured
 	add("quantum_hardware_credentials", "provider", qpuOK, statusWord(qpuOK),
-		map[bool]string{true: "hardware provider credential configured; governed mandate + calibration gates still apply", false: "no QPU provider credential configured (zero-spend local mode)"}[qpuOK],
-		map[bool]string{true: "", false: "Provision QPU credentials and an explicit operator mandate before any hardware dispatch"}[qpuOK],
-		map[string]any{"ibm_configured": ibmConfigured, "dwave_configured": dwaveConfigured, "air_gapped": airGapped})
+		map[bool]string{true: "hardware provider credential/broker configured; governed mandate + calibration gates still apply", false: "no QPU provider credential configured (zero-spend local mode)"}[qpuOK],
+		map[bool]string{true: "", false: "Provision QPU credentials (or OpenBao broker) and an explicit operator mandate before any hardware dispatch"}[qpuOK],
+		map[string]any{"ibm_configured": ibmConfigured, "openbao_configured": strings.TrimSpace(os.Getenv("KUBONA_OPENBAO_ADDR")) != "", "dwave_configured": dwaveConfigured, "air_gapped": airGapped})
+
+	// Optional formal/verification toolchains (local binary/config presence only).
+	llvmEnv := strings.TrimSpace(os.Getenv("KUBONA_LLVM_VERIFIER"))
+	llvmOK := llvmEnv != ""
+	llvmDetail := "optional LLVM verifier not configured (QIR remains truthful textual preview)"
+	llvmRem := "Set KUBONA_LLVM_VERIFIER to an allowlisted llvm-as or opt binary to enable bitcode verification"
+	if llvmOK {
+		llvmDetail = "KUBONA_LLVM_VERIFIER configured (" + filepath.Base(llvmEnv) + ")"
+		llvmRem = ""
+	}
+	add("qir_llvm_verifier", "toolchain", llvmOK, statusWord(llvmOK), llvmDetail, llvmRem,
+		map[string]any{"env": "KUBONA_LLVM_VERIFIER", "configured": llvmOK})
+
+	_, hasCadical := exec.LookPath("cadical")
+	_, hasKissat := exec.LookPath("kissat")
+	_, hasDratTrim := exec.LookPath("drat-trim")
+	qecProofToolsOK := (hasCadical == nil || hasKissat == nil) && hasDratTrim == nil
+	qecToolsDetail := "DRAT solver/checker absent on host (QEC proofs remain obligation_only)"
+	qecToolsRem := "Install cadical/kissat and drat-trim in the bridge/verifier container to enable machine-checked DRAT proofs"
+	if qecProofToolsOK {
+		qecToolsDetail = "host SAT solver and drat-trim detected"
+		qecToolsRem = ""
+	}
+	add("qec_proof_tools", "toolchain", qecProofToolsOK, statusWord(qecProofToolsOK), qecToolsDetail, qecToolsRem,
+		map[string]any{"cadical": hasCadical == nil, "kissat": hasKissat == nil, "drat_trim": hasDratTrim == nil})
+
+	leanImage := strings.TrimSpace(os.Getenv("KUBONA_LEAN_IMAGE"))
+	leanOK := leanImage != ""
+	leanDetail := "opt-in Lean prover rail uses default container profile when explicitly invoked"
+	leanRem := "Configure KUBONA_LEAN_IMAGE (e.g. kubona-lean:4.34.1 or kubona-lean:4.36.0) for formal proof missions"
+	if leanOK {
+		leanDetail = "Lean prover image configured (" + leanImage + ")"
+		leanRem = ""
+	}
+	add("lean_prover", "toolchain", leanOK, statusWord(leanOK), leanDetail, leanRem,
+		map[string]any{"env": "KUBONA_LEAN_IMAGE", "configured": leanOK})
 
 	// Reviewed MCP servers exposed by the gateway, each mapped to the real
 	// server-local dependency it needs (contracts, ledger, bridge, literature).
@@ -264,11 +303,17 @@ func (s *Server) dependencyReadiness() map[string]any {
 		"ledger": "Start kubonad with its ledger", "reviewer_key": "Commission KUBONA_REVIEWER_PRIVKEY_HEX",
 		"llm_provider": "Configure an enabled LLM provider/model", "llm_eval_card": "Run a bounded decision eval",
 		"literature": "Enable the literature sidecar or offline fixture/cache", "quantum_hardware_credentials": "Provision QPU credentials",
+		"qir_llvm_verifier": "Configure KUBONA_LLVM_VERIFIER", "qec_proof_tools": "Install cadical/kissat + drat-trim",
+		"lean_prover": "Configure KUBONA_LEAN_IMAGE",
 	}
 	capabilities := []map[string]any{
 		capDef("guided_experiments", "Guided experiment execution (VQE/PES/QEC/chemistry guided kinds)", []string{"bridge", "ledger", "contracts_dir"}, rems),
+		capDef("bio_align", "BioAlign C-alpha protein structural alignment & search (computational-only)", []string{"bridge", "ledger", "contracts_dir"}, rems),
 		capDef("chemistry_specialized", "Specialized chemistry routes (QPE/QSE/embedding/vibrational/dynamics/NMR/PBC)", []string{"bridge", "ledger", "contracts_dir"}, rems),
 		capDef("qec_discovery", "QEC discovery rail and report linter", []string{"bridge", "ledger", "contracts_dir"}, rems),
+		capDef("qec_drat_proof_verification", "Machine-checked QEC DRAT proof verification", []string{"bridge", "ledger", "qec_proof_tools"}, rems),
+		capDef("qir_llvm_validation", "LLVM-verified QIR bitcode validation", []string{"qir_llvm_verifier"}, rems),
+		capDef("lean_formal_verification", "Sandboxed Lean 4 formal proof verification", []string{"lean_prover"}, rems),
 		capDef("publication_workflow", "Manuscript drafting/verification/signoff/deposit staging", []string{"ledger", "contracts_dir", "reviewer_key", "bridge"}, rems),
 		capDef("research_pipeline", "PRA research kernel, memory and receipts", []string{"bridge", "ledger"}, rems),
 		capDef("mcp_gateway", "MCP Streamable HTTP gateway", []string{"bridge", "ledger", "contracts_dir"}, rems),

@@ -594,3 +594,116 @@ func TestEvalBootstrapSingleActiveRunAndCancel(t *testing.T) {
 		t.Fatalf("cancelled run checkpoint exists=%v err=%v", exists, err)
 	}
 }
+
+func TestEvalBootstrapIsolatesPerRunSpendAndPersistsAcrossRestart(t *testing.T) {
+	t.Setenv("KUBONA_API_TOKEN", "test-token")
+	t.Setenv("KUBONA_ALLOW_EPHEMERAL_SIGNER", "1")
+	t.Setenv("KUBONA_ENV", "test")
+	var calls atomic.Int64
+	dbPath := t.TempDir() + "/evalboot-iso.db"
+	l, err := ledger.OpenLedger(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		// Inject unrelated concurrent daemon spend (including an unmetered event)
+		// while the eval run is in progress: per-run spend attribution must NOT
+		// count unrelated chat/tribunal ledger rows against this eval run.
+		if n == 2 {
+			_ = l.AppendEvent("global", "llm_spend_estimated", map[string]any{
+				"provider": "openai", "model": "unrelated-chat", "estimated_usd": 50.0,
+			})
+			_ = l.AppendEvent("global", "llm_spend_estimated", map[string]any{
+				"provider": "openai", "model": "unrelated-unmetered", "unmetered": true,
+			})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "chatcmpl-iso", "model": "stub-model",
+			"choices": []any{map[string]any{
+				"index": 0, "finish_reason": "stop",
+				"message": map[string]any{"role": "assistant", "content": `{"supported":0.8,"refuted":0.1,"unverified":0.1}`},
+			}},
+			"usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+		})
+	}))
+	t.Cleanup(upstream.Close)
+
+	sm := session.NewManager(l)
+	jr := jobs.NewRunner(l, nil, 1)
+	sup := supervisor.NewSupervisor(l)
+	wd := watchdog.NewTaskWatchdog(l, sup)
+	srv := NewServer(l, sm, jr, sup, wd)
+	evalDir := t.TempDir()
+	srv.evalStore = evals.Store{Dir: evalDir}
+
+	snap := srv.llmSettings.GetSnapshot()
+	snap.AirGapped = false
+	pc := snap.Providers[llm.ProviderLMStudio]
+	pc.Enabled = true
+	pc.IsLocal = true
+	pc.BaseURL = upstream.URL + "/v1"
+	pc.DefaultModel = "stub-model"
+	pc.Wire = llm.WireChatCompletions
+	snap.Providers[llm.ProviderLMStudio] = pc
+	if err := srv.llmSettings.Update(&snap, l.DB()); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := postEvalBootstrap(t, srv, map[string]any{
+		"role": "copilot", "provider": "lmstudio", "model": "stub-model",
+		"max_tokens": 64, "timeout_s": 10, "budget_usd": 0.05, "confirm": true,
+	}, "test-token")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("start status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var started struct {
+		Run map[string]any `json:"run"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &started); err != nil {
+		t.Fatal(err)
+	}
+	runID, _ := started.Run["run_id"].(string)
+	done := waitEvalBootstrapStatus(t, srv, runID, "test-token", "completed", "failed", "cancelled")
+	if done["status"] != "completed" {
+		t.Fatalf("unrelated ledger spend falsely aborted eval run: %+v", done)
+	}
+	if spent, _ := done["spent_usd"].(float64); spent != 0 {
+		t.Fatalf("local eval run spent_usd=%v want 0 (unrelated spend leaked)", spent)
+	}
+
+	// Simulate daemon restart: a fresh Server pointing at the same evalStore.Dir
+	// must still serve the persisted run summary on GET /api/evals/llm/bootstrap.
+	srv2 := NewServer(l, sm, jr, sup, wd)
+	srv2.evalStore = evals.Store{Dir: evalDir}
+	getReq := httptest.NewRequest(http.MethodGet, "/api/evals/llm/bootstrap?run_id="+runID, nil)
+	getReq.Header.Set("Authorization", "Bearer test-token")
+	getRec := httptest.NewRecorder()
+	srv2.Handler().ServeHTTP(getRec, getReq)
+	if getRec.Code != http.StatusOK || !strings.Contains(getRec.Body.String(), runID) || !strings.Contains(getRec.Body.String(), `"status":"completed"`) {
+		t.Fatalf("persisted eval run missing after restart: %d %s", getRec.Code, getRec.Body.String())
+	}
+
+	// Verify interrupted-status recovery when an in-progress snapshot survives crash.
+	stalePath := filepath.Join(evalDir, "bootstrap-latest.json")
+	staleRaw, _ := json.Marshal(map[string]any{
+		"run_id": "evalboot_crashed", "role": "copilot", "provider": "lmstudio", "model": "stub-model",
+		"status": "running", "current_fixture": "f1",
+	})
+	if err := os.WriteFile(stalePath, staleRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cpPath := evals.LiveCheckpointPath(evalDir, "copilot", "lmstudio", "stub-model")
+	if err := os.WriteFile(cpPath, []byte(`{"role":"copilot","provider":"lmstudio","model":"stub-model"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	getCrash := httptest.NewRequest(http.MethodGet, "/api/evals/llm/bootstrap", nil)
+	getCrash.Header.Set("Authorization", "Bearer test-token")
+	crashRec := httptest.NewRecorder()
+	srv2.Handler().ServeHTTP(crashRec, getCrash)
+	if crashRec.Code != http.StatusOK || !strings.Contains(crashRec.Body.String(), `"status":"interrupted"`) || !strings.Contains(crashRec.Body.String(), `"resumable":true`) {
+		t.Fatalf("crashed run must surface interrupted+resumable after restart: %d %s", crashRec.Code, crashRec.Body.String())
+	}
+}

@@ -275,9 +275,10 @@ func TestQIRPreviewMetadataAndVersionRefusal(t *testing.T) {
 
 func TestQIRExplicitLLVMVerifierValidation(t *testing.T) {
 	dir := t.TempDir()
+	t.Setenv("KUBONA_LLVM_ALLOWED_DIRS", dir)
 	qasm := "OPENQASM 2.0; qreg q[2]; h q[0]; cx q[0], q[1];"
-	// opt-style verifier: succeeds only when explicitly configured.
-	okScript := dir + "/opt-ok"
+	// opt-style verifier: succeeds only when explicitly configured and allowlisted.
+	okScript := dir + "/opt"
 	if err := os.WriteFile(okScript, []byte("#!/bin/sh\ncat >/dev/null\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +294,7 @@ func TestQIRExplicitLLVMVerifierValidation(t *testing.T) {
 		t.Fatalf("fallback metrics must stay labeled as source-parsed: %+v", summary)
 	}
 	// Verifier refusal is fail-closed: llvm_validated false + reject note.
-	badScript := dir + "/opt-bad"
+	badScript := dir + "/opt-19"
 	if err := os.WriteFile(badScript, []byte("#!/bin/sh\ncat >/dev/null\necho rejection >&2\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -318,5 +319,30 @@ func TestQIRExplicitLLVMVerifierValidation(t *testing.T) {
 	}
 	if !asSummary.LLVMValidated || len(asSummary.LLVMBitcodeSHA256) != 64 || !strings.Contains(asSummary.Validation, "llvm-as validated") {
 		t.Fatalf("llvm-as bitcode verification not recorded: %+v", asSummary)
+	}
+	// Arbitrary binary name inside allowed dir must be refused.
+	evilScript := dir + "/evil-llvm-as"
+	if err := os.WriteFile(evilScript, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	evilSummary, err := (&Compiler{QIRCoreBinaryPath: "/nonexistent/qir-core", LLVMVerifierPath: evilScript}).Analyze(qasm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evilSummary.LLVMValidated || !strings.Contains(evilSummary.Validation, "not an allowed LLVM verifier binary") {
+		t.Fatalf("non-allowlisted binary name must be refused: %+v", evilSummary)
+	}
+	// Valid binary name outside allowed directories must be refused.
+	outsideDir := t.TempDir()
+	outsideAs := outsideDir + "/llvm-as"
+	if err := os.WriteFile(outsideAs, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outsideSummary, err := (&Compiler{QIRCoreBinaryPath: "/nonexistent/qir-core", LLVMVerifierPath: outsideAs}).Analyze(qasm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outsideSummary.LLVMValidated || !strings.Contains(outsideSummary.Validation, "outside allowlist") {
+		t.Fatalf("binary outside allowlist must be refused: %+v", outsideSummary)
 	}
 }

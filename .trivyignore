@@ -4,14 +4,8 @@
 # must be re-examined. Never add a CVE without all three (reason + surface
 # analysis + review date). `exp:` dates make old acceptances fail loudly.
 #
-# CVE-2023-45853 (zlib1g 1:1.2.13.dfsg-1, console image, MiniZip
-# zipOpenNewFileInZip overflow): Debian 12 carries NO fixed version, so no
-# dependency bump can clear it — only a base-image migration (structural,
-# tracked as follow-up). The vulnerable path is MiniZip *archive creation*;
-# the Next.js console has no request surface that routes attacker input into
-# minizip zip creation. Re-examine when the console image leaves Debian 12.
-# Triaged 2026-10-28 against locally built kubona/console:prod.
-CVE-2023-45853 exp:2027-02-01
+# Note: CVE-2023-45853 (Debian 12 bookworm zlib1g) was retired on 2026-12-23
+# when platform/docker/Dockerfile.console migrated to node:24-trixie-slim.
 
 # CVE-2026-120506 (orjson 3.13.0, Python METADATA, bridge image):
 # orjson 3.13.0 is the latest PyPI release and no fixed version exists. It is

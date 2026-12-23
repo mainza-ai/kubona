@@ -337,6 +337,32 @@ func TestE07ExperimentKindsCatalogAndJobEnvelope(t *testing.T) {
 			t.Fatalf("result_schema %s.%s type=%q want %q", te.kind, te.field, got, te.want)
 		}
 	}
+	// Runtime ValidateGuidedResult accepts valid typed payloads and refuses type mismatches.
+	if err := ValidateGuidedResult("bio_align", map[string]any{
+		"result_version": "experiment-result-v1", "success": true, "kind": "bio_align",
+		"claimable": false, "measured": false, "hardware": false,
+		"limitations": []any{"computational alignment only"},
+	}); err != nil {
+		t.Fatalf("valid bio_align payload rejected: %v", err)
+	}
+	if err := ValidateGuidedResult("qec_memory_sim", map[string]any{
+		"result_version": "experiment-result-v1", "success": true, "kind": "qec_memory_sim",
+		"ler": 0.012, "limitations": "simulator-only",
+	}); err != nil {
+		t.Fatalf("valid qec_memory_sim payload rejected: %v", err)
+	}
+	if err := ValidateGuidedResult("bio_align", map[string]any{
+		"result_version": "experiment-result-v1", "success": true, "kind": "bio_align",
+		"limitations": "wrong-type-string",
+	}); err == nil {
+		t.Fatal("bio_align string limitations must be refused by ValidateGuidedResult")
+	}
+	if err := ValidateGuidedResult("qec_memory_sim", map[string]any{
+		"result_version": "experiment-result-v1", "success": true, "kind": "qec_memory_sim",
+		"ler": "not-a-number",
+	}); err == nil {
+		t.Fatal("qec_memory_sim non-numeric ler must be refused by ValidateGuidedResult")
+	}
 	for _, k := range out.Kinds {
 		for _, field := range []string{"kind", "job_type", "description", "request_schema", "example_spec", "expected_result_fields", "evidence_class", "cost_model", "claimable_rule", "result_schema"} {
 			if k[field] == nil {

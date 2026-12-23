@@ -121,6 +121,24 @@ func TestCapabilitiesShape(t *testing.T) {
 			t.Fatalf("dependency graph missing MCP server %q (seen %v)", server, seenMCP)
 		}
 	}
+	seenNode := map[string]bool{}
+	for _, n := range dg.Nodes {
+		seenNode[n.ID] = true
+	}
+	for _, wantNode := range []string{"qir_llvm_verifier", "qec_proof_tools", "lean_prover", "quantum_hardware_credentials"} {
+		if !seenNode[wantNode] {
+			t.Fatalf("dependency graph missing %q node", wantNode)
+		}
+	}
+	seenCap := map[string]bool{}
+	for _, c := range dg.Capabilities {
+		seenCap[c.ID] = true
+	}
+	for _, wantCap := range []string{"bio_align", "qec_drat_proof_verification", "qir_llvm_validation", "lean_formal_verification"} {
+		if !seenCap[wantCap] {
+			t.Fatalf("dependency graph missing %q capability", wantCap)
+		}
+	}
 	foundGuided := false
 	for _, c := range dg.Capabilities {
 		if c.ID == "guided_experiments" {

@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +106,66 @@ func (r *evalBootstrapRun) snapshot() map[string]any {
 	return out
 }
 
+func (s *Server) evalBootstrapSnapshotPath() string {
+	dir := s.evalStoreDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "bootstrap-latest.json")
+}
+
+func (s *Server) persistEvalBootstrapSnapshot(snap map[string]any) {
+	path := s.evalBootstrapSnapshotPath()
+	if path == "" || snap == nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	raw, err := json.MarshalIndent(snap, "", "  ")
+	if err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
+}
+
+func (s *Server) loadPersistedEvalBootstrapSnapshot(wantRunID string) map[string]any {
+	path := s.evalBootstrapSnapshotPath()
+	if path == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var snap map[string]any
+	if err := json.Unmarshal(raw, &snap); err != nil || snap == nil {
+		return nil
+	}
+	if wantRunID != "" {
+		if id, _ := snap["run_id"].(string); id != wantRunID {
+			return nil
+		}
+	}
+	// If the daemon restarted mid-run, the prior in-memory goroutine is gone;
+	// report it honestly as interrupted with resumability derived from the
+	// actual checkpoint file on disk.
+	status, _ := snap["status"].(string)
+	if status == evalBootstrapStatusRun || status == evalBootstrapStatusCance {
+		snap["status"] = "interrupted"
+		snap["current_fixture"] = ""
+		role, _ := snap["role"].(string)
+		provider, _ := snap["provider"].(string)
+		model, _ := snap["model"].(string)
+		cp := evals.LiveCheckpointPath(s.evalStoreDir(), role, provider, model)
+		_, statErr := os.Stat(cp)
+		snap["resumable"] = statErr == nil
+	}
+	return snap
+}
+
 func (s *Server) evalStoreDir() string {
 	if strings.TrimSpace(s.evalStore.Dir) != "" {
 		return s.evalStore.Dir
@@ -165,6 +226,10 @@ func (s *Server) handleEvalBootstrap(w http.ResponseWriter, r *http.Request) {
 		}
 		s.evalRunsMu.Unlock()
 		if run == nil {
+			if persisted := s.loadPersistedEvalBootstrapSnapshot(runID); persisted != nil {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "active": false, "run": persisted})
+				return
+			}
 			if runID != "" {
 				WriteAPIError(w, "not_found", "unknown eval bootstrap run_id", nil)
 				return
@@ -354,6 +419,7 @@ func (s *Server) handleEvalBootstrap(w http.ResponseWriter, r *http.Request) {
 	s.evalActiveRunID = run.ID
 	s.pruneEvalRunsLocked(run.ID)
 	s.evalRunsMu.Unlock()
+	s.persistEvalBootstrapSnapshot(run.snapshot())
 	go func() {
 		defer close(run.done)
 		defer cancel()
@@ -386,24 +452,25 @@ func (s *Server) runEvalBootstrap(ctx context.Context, run *evalBootstrapRun, re
 		run.Status = evalBootstrapStatusFail
 		run.Error = msg
 		run.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		snap := run.snapshotLocked()
 		run.mu.Unlock()
+		s.persistEvalBootstrapSnapshot(snap)
 	}
 	finishCancel := func() {
 		run.mu.Lock()
 		run.Status = evalBootstrapStatusStop
 		run.Error = "cancelled by operator"
 		run.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		snap := run.snapshotLocked()
 		run.mu.Unlock()
+		s.persistEvalBootstrapSnapshot(snap)
 	}
 	if s.ledger == nil {
 		fail("ledger unavailable: spend cannot be accounted")
 		return
 	}
-	baseSpent, _, baseUnmetered, err := s.llmSpendSummary()
-	if err != nil {
-		fail("spend ledger read failed: " + err.Error())
-		return
-	}
+	var runSpentUSD float64
+	var runUnmetered int
 	out := evals.PredictionFile{
 		Role: run.Role, Provider: run.Provider, Model: run.Model,
 		FixturesSHA256: set.SHA256,
@@ -449,31 +516,54 @@ func (s *Server) runEvalBootstrap(ctx context.Context, run *evalBootstrapRun, re
 			finishCancel()
 			return
 		}
-		curSpent, _, _, serr := s.llmSpendSummary()
-		if serr != nil {
+		if err := s.checkLLMBudget(); err != nil {
 			_ = evals.WriteLiveCheckpoint(checkpoint, out)
-			fail("spend accounting read failed: " + serr.Error())
+			fail(err.Error())
 			return
 		}
-		if req.BudgetUSD > 0 && curSpent-baseSpent >= req.BudgetUSD {
+		if req.BudgetUSD > 0 && runSpentUSD >= req.BudgetUSD {
 			_ = evals.WriteLiveCheckpoint(checkpoint, out)
-			fail(fmt.Sprintf("eval budget $%.6f exhausted (spent $%.6f); completed fixtures are checkpointed for resume", req.BudgetUSD, curSpent-baseSpent))
+			fail(fmt.Sprintf("eval budget $%.6f exhausted (spent $%.6f); completed fixtures are checkpointed for resume", req.BudgetUSD, runSpentUSD))
 			return
 		}
 		run.mu.Lock()
 		run.CurrentFixture = fixture.ID
-		run.SpentUSD = math.Max(0, curSpent-baseSpent)
+		run.SpentUSD = runSpentUSD
 		run.mu.Unlock()
 		var responseFormat map[string]any
 		if req.StructuredOutput {
 			responseFormat = evals.StructuredResponseFormat()
 		}
+		var callSpendMu sync.Mutex
+		var callSpent float64
+		var callUnmetered int
 		callCtx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutSec)*time.Second)
-		text, resp, _, cerr := s.llmClient.CompleteWithTargetOptions(callCtx, llm.ProviderType(req.Provider), req.Model, []llm.ChatMessage{
+		callCtx = llm.WithSpendObserver(callCtx, func(rec llm.SpendRecord) {
+			payload := llm.BuildSpendEventPayload(s.llmSettings, rec)
+			callSpendMu.Lock()
+			defer callSpendMu.Unlock()
+			if u, _ := payload["unmetered"].(bool); u {
+				callUnmetered++
+				return
+			}
+			switch v := payload["estimated_usd"].(type) {
+			case float64:
+				if !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0 {
+					callSpent += v
+				}
+			case nil:
+				callUnmetered++
+			}
+		})
+		text, _, _, cerr := s.llmClient.CompleteWithTargetOptions(callCtx, llm.ProviderType(req.Provider), req.Model, []llm.ChatMessage{
 			{Role: "system", Content: "You are a deterministic scientific claim classifier. Return only the requested JSON object."},
 			{Role: "user", Content: fixture.Prompt + "\n\nReturn ONLY a JSON object with keys supported, refuted, unverified. Values are probabilities that sum to 1. No prose, no code fence."},
 		}, llm.TargetCompletionOptions{MaxTokens: req.MaxTokens, ReasoningEffort: effort, ResponseFormat: responseFormat})
 		cancel()
+		callSpendMu.Lock()
+		runSpentUSD += callSpent
+		runUnmetered += callUnmetered
+		callSpendMu.Unlock()
 		if ctx.Err() != nil {
 			_ = evals.WriteLiveCheckpoint(checkpoint, out)
 			finishCancel()
@@ -496,12 +586,7 @@ func (s *Server) runEvalBootstrap(ctx context.Context, run *evalBootstrapRun, re
 			fail(fmt.Sprintf("fixture %s checkpoint failed: %v", fixture.ID, werr))
 			return
 		}
-		nextSpent, _, nextUnmetered, serr := s.llmSpendSummary()
-		if serr != nil {
-			fail("spend accounting read failed: " + serr.Error())
-			return
-		}
-		if nextUnmetered > baseUnmetered {
+		if runUnmetered > 0 {
 			fail("unmetered cloud spend detected during eval bootstrap; refusing further fixtures")
 			return
 		}
@@ -509,15 +594,14 @@ func (s *Server) runEvalBootstrap(ctx context.Context, run *evalBootstrapRun, re
 		run.Completed = len(out.Predictions)
 		run.CompletedIDs = append(run.CompletedIDs, fixture.ID)
 		run.Calls++
-		run.SpentUSD = math.Max(0, nextSpent-baseSpent)
+		run.SpentUSD = runSpentUSD
 		run.CurrentFixture = ""
-		if resp != nil && resp.Meta != nil {
-			// telemetry only; spend comes from the ledger event, never invented
-		}
+		progressSnap := run.snapshotLocked()
 		run.mu.Unlock()
-		if req.BudgetUSD > 0 && nextSpent-baseSpent > req.BudgetUSD {
+		s.persistEvalBootstrapSnapshot(progressSnap)
+		if req.BudgetUSD > 0 && runSpentUSD > req.BudgetUSD {
 			_ = evals.WriteLiveCheckpoint(checkpoint, out)
-			fail(fmt.Sprintf("eval spend $%.6f exceeded budget_usd $%.6f; completed fixtures are checkpointed", nextSpent-baseSpent, req.BudgetUSD))
+			fail(fmt.Sprintf("eval spend $%.6f exceeded budget_usd $%.6f; completed fixtures are checkpointed", runSpentUSD, req.BudgetUSD))
 			return
 		}
 	}
@@ -533,13 +617,14 @@ func (s *Server) runEvalBootstrap(ctx context.Context, run *evalBootstrapRun, re
 		return
 	}
 	_ = os.Remove(checkpoint)
-	finalSpent, _, _, _ := s.llmSpendSummary()
 	run.mu.Lock()
 	run.Status = evalBootstrapStatusDone
 	run.Completed = len(out.Predictions)
 	run.CurrentFixture = ""
 	run.Report = &report
-	run.SpentUSD = math.Max(0, finalSpent-baseSpent)
+	run.SpentUSD = runSpentUSD
 	run.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+	doneSnap := run.snapshotLocked()
 	run.mu.Unlock()
+	s.persistEvalBootstrapSnapshot(doneSnap)
 }

@@ -107,6 +107,76 @@ func NewCompiler() *Compiler {
 	}
 }
 
+var allowedLLVMVerifierNameRe = regexp.MustCompile(`^(?:llvm-as|opt)(?:-[0-9]+)?$`)
+
+func allowedLLVMVerifierDirs() []string {
+	dirs := []string{"/usr/bin", "/usr/local/bin", "/opt/homebrew/bin", "/opt/homebrew/opt/llvm/bin"}
+	if matches, err := filepath.Glob("/usr/lib/llvm-*/bin"); err == nil {
+		dirs = append(dirs, matches...)
+	}
+	for _, chunk := range strings.Split(os.Getenv("KUBONA_LLVM_ALLOWED_DIRS"), string(os.PathListSeparator)) {
+		if d := strings.TrimSpace(chunk); d != "" {
+			dirs = append(dirs, d)
+		}
+	}
+	out := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		abs, err := filepath.Abs(d)
+		if err != nil {
+			continue
+		}
+		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+			abs = resolved
+		}
+		out = append(out, filepath.Clean(abs))
+	}
+	return out
+}
+
+// validateLLVMVerifierPath resolves raw, requires a regular executable file
+// with an allowlisted LLVM verifier basename (llvm-as[-N] or opt[-N]), and
+// enforces directory containment so KUBONA_LLVM_VERIFIER cannot execute
+// arbitrary binaries.
+func validateLLVMVerifierPath(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("empty LLVM verifier path")
+	}
+	base := strings.ToLower(filepath.Base(raw))
+	if !allowedLLVMVerifierNameRe.MatchString(base) {
+		return "", fmt.Errorf("LLVM verifier binary %q is not an allowed LLVM verifier binary (expected llvm-as or opt)", filepath.Base(raw))
+	}
+	abs, err := filepath.Abs(raw)
+	if err != nil {
+		return "", fmt.Errorf("resolve LLVM verifier path: %w", err)
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("LLVM verifier path %q does not resolve: %w", raw, err)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+		return "", fmt.Errorf("LLVM verifier path %q is not an executable file", raw)
+	}
+	resolvedDir := filepath.Clean(filepath.Dir(resolved))
+	allowed := false
+	for _, d := range allowedLLVMVerifierDirs() {
+		rel, rerr := filepath.Rel(d, resolved)
+		if rerr == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			allowed = true
+			break
+		}
+		if resolvedDir == d {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return "", fmt.Errorf("LLVM verifier path %q resolves outside allowlist (set KUBONA_LLVM_ALLOWED_DIRS to extend explicitly)", raw)
+	}
+	return resolved, nil
+}
+
 // applyLLVMValidation runs the explicitly configured LLVM verifier on the
 // emitted module. Failure or absence leaves LLVMValidated=false with a
 // truthful validation note; it never promotes a textual preview to verified.
@@ -114,10 +184,16 @@ func (c *Compiler) applyLLVMValidation(ctx context.Context, s *CircuitSummary) {
 	if c == nil || s == nil || strings.TrimSpace(c.LLVMVerifierPath) == "" || strings.TrimSpace(s.LLVMIR) == "" {
 		return
 	}
+	verifierBin, verr := validateLLVMVerifierPath(c.LLVMVerifierPath)
+	if verr != nil {
+		s.LLVMValidated = false
+		s.Validation = "LLVM verifier refused: " + verr.Error()
+		return
+	}
 	vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	base := strings.ToLower(filepath.Base(c.LLVMVerifierPath))
-	if strings.Contains(base, "llvm-as") {
+	if strings.HasPrefix(base, "llvm-as") {
 		tmp, err := os.CreateTemp("", "kubona-qir-*.bc")
 		if err != nil {
 			s.Validation = "LLVM bitcode validation unavailable: " + err.Error()
@@ -126,7 +202,7 @@ func (c *Compiler) applyLLVMValidation(ctx context.Context, s *CircuitSummary) {
 		path := tmp.Name()
 		_ = tmp.Close()
 		defer func() { _ = os.Remove(path) }()
-		cmd := exec.CommandContext(vctx, c.LLVMVerifierPath, "-o", path, "-")
+		cmd := exec.CommandContext(vctx, verifierBin, "-o", path, "-")
 		cmd.Stdin = strings.NewReader(s.LLVMIR)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -154,7 +230,7 @@ func (c *Compiler) applyLLVMValidation(ctx context.Context, s *CircuitSummary) {
 		}
 		return
 	}
-	cmd := exec.CommandContext(vctx, c.LLVMVerifierPath, "-passes=verify", "-disable-output", "-")
+	cmd := exec.CommandContext(vctx, verifierBin, "-passes=verify", "-disable-output", "-")
 	cmd.Stdin = strings.NewReader(s.LLVMIR)
 	out, err := cmd.CombinedOutput()
 	if err != nil {

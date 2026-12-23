@@ -202,20 +202,47 @@ func (c *Client) isProviderLocal(providerType ProviderType) bool {
 	return isLocalProvider(providerType)
 }
 
+type spendObserverContextKey struct{}
+
+// WithSpendObserver attaches a per-call SpendRecord observer to ctx so
+// bounded runners (such as eval bootstrap) can attribute exact spend from
+// their own completions without interference from concurrent daemon traffic.
+func WithSpendObserver(ctx context.Context, fn func(SpendRecord)) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, spendObserverContextKey{}, fn)
+}
+
+func (c *Client) emitSpend(ctx context.Context, rec SpendRecord) {
+	if c.OnSpend != nil {
+		c.OnSpend(rec)
+	}
+	if ctx != nil {
+		if obs, ok := ctx.Value(spendObserverContextKey{}).(func(SpendRecord)); ok && obs != nil {
+			obs(rec)
+		}
+	}
+}
+
 // reportSpend emits one accounting record for a completed call when a
 // hook is set and the provider is metered (non-local).
 func (c *Client) reportSpend(providerType ProviderType, model string, promptTokens, completionTokens int, usageReported bool) {
-	c.reportSpendWithCache(providerType, model, promptTokens, completionTokens, 0, 0, usageReported)
+	c.reportSpendWithCacheCtx(nil, providerType, model, promptTokens, completionTokens, 0, 0, usageReported)
 }
 
 func (c *Client) reportSpendWithCache(providerType ProviderType, model string, promptTokens, completionTokens, cachedInputTokens, cacheWriteTokens int, usageReported bool) {
-	if c.OnSpend == nil {
+	c.reportSpendWithCacheCtx(nil, providerType, model, promptTokens, completionTokens, cachedInputTokens, cacheWriteTokens, usageReported)
+}
+
+func (c *Client) reportSpendWithCacheCtx(ctx context.Context, providerType ProviderType, model string, promptTokens, completionTokens, cachedInputTokens, cacheWriteTokens int, usageReported bool) {
+	if c.OnSpend == nil && (ctx == nil || ctx.Value(spendObserverContextKey{}) == nil) {
 		return
 	}
 	if c.isProviderLocal(providerType) {
 		return
 	}
-	c.OnSpend(SpendRecord{
+	c.emitSpend(ctx, SpendRecord{
 		Provider:          string(providerType),
 		Model:             model,
 		PromptTokens:      promptTokens,
@@ -231,13 +258,17 @@ func (c *Client) reportSpendWithCache(providerType ProviderType, model string, p
 // the output rate (upper bound) instead of the call billing zero. Never
 // silent — CeilingApplied marks the record.
 func (c *Client) reportSpendCeiling(providerType ProviderType, model string, ceilingTokens int) {
-	if c.OnSpend == nil {
+	c.reportSpendCeilingCtx(nil, providerType, model, ceilingTokens)
+}
+
+func (c *Client) reportSpendCeilingCtx(ctx context.Context, providerType ProviderType, model string, ceilingTokens int) {
+	if c.OnSpend == nil && (ctx == nil || ctx.Value(spendObserverContextKey{}) == nil) {
 		return
 	}
 	if c.isProviderLocal(providerType) {
 		return
 	}
-	c.OnSpend(SpendRecord{
+	c.emitSpend(ctx, SpendRecord{
 		Provider:         string(providerType),
 		Model:            model,
 		PromptTokens:     ceilingTokens,
@@ -258,6 +289,10 @@ func (c *Client) requireMeteredUsage(providerType ProviderType, model string, us
 }
 
 func (c *Client) requireMeteredUsageForProvider(providerType ProviderType, model string, usageReported bool, ceilingOverride int) error {
+	return c.requireMeteredUsageForProviderCtx(nil, providerType, model, usageReported, ceilingOverride)
+}
+
+func (c *Client) requireMeteredUsageForProviderCtx(ctx context.Context, providerType ProviderType, model string, usageReported bool, ceilingOverride int) error {
 	if usageReported {
 		return nil
 	}
@@ -271,7 +306,7 @@ func (c *Client) requireMeteredUsageForProvider(providerType ProviderType, model
 	if ceiling <= 0 {
 		return fmt.Errorf("provider %s omitted usage and no token ceiling is configured (max_tokens=0): refusing blind cloud spend — set max_tokens or use a reporting provider", providerType)
 	}
-	c.reportSpendCeiling(providerType, model, ceiling)
+	c.reportSpendCeilingCtx(ctx, providerType, model, ceiling)
 	return nil
 }
 
@@ -589,11 +624,11 @@ func (c *Client) runCompletionAttempt(ctx context.Context, providerType Provider
 	}
 
 	chatResp := wresp.toChatCompletionResponse()
-	if err := c.requireMeteredUsageForProvider(providerType, model, wresp.UsageReported, opts.MaxTokens); err != nil {
+	if err := c.requireMeteredUsageForProviderCtx(callCtx, providerType, model, wresp.UsageReported, opts.MaxTokens); err != nil {
 		return "", nil, nil, duration, err
 	}
 	if wresp.UsageReported {
-		c.reportSpendWithCache(providerType, model, wresp.PromptTokens, wresp.CompletionTokens, wresp.CachedInputTokens, wresp.CacheWriteTokens, true)
+		c.reportSpendWithCacheCtx(callCtx, providerType, model, wresp.PromptTokens, wresp.CompletionTokens, wresp.CachedInputTokens, wresp.CacheWriteTokens, true)
 	}
 	c.settings.RecordSuccess(providerType)
 
