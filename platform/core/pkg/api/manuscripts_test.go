@@ -31,14 +31,15 @@ import (
 // than the evidence it was given, which is the contract under test.
 type fakeManuscriptBridge struct {
 	pb.QuantumBridgeServiceClient
-	recommendation  string
-	sectionLatex    string
-	citationKeys    []string
-	literature      []*pb.LiteratureRecord
-	literatureErr   error
-	reverseSections bool
-	lastEvidence    map[string]any
-	buildCalls      int
+	recommendation    string
+	sectionLatex      string
+	citationKeys      []string
+	literature        []*pb.LiteratureRecord
+	literatureErr     error
+	literatureOutages map[string]string
+	reverseSections   bool
+	lastEvidence      map[string]any
+	buildCalls        int
 }
 
 func (f *fakeManuscriptBridge) ComposeManuscript(_ context.Context, in *pb.ManuscriptRequest, _ ...grpc.CallOption) (*pb.ManuscriptResponse, error) {

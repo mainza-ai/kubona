@@ -302,5 +302,26 @@ func (r bridgeCitationResolver) Resolve(ctx context.Context, query string) ([]ve
 		}
 		works = append(works, verify.ResolvedWork{ID: rec.Id, Title: rec.Title})
 	}
+	if len(resp.Outages) > 0 {
+		// A source outage must surface as resolver-unavailable (verification
+		// "unverified", explicitly acknowledged), never as a dead citation /
+		// doi_mismatch just because a rate-limited source returned no record.
+		if len(works) == 0 {
+			return nil, fmt.Errorf("literature resolver outage: %v", resp.Outages)
+		}
+		normalizedQuery := verify.NormalizeDOI(query)
+		if strings.HasPrefix(normalizedQuery, "10.") {
+			exact := false
+			for _, w := range works {
+				if verify.NormalizeDOI(w.ID) == normalizedQuery {
+					exact = true
+					break
+				}
+			}
+			if !exact {
+				return nil, fmt.Errorf("literature resolver outage while resolving DOI: %v", resp.Outages)
+			}
+		}
+	}
 	return works, nil
 }

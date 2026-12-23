@@ -8559,3 +8559,9 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 ## [2026-12-23] verification | Console coupling guard held on remaining plan enhancements
 
 - Hosted CI coupling ratchet caught a new direct `@/lib/api` import in `ResearchEvidencePanel` (50/51 → 51/52). Moved receipt-link API base resolution into `lib/research-evidence.ts` (`researchApiUrl`) so the component uses the domain/lib helper; ratchet is back at 50 component files / 51 direct API imports with ResearchEvidence browser tests green.
+
+## [2026-12-23] verification | Manuscript citation outage honesty and Linux settings baselines
+
+- Literature grounding now records upstream HTTP non-200 responses (arXiv/OpenAlex) as resolver outages instead of empty successes, resolves arXiv identifiers via `id_list`, and performs exact DOI lookups directly against OpenAlex so arXiv/DataCite DOIs resolve without generic-search noise.
+- Go `bridgeCitationResolver` treats source outages as resolver-unavailable (`unverified`, explicit acknowledgment) unless an exact DOI match was returned, preventing rate limits from becoming blocking `doi_mismatch` findings.
+- Console E2E manuscript signoff acknowledges `verification_unavailable` explicitly and requires a final 200; refreshed three Linux Chromium `mesh-settings` baselines from the failed run's CI artifacts.

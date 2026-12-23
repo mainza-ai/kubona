@@ -16,8 +16,8 @@ func (f *fakeManuscriptBridge) GroundLiterature(_ context.Context, _ *pb.Literat
 	if f.literatureErr != nil {
 		return nil, f.literatureErr
 	}
-	if f.literature != nil {
-		return &pb.LiteratureGroundingResponse{Records: f.literature}, nil
+	if f.literature != nil || len(f.literatureOutages) > 0 {
+		return &pb.LiteratureGroundingResponse{Records: f.literature, Outages: f.literatureOutages}, nil
 	}
 	return &pb.LiteratureGroundingResponse{
 		Records: []*pb.LiteratureRecord{{Id: "W123", Title: "Prior H2 work", Authors: "Doe", PublicationYear: 2024}},

@@ -128,3 +128,45 @@ def test_offline_returns_no_records_and_caches_nothing(lit, monkeypatch):
     finally:
         conn.close()
     assert rows == 0, "outage must leave no cache rows"
+
+
+def test_arxiv_direct_identifier_uses_id_list_and_clears_outage(lit, monkeypatch):
+    lit._LAST_LITERATURE_OUTAGES["arxiv"] = "stale outage"
+    seen_urls = []
+    monkeypatch.setattr(lit.httpx, "get",
+                        lambda url, timeout: seen_urls.append(url) or _Resp(200, ARXIV_XML))
+    out = lit.search_arxiv("2101.00001", max_results=5)
+    assert len(seen_urls) == 1 and "id_list=2101.00001" in seen_urls[0]
+    assert len(out) == 1
+    assert "arxiv" not in lit.get_last_literature_outages()
+
+
+def test_openalex_direct_doi_lookup_resolves_arxiv_doi_without_generic_search(lit, monkeypatch):
+    payload = {
+        "id": "https://openalex.org/W4396986598",
+        "doi": "https://doi.org/10.48550/arxiv.2405.08810",
+        "display_name": "Quantum computing with Qiskit",
+        "authorships": [{"author": {"display_name": "Ali Javadi-Abhari"}}],
+        "open_access": {"oa_status": "closed"},
+        "publication_year": 2024,
+        "cited_by_count": 12,
+    }
+    seen_urls = []
+    monkeypatch.setattr(lit.httpx, "get", lambda url, timeout: seen_urls.append(url) or _Resp(200, "", payload))
+    out = lit.search_openalex("10.48550/arXiv.2405.08810", max_results=5)
+    assert len(seen_urls) == 1 and "/works/https://doi.org/10.48550/arXiv.2405.08810" in seen_urls[0]
+    assert len(out) == 1
+    assert out[0]["id"] == "https://doi.org/10.48550/arxiv.2405.08810"
+    assert out[0]["title"] == "Quantum computing with Qiskit"
+    assert out[0]["cached"] is False
+
+
+def test_http_rate_limit_records_outage_instead_of_empty_success(lit, monkeypatch):
+    lit._LAST_LITERATURE_OUTAGES.clear()
+    monkeypatch.setattr(lit.httpx, "get", lambda url, timeout: _Resp(429, ""))
+    assert lit.search_arxiv("10.48550/arXiv.2405.08810", max_results=5) == []
+    assert "arxiv" in lit.get_last_literature_outages()
+    assert "429" in lit.get_last_literature_outages()["arxiv"]
+    assert lit.search_openalex("10.48550/arXiv.2405.08810", max_results=5) == []
+    assert "openalex" in lit.get_last_literature_outages()
+    assert "429" in lit.get_last_literature_outages()["openalex"]

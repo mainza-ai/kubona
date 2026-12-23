@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -110,7 +111,13 @@ def search_arxiv(query: str, max_results: int = 5, offset: int = 0, sort: str = 
 
     # Live query (URL-encoded via urlencode while keeping httpx.get(url, timeout=) signature)
     arxiv_sort = "submittedDate" if sort_norm == "year" else "relevance"
-    params: Dict[str, Any] = {"search_query": f"all:{clean_query}", "max_results": max_results, "sortBy": arxiv_sort}
+    arxiv_id = clean_query.strip()
+    if re.fullmatch(r"\d{4}\.\d{4,5}(?:v\d+)?", arxiv_id):
+        # Direct arXiv identifier lookup is deterministic; avoid full-text
+        # search relevance noise when resolving an arXiv DOI.
+        params: Dict[str, Any] = {"id_list": arxiv_id, "max_results": max_results}
+    else:
+        params = {"search_query": f"all:{clean_query}", "max_results": max_results, "sortBy": arxiv_sort}
     if offset > 0:
         params["start"] = offset
     qs = urllib.parse.urlencode(params)
@@ -119,6 +126,7 @@ def search_arxiv(query: str, max_results: int = 5, offset: int = 0, sort: str = 
     try:
         resp = httpx.get(url, timeout=5.0)
         if resp.status_code == 200:
+            _LAST_LITERATURE_OUTAGES.pop("arxiv", None)
             root = ET.fromstring(resp.text)
             # Atom XML namespace
             ns = {"atom": "http://www.w3.org/2005/Atom"}
@@ -158,13 +166,14 @@ def search_arxiv(query: str, max_results: int = 5, offset: int = 0, sort: str = 
                     "cited_by_count": 0,
                     "cached": False,
                 })
+        else:
+            _LAST_LITERATURE_OUTAGES["arxiv"] = f"HTTP {resp.status_code}: upstream arXiv query failed"
+            results = []
     except Exception as exc:
         # Offline: return nothing, but record the upstream outage so callers can
         # distinguish "upstream unreachable" from "0 matching papers" (P1.5).
         _LAST_LITERATURE_OUTAGES["arxiv"] = f"{type(exc).__name__}: {exc}"
         results = []
-    else:
-        _LAST_LITERATURE_OUTAGES.pop("arxiv", None)
 
 
     # Cache successes only: caching an outage's empty result would
@@ -173,6 +182,30 @@ def search_arxiv(query: str, max_results: int = 5, offset: int = 0, sort: str = 
     _store_cache(query_hash, "arxiv", clean_query, results)
 
     return results
+
+
+def _openalex_work_record(work: Dict[str, Any]) -> Dict[str, Any]:
+    title = work.get("display_name") or work.get("title") or "Untitled"
+    doi = work.get("doi") or work.get("id", "")
+    authorships = work.get("authorships", [])
+    authors = [a.get("author", {}).get("display_name", "") for a in authorships if a.get("author")]
+    oa_status = work.get("open_access", {}).get("oa_status", "unknown")
+    reconstructed = _reconstruct_openalex_abstract(work.get("abstract_inverted_index"))
+    abstract_text = reconstructed or f"OpenAlex record cited {work.get('cited_by_count', 0)} times."
+    return {
+        "id": doi,
+        "title": title,
+        "abstract": abstract_text,
+        "authors": authors[:8],
+        "source": "OpenAlex",
+        "license": f"Open Access ({oa_status})" if oa_status != "closed" else "Proprietary",
+        # fetched_live: bytes arrived live from OpenAlex here —
+        # not cache, not synthesis; nothing about the claims.
+        "fetched_live": True,
+        "year": work.get("publication_year", 0) or 0,
+        "cited_by_count": work.get("cited_by_count", 0) or 0,
+        "cached": False,
+    }
 
 
 def search_openalex(query: str, max_results: int = 5, offset: int = 0, sort: str = "relevance") -> List[Dict[str, Any]]:
@@ -205,49 +238,46 @@ def search_openalex(query: str, max_results: int = 5, offset: int = 0, sort: str
     if _is_airgapped():
         return []
 
-    params: Dict[str, Any] = {"search": clean_query, "per-page": max_results}
-    if offset > 0 and max_results > 0:
-        params["page"] = (offset // max_results) + 1
-    if sort_norm == "citations":
-        params["sort"] = "cited_by_count:desc"
-    elif sort_norm == "year":
-        params["sort"] = "publication_year:desc"
-    qs = urllib.parse.urlencode(params)
-    url = f"https://api.openalex.org/works?{qs}"
+    # DOI-first direct lookup: OpenAlex indexes arXiv/DataCite DOIs (e.g.
+    # 10.48550/arXiv.*) that generic search relevance can bury or miss.
+    doi_query = clean_query.strip()
+    for prefix in ("https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:", "doi "):
+        if doi_query.lower().startswith(prefix):
+            doi_query = doi_query[len(prefix):].strip()
+            break
+    is_doi = bool(re.match(r"^10\.\d{4,9}/[-._;()/:A-Za-z0-9]+$", doi_query))
+    if is_doi:
+        url = "https://api.openalex.org/works/https://doi.org/" + urllib.parse.quote(doi_query, safe="/")
+    else:
+        params: Dict[str, Any] = {"search": clean_query, "per-page": max_results}
+        if offset > 0 and max_results > 0:
+            params["page"] = (offset // max_results) + 1
+        if sort_norm == "citations":
+            params["sort"] = "cited_by_count:desc"
+        elif sort_norm == "year":
+            params["sort"] = "publication_year:desc"
+        qs = urllib.parse.urlencode(params)
+        url = f"https://api.openalex.org/works?{qs}"
     results = []
     try:
         resp = httpx.get(url, timeout=5.0)
         if resp.status_code == 200:
+            _LAST_LITERATURE_OUTAGES.pop("openalex", None)
             data = resp.json()
-            for work in data.get("results", []):
-                title = work.get("display_name", "Untitled")
-                doi = work.get("doi") or work.get("id", "")
-                authorships = work.get("authorships", [])
-                authors = [a.get("author", {}).get("display_name", "") for a in authorships if a.get("author")]
-                oa_status = work.get("open_access", {}).get("oa_status", "unknown")
-                reconstructed = _reconstruct_openalex_abstract(work.get("abstract_inverted_index"))
-                abstract_text = reconstructed or f"OpenAlex record cited {work.get('cited_by_count', 0)} times."
-
-                results.append({
-                    "id": doi,
-                    "title": title,
-                    "abstract": abstract_text,
-                    "authors": authors[:8],
-                    "source": "OpenAlex",
-                    "license": f"Open Access ({oa_status})" if oa_status != "closed" else "Proprietary",
-                    # fetched_live: bytes arrived live from OpenAlex here —
-                    # not cache, not synthesis; nothing about the claims.
-                    "fetched_live": True,
-                    "year": work.get("publication_year", 0) or 0,
-                    "cited_by_count": work.get("cited_by_count", 0) or 0,
-                    "cached": False,
-                })
+            works = [data] if is_doi else data.get("results", [])
+            for work in works:
+                if isinstance(work, dict):
+                    results.append(_openalex_work_record(work))
+        elif is_doi and resp.status_code == 404:
+            _LAST_LITERATURE_OUTAGES.pop("openalex", None)
+            results = []
+        else:
+            _LAST_LITERATURE_OUTAGES["openalex"] = f"HTTP {resp.status_code}: upstream OpenAlex query failed"
+            results = []
     except Exception as exc:
         # Offline: return nothing, but record the upstream outage (P1.5).
         _LAST_LITERATURE_OUTAGES["openalex"] = f"{type(exc).__name__}: {exc}"
         results = []
-    else:
-        _LAST_LITERATURE_OUTAGES.pop("openalex", None)
 
 
     _store_cache(query_hash, "openalex", clean_query, results)

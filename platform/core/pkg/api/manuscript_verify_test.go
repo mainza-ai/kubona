@@ -129,6 +129,21 @@ func TestManuscriptCitationVerificationGatesSignoff(t *testing.T) {
 		t.Fatalf("mismatch signoff = %d: %s", w.Code, w.Body.String())
 	}
 
+	// An upstream outage with no records is resolver-unavailable/unverified,
+	// never a dead citation (doi_mismatch) just because a source was rate-limited.
+	bridge.literature = nil
+	bridge.literatureOutages = map[string]string{"arxiv": "HTTP 429: upstream arXiv query failed"}
+	w = doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/manuscripts", "", map[string]any{"citations": citation})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create outage = %d: %s", w.Code, w.Body.String())
+	}
+	json.Unmarshal(w.Body.Bytes(), &created)
+	w = doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/manuscripts/"+created.Manuscript.ID+"/verify", "", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"unverified"`) || strings.Contains(w.Body.String(), `"doi_mismatch"`) {
+		t.Fatalf("outage verify = %d: %s", w.Code, w.Body.String())
+	}
+	bridge.literatureOutages = nil
+
 	// An unavailable resolver refuses until explicitly acknowledged.
 	bridge.literatureErr = errors.New("openalex offline")
 	w = doJSON(t, srv, http.MethodPost, "/api/sessions/"+sid+"/manuscripts", "", map[string]any{"citations": citation})

@@ -378,8 +378,24 @@ test.describe('real experiment scenarios', () => {
     const signed = page.waitForResponse((r) => (
       r.url().endsWith('/signoff') && r.request().method() === 'POST'));
     await page.getByRole('button', { name: 'Sign off (Ed25519)' }).click();
-    expect((await signed).status()).toBe(200);
-    await expect(page.getByText(/Signed off cryptographically over the content hash/i)).toBeVisible({ timeout: 120_000 });
+    const signRes = await signed;
+    const signBody = await signRes.text();
+    if (signRes.status() === 409) {
+      // A literature resolver outage (e.g. arXiv/OpenAlex 429) must surface as
+      // unverified requiring explicit acknowledgment — never a silent pass or
+      // a fabricated doi_mismatch. Acknowledge and require the final 200.
+      expect(signBody).toContain('verification_unavailable');
+      const ackButton = page.getByRole('button', { name: 'Acknowledge unverified claims & sign off' });
+      await expect(ackButton).toBeVisible({ timeout: 30_000 });
+      const acknowledged = page.waitForResponse((r) => (
+        r.url().endsWith('/signoff') && r.request().method() === 'POST'));
+      await ackButton.click();
+      const ackRes = await acknowledged;
+      expect(ackRes.status(), await ackRes.text()).toBe(200);
+    } else {
+      expect(signRes.status(), signBody).toBe(200);
+    }
+    await expect(page.getByText(/Signed off cryptographically/i)).toBeVisible({ timeout: 120_000 });
 
     const deposit = page.waitForResponse((r) => (
       r.url().endsWith('/deposit') && r.request().method() === 'POST'));
