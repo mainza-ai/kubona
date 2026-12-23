@@ -10,6 +10,7 @@ from kubona.qec.catalog import CatalogEntry, lookup_catalog
 from kubona.qec.codes import build_bb_code
 from kubona.qec.distance import estimate_distance_bposd, prove_distance_milp
 from kubona.qec.gf2 import css_parameters, css_validate, is_decomposable_css
+from kubona.qec.policy import apply_qec_claim_policy
 
 
 def evaluate_css_code(
@@ -53,7 +54,7 @@ def evaluate_css_code(
         else {"known": False, "matched_name": None, "relation": "unchecked", "canonical_hash": ""}
     )
 
-    return {
+    return apply_qec_claim_policy({
         "result_version": "experiment-result-v1",
         "success": True,
         "kind": "qec_code_eval",
@@ -77,15 +78,7 @@ def evaluate_css_code(
         "catalog_relation": cat_res["relation"],
         "certificate": dist_res.get("certificate", {}),
         "measured": True,
-        "hardware": False,
-        "claimable": bool(
-            d_kind == "proved"
-            and not decomp["decomposable"]
-            and not cat_res["known"]
-            and cat_res["relation"] == "novel_to_catalog"
-            and bool(cat_res["canonical_hash"])
-        ),
-    }
+    }, "qec_code_eval")
 
 
 def evaluate_bb_code(

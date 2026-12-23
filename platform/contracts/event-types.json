@@ -2195,6 +2195,21 @@
         "label",
         "content_hash"
       ]
+    },
+    "pra_run_sealed": {
+      "emitters": [
+        "go"
+      ],
+      "payload": "Deterministic PRA evidence-kernel computation sealed after immediate replay hash verification.",
+      "required": [
+        "receipt_id",
+        "request_id",
+        "kind",
+        "input_sha256",
+        "result_sha256",
+        "replay_sha256",
+        "replay_verified"
+      ]
     }
   },
   "version": 1

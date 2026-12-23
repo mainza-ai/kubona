@@ -436,6 +436,19 @@ session semantics are unchanged. Settings Saves stay revision-checked (stale
 tabs get `409` with no overwrite) and other tabs show a cross-tab editing
 presence warning.
 
+LLM Settings also includes an optional **Operator bearer (memory only)** field
+for lab sessions: paste an operator bearer and press **Use operator bearer**.
+The value is validated against `/api/access` (`settings_write_allowed`) before
+being accepted, kept only in JavaScript memory (never `localStorage`,
+`sessionStorage`, URLs or logs), attached as `Authorization: Bearer` on API
+requests while that Settings view is open, and cleared on **Clear operator
+bearer**, reload, navigation away from Settings, or a 401. An invalid bearer is
+refused with remediation and leaves Save disabled. Threat analysis: the bearer is
+readable by same-origin XSS or a compromised browser extension just like any
+in-page credential, so the flow minimizes exposure (explicit apply only, no
+storage/URL/log persistence, Settings-scoped lifetime, immediate clear on 401)
+and does not weaken server-side operator gating or CSRF/session checks.
+
 Billing reality: the provider bills **your API key**. Kubona is not the payer
 and cannot see the real invoice. Kubona records an **estimate** (runtime
 rate card) and enforces:

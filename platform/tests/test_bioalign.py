@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -410,3 +412,41 @@ def test_cif_parser_quotes_multiline_and_altloc_preference():
     # First-example format autodetect works for both formats.
     assert parse_structure(make_pdb(coords), "auto").fmt == "pdb"
     assert parse_structure(cif, "auto").fmt == "cif"
+
+def test_via_align_cc0_fixture_benchmark_1mbo_1ash():
+    """WP-07: real CC0 worked-example pair (1MBO chain A vs 1ASH chain A)."""
+    fixtures = Path(__file__).resolve().parent / "fixtures" / "bioalign"
+    q_path = fixtures / "1mbo.cif"
+    t_path = fixtures / "1ash.cif"
+    q_bytes = q_path.read_bytes()
+    t_bytes = t_path.read_bytes()
+    assert hashlib.sha256(q_bytes).hexdigest() == "74e4c55124cda768796f3f448a442365c2a111ddfa90dd052b3516b30898d496"
+    assert hashlib.sha256(t_bytes).hexdigest() == "cf4370653c997832eb0aab7365511d7d0f113de1b9f6b7f32698a58a0a74b6d6"
+    spec = {
+        "kind": "bio_align",
+        "mode": "align",
+        "mask_low_confidence": True,
+        "include_pairs": False,
+        "query": {"id": "1mbo", "format": "cif", "chain": "A", "data": q_bytes.decode("utf-8")},
+        "target": {"id": "1ash", "format": "cif", "chain": "A", "data": t_bytes.decode("utf-8")},
+    }
+    res = run_bio_align(spec)
+    assert res["result_version"] == "experiment-result-v1"
+    assert res["success"] is True and res["kind"] == "bio_align" and res["mode"] == "align"
+    assert res["claimable"] is False and res["measured"] is False and res["hardware"] is False
+    assert res["discovery_claim"] is False and res["experimental_validation"] == "not_assessed"
+    assert res["algorithm"]["deterministic"] is True and res["algorithm"]["z_score"] is None
+    hit = res["hits"][0]
+    assert res["query"]["residues_total"] == 153 and res["targets"][0]["residues_total"] == 147
+    assert res["query"]["source_sha256"] == hashlib.sha256(q_bytes).hexdigest()
+    assert res["targets"][0]["source_sha256"] == hashlib.sha256(t_bytes).hexdigest()
+    assert hit["aligned_residues"] == 139
+    assert hit["tm_score"] == pytest.approx(0.79012, abs=2e-4)
+    assert hit["tm_score_target"] == pytest.approx(0.818441, abs=5e-4)
+    assert hit["rmsd"] == pytest.approx(1.97964, abs=5e-3)
+    assert hit["sequence_identity"] == pytest.approx(0.151079, abs=2e-4)
+    assert hit["query_coverage"] == pytest.approx(0.908497, abs=2e-4)
+    assert hit["target_coverage"] == pytest.approx(0.945578, abs=2e-4)
+    assert res["best"]["target_id"] == "1ash"
+    again = run_bio_align(spec)
+    assert again["hits"] == res["hits"]

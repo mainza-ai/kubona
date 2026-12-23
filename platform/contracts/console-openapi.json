@@ -16733,7 +16733,71 @@
       "research.run": {
         "type": "object",
         "required": [],
-        "properties": {}
+        "properties": {
+          "pra_receipt": {
+            "type": "object",
+            "required": [
+              "schema",
+              "receipt_id",
+              "session_id",
+              "request_id",
+              "kind",
+              "input_sha256",
+              "result_sha256",
+              "replay_sha256",
+              "replay_verified",
+              "ledger_event_id",
+              "ledger_entry_hash",
+              "receipt_url",
+              "authority",
+              "limitations"
+            ],
+            "properties": {
+              "schema": {
+                "type": "string"
+              },
+              "receipt_id": {
+                "type": "string"
+              },
+              "session_id": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "input_sha256": {
+                "type": "string"
+              },
+              "result_sha256": {
+                "type": "string"
+              },
+              "replay_sha256": {
+                "type": "string"
+              },
+              "replay_verified": {
+                "type": "boolean"
+              },
+              "ledger_event_id": {
+                "type": "number"
+              },
+              "ledger_entry_hash": {
+                "type": "string"
+              },
+              "receipt_url": {
+                "type": "string"
+              },
+              "authority": {
+                "type": "string"
+              },
+              "limitations": {
+                "type": "string"
+              }
+            }
+          }
+        }
       },
       "research.lacuna": {
         "type": "object",
@@ -18831,6 +18895,7 @@
     "manuscriptArtifactUrl",
     "reportError",
     "resetDedupForTests",
+    "setRuntimeOperatorBearer",
     "versionedApiPath",
     "wasRecentAuthFailure"
   ]

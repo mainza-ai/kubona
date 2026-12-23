@@ -59,6 +59,7 @@ def test_bb_72_12_6_proved_distance_milp():
     assert res["catalog_known"] is True
     assert res["catalog_match"] == "bravyi2024_bb_72_12_6"
     assert res["claimable"] is False  # known catalog code is not claimable as new
+    assert res["claim_policy_version"] == "kubona.qec.claimability/v1"
 
 
 def test_gross_code_144_12_12_parameters_and_upper_bound():
@@ -163,3 +164,13 @@ def test_custom_small_css_code_proved_distance():
     assert res["catalog_known"] is True
     assert res["catalog_match"] == "steane_7_1_3"
     assert res["claimable"] is False
+
+def test_evaluator_applies_shared_claim_policy_version_and_never_claims():
+    """WP-01 parity: Python evaluator projects policy v1 claimable=false."""
+    H = np.array([[1, 1]], dtype=np.uint8)
+    # Tiny valid CSS snippet with k=0 (no distance claim) to check policy only.
+    res = evaluate_css_code(H, H, name="parity_policy", prove_distance=False, check_catalog=False)
+    assert res["claimable"] is False
+    assert res["hardware"] is False
+    assert res["claim_policy_version"] == "kubona.qec.claimability/v1"
+    assert res["evidence_class"] and res["limitations"]

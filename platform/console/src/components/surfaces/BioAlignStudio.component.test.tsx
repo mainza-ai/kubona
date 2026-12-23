@@ -98,6 +98,7 @@ function makeJob(id: string, status: string, result?: unknown): Job {
 function installFetch(options: {
   submit: (body: Record<string, unknown>) => ReturnType<typeof json>;
   poll: (callIndex: number) => ReturnType<typeof json>;
+  extra?: (call: Call) => ReturnType<typeof json> | null;
 }) {
   const calls: Call[] = [];
   let pollCount = 0;
@@ -105,13 +106,16 @@ function installFetch(options: {
     const parsed = new URL(String(url));
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
-    calls.push({ method, path: parsed.pathname, body });
+    const call = { method, path: parsed.pathname, body };
+    calls.push(call);
     if (method === 'POST' && parsed.pathname === '/api/experiments') return options.submit(body ?? {});
     if (method === 'GET' && parsed.pathname.startsWith('/api/jobs/')) {
       const result = options.poll(pollCount);
       pollCount += 1;
       return result;
     }
+    const extra = options.extra?.(call);
+    if (extra) return extra;
     return json({ message: 'not found' }, 404);
   });
   return calls;
@@ -287,5 +291,46 @@ describe('BioAlignStudio in a real browser', () => {
     await queryArea.fill(sampleBioPdb('A', 0, 3));
     await expect.poll(() => screen.container.textContent ?? '').toContain('at least 10');
     expect((screen.getByRole('button', { name: /Run BioAlign/ }).element() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('saves the falsifier draft as a proposed hypothesis through the governed rail, never a claim', async () => {
+    const calls = installFetch({
+      submit: () => json({ message: 'not used' }, 500),
+      poll: () => json({ message: 'not used' }, 500),
+      extra: (call) => {
+        if (call.method === 'POST' && call.path === '/api/sessions/s1/hypotheses') {
+          return json({
+            hypotheses: [{ id: 'hyp_bio_1', statement: 'test', falsifier: 'x', status: 'proposed', source: 'manual', score: 0.5 }],
+            llm: { requested: false, used: false },
+          }, 201);
+        }
+        return null;
+      },
+    });
+    const saved: Job = {
+      ...makeJob('job-bio-hyp-1', 'JOB_STATUS_COMPLETED', makeResult()),
+      params_json: {
+        kind: 'bio_align', mode: 'align', mask_low_confidence: true, include_pairs: true,
+        query: { id: 'query', format: 'pdb', data: sampleBioPdb('A'), chain: 'A' },
+        target: { id: 'target-1', format: 'pdb', data: sampleBioPdb('B', 0, 18, 3), chain: 'B' },
+      },
+    };
+    const screen = await render(<BioAlignStudio sessionId="s1" jobs={[saved]} />);
+    await expect.poll(() => screen.getByRole('button', { name: /Save as hypothesis draft/ }).element()).toBeTruthy();
+    const falsifierArea = screen.getByLabelText('Proposed falsifying test') as unknown as { fill: (value: string) => Promise<void> };
+    await falsifierArea.fill('Independent binding assay with a negative control: activity absent refutes the conjectured function.');
+    await screen.getByRole('button', { name: /Save as hypothesis draft/ }).click();
+    await expect.poll(() => screen.container.querySelector('[data-testid="bio-hypothesis-status"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('Saved proposed hypothesis hyp_bio_1');
+    const statusText = screen.container.querySelector('[data-testid="bio-hypothesis-status"]')?.textContent ?? '';
+    expect(statusText).toContain('status proposed');
+    expect(statusText).toContain('not a claim or discovery');
+    const post = calls.find((call) => call.method === 'POST' && call.path === '/api/sessions/s1/hypotheses');
+    expect(post).toBeTruthy();
+    expect(post?.body?.experiment_kind).toBe('bio_align');
+    expect(post?.body?.falsifier).toContain('Independent binding assay');
+    expect(String(post?.body?.statement)).toContain('target-1');
+    expect(String(post?.body?.rationale)).toContain('claimable=false');
+    expect(String(post?.body?.experiment_hint)).toContain('input_sha256=');
   });
 });

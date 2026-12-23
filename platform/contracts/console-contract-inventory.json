@@ -1733,6 +1733,12 @@
       "contract": "hardware.prepare"
     },
     {
+      "function": "probeOperatorAccess",
+      "path": "/api/access",
+      "method": "GET",
+      "contract": "access"
+    },
+    {
       "function": "reconcileMemoryLessons",
       "path": "/api/memory/lessons/reconcile",
       "method": "POST",
@@ -2505,6 +2511,10 @@
     {
       "function": "resetDedupForTests",
       "reason": "test reset helper"
+    },
+    {
+      "function": "setRuntimeOperatorBearer",
+      "reason": "memory-only operator bearer mutator; never persisted"
     },
     {
       "function": "versionedApiPath",

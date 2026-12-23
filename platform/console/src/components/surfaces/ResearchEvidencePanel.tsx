@@ -11,10 +11,13 @@ import { ResearchMapPanel } from './ResearchMapPanel';
 import {
   fetchAllResearchCapabilities,
   runResearchEvidenceOp,
+  sealResearchEvidenceReceipt,
   type ResearchCapability,
 } from '@/lib/research-evidence';
+import { API_BASE } from '@/lib/api';
 import { fetchJobs } from '@/domain/jobs';
 import { recordLabClaim } from '@/domain/research';
+import { newWriteRequestId } from '@/domain/write-settlement';
 
 const PRA_PRESETS: Array<{ kind: string; label: string; runtime: 'go' | 'python'; sample: string }> = [
   {
@@ -146,6 +149,10 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
   const [claimNotice, setClaimNotice] = useState<string | null>(null);
   const [runDigest, setRunDigest] = useState<string | null>(null);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const [lastRun, setLastRun] = useState<{ kind: string; payload: Record<string, unknown> } | null>(null);
+  const [praReceipt, setPraReceipt] = useState<Record<string, unknown> | null>(null);
+  const [sealBusy, setSealBusy] = useState(false);
+  const [sealError, setSealError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -172,12 +179,18 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
     setRunError(null);
     setRunDigest(null);
     setCopyNotice(null);
+    setLastRun(null);
+    setPraReceipt(null);
+    setSealError(null);
   };
 
   const handleRun = async () => {
     setRunBusy(true);
     setRunError(null);
     setRunOutput(null);
+    setPraReceipt(null);
+    setSealError(null);
+    setLastRun(null);
     try {
       let parsed: Record<string, unknown> = {};
       const spec = PRA_FIELD_SPECS[selectedKind];
@@ -211,12 +224,42 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
         } catch {
           setRunDigest(null);
         }
+        setLastRun({ kind: selectedKind, payload: parsed });
       }
     } catch (e) {
       setRunError(e instanceof Error ? e.message : 'PRA execution failed');
     } finally {
       setRunBusy(false);
     }
+  };
+
+  const handleSealReceipt = async () => {
+    if (!lastRun) {
+      setSealError('Run a PRA operation before sealing a receipt.');
+      return;
+    }
+    if (!sessionId) {
+      setSealError('Select a campaign session before sealing a replay-verified receipt.');
+      return;
+    }
+    setSealBusy(true);
+    setSealError(null);
+    const requestId = newWriteRequestId();
+    const res = await sealResearchEvidenceReceipt(lastRun.kind, lastRun.payload, sessionId, requestId);
+    setSealBusy(false);
+    if (!res.ok) {
+      setSealError(res.error || 'PRA receipt seal refused');
+      return;
+    }
+    const receipt = res.data.pra_receipt;
+    if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) {
+      setSealError('PRA receipt response omitted pra_receipt; refusing to show an unsealed result.');
+      return;
+    }
+    const result = { ...res.data };
+    delete result.pra_receipt;
+    setRunOutput(result);
+    setPraReceipt(receipt as Record<string, unknown>);
   };
 
   const loadFromSession = async () => {
@@ -369,13 +412,47 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
               })()}>
                 Copy result JSON
               </Button>
+              <Button
+                size="compact"
+                variant="secondary"
+                pending={sealBusy}
+                disabled={!sessionId || !lastRun || sealBusy}
+                title={!sessionId ? 'Select a campaign session to seal a ledger receipt.' : 'Recompute, verify replay hash parity, and seal a ledger receipt'}
+                onClick={() => void handleSealReceipt()}
+              >
+                Seal &amp; replay-verify receipt
+              </Button>
               {runDigest && (
                 <span data-testid="pra-result-digest" className="font-code text-muted break-all">
-                  local result sha256 {runDigest.slice(0, 16)}… · not a ledger receipt (record as claim to persist)
+                  local result sha256 {runDigest.slice(0, 16)}… · {praReceipt ? 'sealed via replay-verified receipt' : 'not yet ledger-sealed'}
                 </span>
               )}
               {copyNotice && <span role="status" className="text-label-secondary">{copyNotice}</span>}
             </div>
+            {sealError && <p role="alert" data-testid="pra-seal-error" className="text-caption text-danger-ink">{sealError}</p>}
+            {praReceipt && (() => {
+              const str = (key: string) => typeof praReceipt[key] === 'string' ? String(praReceipt[key]) : '';
+              const receiptUrl = str('receipt_url');
+              return (
+                <div role="status" data-testid="pra-receipt" className="rounded-control border border-success-edge bg-success-wash p-2.5 text-caption text-success-ink space-y-1">
+                  <div className="font-semibold">Replay-verified PRA receipt sealed in the ledger</div>
+                  <div className="break-all text-label-secondary">
+                    receipt {str('receipt_id')} · ledger event #{String(praReceipt.ledger_event_id ?? '—')} ·
+                    {' '}replay_verified={String(praReceipt.replay_verified === true)}
+                  </div>
+                  <div className="break-all font-code text-muted">
+                    input {str('input_sha256').slice(0, 16)}… · result {str('result_sha256').slice(0, 16)}… ·
+                    {' '}replay {str('replay_sha256').slice(0, 16)}…
+                  </div>
+                  <div>{str('limitations')}</div>
+                  {receiptUrl && (
+                    <a className="underline font-medium" href={`${API_BASE}${receiptUrl}`} target="_blank" rel="noreferrer" data-testid="pra-receipt-link">
+                      Open sealed receipt JSON
+                    </a>
+                  )}
+                </div>
+              );
+            })()}
           </>
         )}
         {numericSeries.length > 0 && (

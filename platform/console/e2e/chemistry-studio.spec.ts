@@ -139,6 +139,14 @@ test('Chemistry Studio runs real backend SQD/challenger via UI and renders non-c
   await page.getByRole('button', { name: /Export QCSchema projection/ }).click();
   await expect(page.getByText(/Format: qcschema/)).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText(/content sha256: [0-9a-f]{64}/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download qcschema' })).toBeEnabled();
+  // After selecting an export projection, publication build stays pinned to the
+  // last provenanced computational result instead of sending the export (400).
+  await expect(page.getByTestId('publication-source')).toContainText(/sqd_offline/i);
+  const rebuildP = page.waitForResponse((r) => r.url().includes('/api/chemistry/publication/build') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Build publication bundle' }).click();
+  expect((await rebuildP).status()).toBe(200);
+  await expect(page.getByTestId('publication-status')).toContainText(/Built RO-Crate 1\.2 publication bundle/);
 
   // 2. Classical challenger uses the same lower-case job status path.
   await page.getByRole('tab', { name: /Problem & challenger/ }).click();
@@ -207,6 +215,10 @@ test('Chemistry Studio direct routes hit the real bridge (QSE/SKQD/export/fronti
   await page.getByRole('tab', { name: /PES · reaction · frontier/ }).click();
   await clickDirect('Run QPE circuit', 'QPE circuit', '/api/chemistry/qpe');
   await expect(page.getByText(/phase bits/)).toBeVisible();
+  await expect(page.getByTestId('qpe-accuracy-warning')).toBeVisible();
+  await expect(page.getByTestId('qpe-accuracy-warning')).toContainText(/mHa|n_eval/i);
+  await expect(page.getByText(/Resolution \d+\.\d+ mHa/).first()).toBeVisible();
+  await expect(page.getByText(/accuracy bound \d+\.\d+ mHa/).first()).toBeVisible();
   await clickDirect('Run AIMD NVE', 'AIMD NVE', '/api/chemistry/aimd');
   await expect(page.getByText(/AIMD drift/)).toBeVisible();
 

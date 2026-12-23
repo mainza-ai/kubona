@@ -43,6 +43,16 @@ export async function runResearchEvidenceOp(
   return runResearchOperation(kind, payload);
 }
 
+/** Run and seal a deterministic PRA computation with replay verification. */
+export async function sealResearchEvidenceReceipt(
+  kind: string,
+  payload: Record<string, unknown>,
+  sessionId: string,
+  requestId: string,
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
+  return runResearchOperation(kind, payload, { sealReceipt: true, sessionId, requestId });
+}
+
 /** Read sovereign Lacuna sidecar & Alien Sampler status. */
 export async function fetchLiteratureMapStatus(): Promise<LiteratureMapStatus | null> {
   try {

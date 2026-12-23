@@ -127,6 +127,7 @@ var KnownEventTypes = map[string]bool{
 	"mandate_verified_pqc_hybrid":       true,
 	"formal_verification":               true,
 	"hypotheses_generated":              true,
+	"pra_run_sealed":                    true,
 	"hypotheses_tournament":             true,
 	"plan_approval_decided":             true,
 	"plan_created":                      true,

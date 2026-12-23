@@ -1765,7 +1765,24 @@ export type ResearchCapabilities = {
   "python"?: unknown[];
 };
 
-export type ResearchRun = Record<string, unknown>;
+export type ResearchRun = {
+  "pra_receipt"?: {
+  "schema": string;
+  "receipt_id": string;
+  "session_id": string;
+  "request_id": string;
+  "kind": string;
+  "input_sha256": string;
+  "result_sha256": string;
+  "replay_sha256": string;
+  "replay_verified": boolean;
+  "ledger_event_id": number;
+  "ledger_entry_hash": string;
+  "receipt_url": string;
+  "authority": string;
+  "limitations": string;
+};
+};
 
 export type ResearchLacuna = {
   "query"?: string;

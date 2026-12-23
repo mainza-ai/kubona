@@ -25,7 +25,10 @@ import {
   clearLLMProviderKey,
   discoverLocalLLMProviders,
   fetchLLMSettings,
+  probeOperatorAccess,
   saveLLMSettings,
+  setRuntimeOperatorBearer,
+  UNAUTH_EVENT,
   fetchLLMModels,
   testLLM,
   verifyLLMProvider,
@@ -283,11 +286,26 @@ export function LLMSettings() {
   const [saveSectionError, setSaveSectionError] = useState<{ section: string; provider?: string; message: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [peerEditing, setPeerEditing] = useState(false);
+  const [operatorBearerInput, setOperatorBearerInput] = useState('');
+  const [operatorBearerActive, setOperatorBearerActive] = useState(false);
+  const [operatorAuthPending, setOperatorAuthPending] = useState(false);
+  const [operatorAuthError, setOperatorAuthError] = useState<string | null>(null);
   const tabIdRef = useRef<string>('');
   const editChannelRef = useRef<BroadcastChannel | null>(null);
   const settlement = useWriteSettlement();
   const authPhase = useAuthPhase();
   const [settingsWriteAllowed, setSettingsWriteAllowed] = useState(false);
+  const refreshAccess = useCallback(async (): Promise<boolean> => {
+    try {
+      const access = await fetchAccess();
+      const allowed = access?.settings_write_allowed === true;
+      setSettingsWriteAllowed(allowed);
+      return allowed;
+    } catch {
+      setSettingsWriteAllowed(false);
+      return false;
+    }
+  }, []);
   useEffect(() => {
     let live = true;
     void fetchAccess().then((access) => {
@@ -297,10 +315,54 @@ export function LLMSettings() {
     });
     return () => { live = false; };
   }, [authPhase]);
+  // Clear the memory-only operator bearer whenever this surface unmounts or
+  // the backend reports unauthorized; nothing is persisted to browser storage.
+  useEffect(() => {
+    const clearRuntime = () => {
+      setRuntimeOperatorBearer(null);
+      setOperatorBearerActive(false);
+      setSettingsWriteAllowed(false);
+    };
+    const onUnauthorized = () => clearRuntime();
+    window.addEventListener(UNAUTH_EVENT, onUnauthorized);
+    return () => {
+      window.removeEventListener(UNAUTH_EVENT, onUnauthorized);
+      setRuntimeOperatorBearer(null);
+    };
+  }, []);
+  const applyOperatorBearer = useCallback(async () => {
+    const candidate = operatorBearerInput.trim();
+    if (!candidate) {
+      setOperatorAuthError('Enter an operator bearer before enabling operator authority.');
+      return;
+    }
+    setOperatorAuthPending(true);
+    setOperatorAuthError(null);
+    try {
+      const access = await probeOperatorAccess(candidate);
+      if (!access || access.settings_write_allowed !== true) {
+        setOperatorAuthError('Operator bearer refused — the backend did not grant settings write authority. Nothing was stored or changed.');
+        return;
+      }
+      setRuntimeOperatorBearer(candidate);
+      setOperatorBearerActive(true);
+      setSettingsWriteAllowed(true);
+      setOperatorBearerInput('');
+    } finally {
+      setOperatorAuthPending(false);
+    }
+  }, [operatorBearerInput]);
+  const clearOperatorBearer = useCallback(async () => {
+    setRuntimeOperatorBearer(null);
+    setOperatorBearerActive(false);
+    setOperatorBearerInput('');
+    setOperatorAuthError(null);
+    await refreshAccess();
+  }, [refreshAccess]);
   // Global LLM settings writes are operator-authorized. The backend reports
   // exactly whether this request may write (operator bearer, or default-lab
   // single-lab local session); multi-lab lab sessions stay read-only.
-  const writable = hasOperatorBearer() || settingsWriteAllowed;
+  const writable = operatorBearerActive || hasOperatorBearer() || settingsWriteAllowed;
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [keyEdits, setKeyEdits] = useState<Record<string, string>>({});
   const dirty =
@@ -888,7 +950,7 @@ export function LLMSettings() {
     <div className="relative rounded-sheet overflow-hidden bg-page border border-border shadow-xl p-7 space-y-6">
       {!writable && (
         <div role="status" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-label text-warning-ink">
-          LLM settings are read-only in this session. Reads and model browsing stay public; writes require operator authority (operator bearer, or default lab admin in single-lab local mode). Save and acknowledgement are disabled.
+          LLM settings are read-only in this session. Reads and model browsing stay public; writes require operator authority (an operator bearer entered above, or default lab admin in single-lab local mode). Save and acknowledgement are disabled.
         </div>
       )}
       {peerEditing && (
@@ -896,6 +958,52 @@ export function LLMSettings() {
           Another tab is editing LLM settings. Saves are revision-checked — a stale tab is refused with 409 and nothing from its save is written.
         </div>
       )}
+      <div className="rounded-row border border-border bg-surface px-3 py-2.5 space-y-2" data-testid="operator-bearer-control">
+        <div className="flex items-center gap-1.5 text-label font-semibold text-text">
+          <ShieldAlert className="h-4 w-4 text-warning-ink" aria-hidden="true" />
+          Operator bearer (memory only)
+        </div>
+        <p className="text-caption text-muted">
+          Optional: supply an operator bearer to authorize global LLM settings writes from this lab session.
+          It is kept only in memory for this tab — never in localStorage or sessionStorage — and is cleared on reload,
+          when you navigate away from Settings, or with Clear. Requests in this view carry it as an explicit
+          Authorization bearer; cookies and CSRF protections are unchanged.
+        </p>
+        {operatorBearerActive ? (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-inset border border-success-edge bg-success-wash px-2.5 py-1.5 text-caption text-success-ink">
+            <span>Operator bearer active in memory for this Settings view. Writes use explicit bearer precedence over the lab cookie.</span>
+            <Button size="compact" variant="secondary" onClick={() => void clearOperatorBearer()}>Clear operator bearer</Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-end gap-2">
+            <Field
+              label="Operator bearer"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={operatorBearerInput}
+              onChange={(event) => setOperatorBearerInput(event.target.value)}
+              placeholder="KUBONA_API_TOKEN or operator-scoped kbt_ token"
+              hint="Kept in React state until applied; never persisted or echoed."
+              className="flex-1 min-w-[16rem]"
+            />
+            <Button
+              size="compact"
+              variant="secondary"
+              pending={operatorAuthPending}
+              disabled={!operatorBearerInput.trim() || operatorAuthPending}
+              onClick={() => void applyOperatorBearer()}
+            >
+              Use operator bearer
+            </Button>
+          </div>
+        )}
+        {operatorAuthError && (
+          <p role="alert" data-testid="operator-bearer-error" className="text-caption text-danger-ink">
+            {operatorAuthError}
+          </p>
+        )}
+      </div>
       {/* Header & Primary Controls */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
         <div className="flex items-center space-x-3.5">

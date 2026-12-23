@@ -71,6 +71,17 @@ export async function configureApiBase(): Promise<string> {
 // this variable is unset, so no header is sent and the bridge keeps refusing.
 // Never bake a real operator token into a shipped bundle.
 const CONSOLE_TOKEN = process.env.NEXT_PUBLIC_KUBONA_CONSOLE_TOKEN || '';
+// Memory-only operator bearer entered explicitly by the operator in this tab.
+// Never persisted to localStorage/sessionStorage/URLs; cleared on reload or
+// when the Settings surface unmounts. Used only as Authorization on requests
+// that already go through authHeaders().
+let runtimeOperatorBearer: string | null = null;
+
+export function setRuntimeOperatorBearer(token: string | null): void {
+  const trimmed = typeof token === 'string' ? token.trim() : '';
+  runtimeOperatorBearer = trimmed || null;
+}
+
 
 // NEXT_PUBLIC_* values ship inside the client JS bundle by construction —
 // a real operator token here is a published secret. Local dev (`dev-token`)
@@ -88,7 +99,8 @@ if (CONSOLE_TOKEN && process.env.NODE_ENV === 'production'
 }
 
 function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
-  return CONSOLE_TOKEN ? { Authorization: `Bearer ${CONSOLE_TOKEN}`, ...extra } : { ...extra };
+  const token = CONSOLE_TOKEN || runtimeOperatorBearer;
+  return token ? { Authorization: `Bearer ${token}`, ...extra } : { ...extra };
 }
 
 // All console fetches carry cookies (same-origin by default). Required
@@ -274,7 +286,7 @@ export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Prom
 // Exported for ledger helpers and any surface that must go through the
 // authenticated bridge path (no raw unauthed fetch to /api/*).
 export { authHeaders };
-export function hasOperatorBearer(): boolean { return Boolean(CONSOLE_TOKEN); }
+export function hasOperatorBearer(): boolean { return Boolean(CONSOLE_TOKEN || runtimeOperatorBearer); }
 
 export {
   ApiFailureError,
@@ -866,6 +878,21 @@ export async function fetchAccess(): Promise<AccessState | null> {
     return data;
   } catch (err) {
     console.error('Failed to fetch access posture:', err);
+    return null;
+  }
+}
+
+/** Probe an explicit operator bearer without mutating module auth state. */
+export async function probeOperatorAccess(token: string): Promise<AccessState | null> {
+  const bearer = token.trim();
+  if (!bearer) return null;
+  try {
+    const raw = await dedupedGet<Record<string, unknown>>(`${API_BASE}/api/access`, {
+      cache: 'no-store',
+      headers: { Authorization: `Bearer ${bearer}` },
+    });
+    return contract('access', raw) as unknown as AccessState;
+  } catch {
     return null;
   }
 }
@@ -6142,8 +6169,9 @@ export async function generateHypotheses(
     rationale?: string;
     falsifier?: string;
     experiment_kind?: string;
+    experiment_hint?: string;
   },
-): Promise<ManuscriptResult<{ hypotheses: HypothesisRecord[]; llm?: Record<string, unknown> }>> {
+): Promise<ManuscriptResult<{ hypotheses: HypothesisRecord[]; llm?: Record<string, unknown>; deduplicated?: number; message?: string }>> {
   try {
     const res = await apiFetch(
       `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/hypotheses`,
@@ -6156,7 +6184,7 @@ export async function generateHypotheses(
     );
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return manuscriptFailure(res, payload);
-    return { ok: true, data: contract('hypotheses.generate', payload) as unknown as { hypotheses: HypothesisRecord[]; llm?: Record<string, unknown> } };
+    return { ok: true, data: contract('hypotheses.generate', payload) as unknown as { hypotheses: HypothesisRecord[]; llm?: Record<string, unknown>; deduplicated?: number; message?: string } };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 280), status: 0 };
   }
@@ -7705,13 +7733,20 @@ export async function fetchResearchCatalog(): Promise<{
 export async function runResearchOperation(
   kind: string,
   payloadBody: Record<string, unknown>,
+  options?: { sealReceipt?: boolean; sessionId?: string; requestId?: string },
 ): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   try {
+    const body: Record<string, unknown> = { kind, payload: payloadBody };
+    if (options?.sealReceipt) {
+      body.seal_receipt = true;
+      body.session_id = options.sessionId;
+      body.request_id = options.requestId;
+    }
     const res = await apiFetch(`${API_BASE}/api/research/run`, {
       method: 'POST',
       cache: 'no-store',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ kind, payload: payloadBody }),
+      body: JSON.stringify(body),
     });
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };

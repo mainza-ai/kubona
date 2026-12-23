@@ -28,6 +28,27 @@ In the Console, **Proofs → Missions** (`MissionControlPanel.tsx`) exposes cano
 - **MCP surface:** `platform/kubona/mcp/servers/literature.py` mounts 10 `literature:read` tools (`literature_search`, `literature_get_paper`, `literature_get_direction`, `literature_get_direction_papers`, `literature_get_hypothesis`, `literature_get_resource`, `literature_get_author_context`, `literature_search_benchmarks`, `literature_get_benchmark_results`, `literature_get_paper_benchmarks`), bringing Kubona to **9 MCP servers / 96 tools** (`platform/contracts/mcp-catalog.json`).
 - **Readiness route:** `GET /api/literature/map/status` reports `lacuna_enabled`, `air_gapped`, `redaction_active`, `cache_ttl_hours`, `quantum_rerank`, and `mcp_literature_tools`.
 
+### Sealed PRA receipts (`POST /api/research/run`)
+
+Deterministic pure-computation PRA operations (`conformal`, `selector`,
+`mitigation`, `barren_plateau`, `symbolic_regression`, `mlip`, `mission_blame`,
+`mcweeny_purify`, and other deterministic Go/Python kernel ops) may opt into a
+replay-verified ledger receipt by sending
+`{"kind": "...", "payload": {...}, "session_id": "...", "request_id": "...", "seal_receipt": true}`.
+The handler authorizes the known session, validates the request id through the slow
+idempotency rail, computes the result, recomputes it and compares canonical SHA-256
+hashes, then seals a signed `pra_run_sealed` ledger event and returns a
+`pra_receipt` object (`schema: kubona.pra.receipt/v1`, input/result/replay hashes,
+`replay_verified`, ledger event id/hash, and an `/api/operations/{request_id}`
+receipt link). A replay hash mismatch refuses to seal. Same `request_id` with the
+same content replays the byte-identical receipt; different content returns `409`.
+Storage/network/sandboxed/operator-only operation kinds, and wall-clock-dependent
+workers (`benchmark` timestamps, `qec_lab`/`coset_ensemble` latency telemetry),
+are refused before any computation because they cannot replay deterministically.
+Receipts are computation audit evidence only, never scientific claims. The Console
+Research Evidence runner exposes **Seal & replay-verify receipt** and links to the
+idempotent operation receipt JSON.
+
 ## 3. Experiment Atoms & Kubona Alien Sampler
 
 Located in `platform/kubona/sampler/` and exposed via `POST /api/sampler/propose` (plus Console **Proofs → Research** `ResearchMapPanel.tsx`):

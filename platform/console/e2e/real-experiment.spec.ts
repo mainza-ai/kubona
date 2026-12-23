@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
 
 // Real experiment scenarios, driven the way an operator and an AI agent
 // actually use Kubona: browser UI for the human rail, the live API for the
@@ -186,6 +187,93 @@ test.describe('real experiment scenarios', () => {
     await expect(ledger.getByText(/\d+\.\d{4} \(\d+\/200\)/).first()).toBeVisible();
     await expect(ledger.getByText(/ms\/shot/).first()).toBeVisible();
     await expect(ledger.getByText('simulation-only').first()).toBeVisible();
+    await expect(ledger.getByText('not claimable').first()).toBeVisible();
+    await expect(ledger.getByText('kubona.qec.claimability/v1').first()).toBeVisible();
+  });
+
+  test('operator sees QEC report-linter numeric prose warnings instead of only PASS/0 claims', async ({ page }) => {
+    test.setTimeout(180_000);
+    await loginAndCreateCampaign(page, `QEC lint warning ${Date.now().toString(36)}`);
+    await page.goto('/?surface=proofs&tab=qec');
+    await expect(page.getByText(/Frontier QEC Discovery Rail/)).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('tab', { name: /Pre-Flight & Report Linter/ }).click();
+    await page.getByLabel('QEC report markdown').fill('We measured distance 5 over ten runs and the stability looked good.');
+    const lintP = page.waitForResponse((r) => r.url().includes('/api/qec/report-lint') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Lint Report Markdown' }).click();
+    const lintRes = await lintP;
+    expect(lintRes.status()).toBe(200);
+    const lintBody = await lintRes.json() as { claims_checked?: number; warnings?: string[] };
+    const box = page.getByTestId('report-lint-result');
+    await expect(box).toContainText('REVIEW WARNINGS');
+    await expect(box.getByTestId('report-lint-warnings')).toContainText(/Warning:/i);
+    await expect(box).not.toContainText(/^PASS$/);
+    expect(Number(lintBody.claims_checked)).toBe(0);
+    expect(Array.isArray(lintBody.warnings) && lintBody.warnings.length > 0).toBe(true);
+  });
+
+  test('operator saves a BioAlign falsifier draft as a proposed hypothesis, not a claim', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { sessionId, base, token } = await loginAndCreateCampaign(page, `BioAlign hypothesis ${Date.now().toString(36)}`);
+    await page.goto('/?surface=bio');
+    await expect(page.getByTestId('bioalign-studio')).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('button', { name: /Load synthetic helix demo/ }).click();
+    const runP = page.waitForResponse((r) => r.url().includes('/api/experiments') && r.request().method() === 'POST' && r.status() === 201, { timeout: 60_000 });
+    await page.getByRole('button', { name: /Run BioAlign/ }).click();
+    const runRes = await runP;
+    expect(runRes.status()).toBe(201);
+    await expect(page.getByTestId('bio-lead-target')).toBeVisible({ timeout: 120_000 });
+    await page.getByLabel('Proposed falsifying test').fill('Independent binding assay with a negative control: absent activity refutes the conjectured interaction.');
+    const hypP = page.waitForResponse((r) => /\/api\/sessions\/[^/]+\/hypotheses$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST');
+    await page.getByRole('button', { name: /Save as hypothesis draft/ }).click();
+    const hypRes = await hypP;
+    expect(hypRes.status()).toBe(201);
+    const hypBody = await hypRes.json() as { hypotheses?: Array<{ id?: string; status?: string; source?: string; experiment_kind?: string }> };
+    const hyp = hypBody.hypotheses?.[0];
+    expect(hyp?.status).toBe('proposed');
+    expect(hyp?.source).toBe('manual');
+    expect(hyp?.experiment_kind).toBe('bio_align');
+    expect(Boolean(hyp?.id)).toBe(true);
+    await expect(page.getByTestId('bio-hypothesis-status')).toContainText('Saved proposed hypothesis');
+    await expect(page.getByTestId('bio-hypothesis-status')).toContainText('not a claim or discovery');
+    const persisted = await page.evaluate(async ({ baseUrl, tok, sid }) => {
+      const res = await fetch(`${baseUrl}/api/sessions/${sid}/hypotheses`, { headers: { Authorization: `Bearer ${tok}` } });
+      return res.json() as Promise<{ hypotheses?: Array<{ id?: string; status?: string }> }>;
+    }, { baseUrl: base, tok: token, sid: sessionId });
+    expect((persisted.hypotheses ?? []).some((h) => h.id === hyp?.id && h.status === 'proposed')).toBe(true);
+  });
+
+  test('operator seals a replay-verified PRA receipt with an idempotent operations link', async ({ page }) => {
+    test.setTimeout(180_000);
+    await loginAndCreateCampaign(page, `PRA receipt ${Date.now().toString(36)}`);
+    await page.goto('/?surface=proofs&tab=research');
+    await expect(page.getByRole('heading', { name: 'Research Evidence' })).toBeVisible({ timeout: 60_000 });
+    const runner = page.getByTestId('research-runner');
+    await expect(runner).toBeVisible({ timeout: 60_000 });
+    await runner.getByRole('button', { name: 'Run PRA Operation' }).click();
+    await expect(runner.getByTestId('research-run-output')).toBeVisible({ timeout: 60_000 });
+    const sealP = page.waitForResponse((r) => r.url().includes('/api/research/run') && r.request().method() === 'POST' && (r.request().postData() ?? '').includes('"seal_receipt":true'));
+    await runner.getByRole('button', { name: /Seal & replay-verify receipt/ }).click();
+    const sealRes = await sealP;
+    expect(sealRes.status()).toBe(200);
+    const sealBody = await sealRes.json() as { pra_receipt?: Record<string, unknown> };
+    expect(sealBody.pra_receipt?.replay_verified).toBe(true);
+    expect(sealBody.pra_receipt?.authority).toBe('computation_only');
+    const receiptBox = runner.getByTestId('pra-receipt');
+    await expect(receiptBox).toContainText('Replay-verified PRA receipt sealed in the ledger');
+    await expect(receiptBox).toContainText('replay_verified=true');
+    const href = await runner.getByTestId('pra-receipt-link').getAttribute('href');
+    expect(href).toContain('/api/operations/');
+    expect(href).toContain('session_id=');
+    const receiptUrl = String(sealBody.pra_receipt?.receipt_url ?? '');
+    const base = await apiBase(page);
+    const linked = await page.evaluate(async ({ baseUrl, url }) => {
+      const res = await fetch(`${baseUrl}${url}`, { credentials: 'include' });
+      return { status: res.status, body: await res.json() as Record<string, unknown> };
+    }, { baseUrl: base, url: receiptUrl });
+    expect(linked.status).toBe(200);
+    const stored = linked.body.receipt as Record<string, unknown> | undefined;
+    const storedReceipt = stored?.pra_receipt as Record<string, unknown> | undefined;
+    expect(storedReceipt?.receipt_id).toBe(sealBody.pra_receipt?.receipt_id);
   });
 
   test('operator creates a campaign from the campaign menu and lands on it', async ({ page }) => {
@@ -298,6 +386,26 @@ test.describe('real experiment scenarios', () => {
     await page.getByRole('button', { name: /Stage (empirical )?deposit/ }).click();
     expect((await deposit).status()).toBe(200);
     await expect(page.getByText(/Staged Zenodo deposit manifest/i)).toBeVisible({ timeout: 120_000 });
+
+    // RO-Crate notice must name the profile from the actual response/context.
+    const rocrateP = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export RO-Crate / PROV' }).click();
+    const rocrateDl = await rocrateP;
+    const rocratePath = await rocrateDl.path();
+    const rocrateRaw = fs.readFileSync(rocratePath, 'utf8');
+    expect(rocrateRaw).toContain('https://w3id.org/ro/crate/1.2/context');
+    await expect(page.getByText(/Exported RO-Crate 1\.2 \+ W3C PROV-JSON \+ CRediT bundle\./)).toBeVisible({ timeout: 60_000 });
+
+    // Downloaded artifact can be hashed locally and verified against the signed manifest.
+    const pdfDlP = page.waitForEvent('download');
+    await page.locator('li').filter({ hasText: 'main.pdf' }).filter({ hasNotText: 'main.pdf.sig' }).first().getByRole('button', { name: 'download' }).click();
+    const pdfDl = await pdfDlP;
+    const pdfPath = await pdfDl.path();
+    await page.getByTestId('local-artifact-verifier').locator('input[type="file"]').setInputFiles({
+      name: 'main.pdf', mimeType: 'application/pdf', buffer: fs.readFileSync(pdfPath),
+    });
+    await expect(page.getByTestId('local-artifact-check')).toContainText('Local artifact verified', { timeout: 60_000 });
+    await expect(page.getByTestId('local-artifact-check')).toContainText('signature_verified=true');
   });
 
   test('Mission Control shows the durable mission and its signed report', async ({ page }) => {

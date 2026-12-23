@@ -90,6 +90,39 @@ function installFetch(options: { detail?: ReturnType<typeof detail>; signoff?: b
         signoff: { signer_pubkey_hex: 'aa', signature_hex: 'bb', content_hash: 'abcdef1234567890', expiry: '2030-01-01T00:00:00Z', signed_at: '2026-12-01T00:00:00Z' },
       }));
     }
+    if (path.endsWith('/detached-signature')) {
+      return json({
+        schema: 'kubona.manuscript.artifact_signature/v1',
+        manuscript_id: 'ms_1',
+        session_id: 's1',
+        content_hash: 'abcdef1234567890',
+        build_hash: 'build-1',
+        manifest: {
+          files: [{ name: 'main.pdf', sha256: 'f2129797326b894c2641e8dbedcebb44f87e459902cc2706e5754e237f71e888', size: 21 }],
+        },
+        manifest_sha256: 'b'.repeat(64),
+        signature_algorithm: 'Ed25519+ML-DSA-65',
+        signature_domain: 'kubona:manuscript-detached:v1',
+        signature: {},
+        signer_ed25519_pubkey_hex: 'a'.repeat(64),
+        signer_mldsa65_pubkey_hex: 'c'.repeat(64),
+        kid: 'ed25519:test',
+        signed: true,
+        trusted_signer: true,
+      });
+    }
+    if (path.endsWith('/verify-signature')) {
+      const hashes = (body?.artifact_hashes ?? {}) as Record<string, unknown>;
+      const ok = hashes['main.pdf'] === 'f2129797326b894c2641e8dbedcebb44f87e459902cc2706e5754e237f71e888';
+      if (!ok) return json({ message: 'artifact hash mismatch' }, 409);
+      return json({
+        ok: true, verified: true, signature_verified: true, files_verified: true,
+        manuscript_id: 'ms_1', session_id: 's1', manifest_sha256: 'b'.repeat(64),
+        signature_domain: 'kubona:manuscript-detached:v1', kid: 'ed25519:test',
+        signer_ed25519_pubkey_hex: 'a'.repeat(64), signer_mldsa65_pubkey_hex: 'c'.repeat(64),
+        trusted_signer: true, errors: [],
+      });
+    }
     if (path.endsWith('/deposit')) return json({ ok: true, manifest: {
       state: 'staged-needs-human-upload', files: ['main.pdf'], requires_human_upload: true, doi: null,
       zenodo_metadata: {
@@ -345,5 +378,28 @@ describe('PublicationPanel built and signed states', () => {
     await userEvent.click(buttonsByText(screen.container, 'Delete draft').pop()!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Draft deleted');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(true);
+  });
+
+  it('verifies a downloaded artifact locally against the signed manifest and refuses tampered bytes', async () => {
+    installFetch({ detail: detail({
+      state: 'signed',
+      signoff: { signer_pubkey_hex: 'aa', signature_hex: 'bb', content_hash: 'abcdef1234567890', expiry: '2030-01-01T00:00:00Z', signed_at: '2026-12-01T00:00:00Z' },
+    }) });
+    const screen = await render(<PublicationPanel sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 10000 }).toContain('Verify a downloaded artifact against the signed manifest');
+    const input = screen.container.querySelector('[data-testid="local-artifact-verifier"] input[type="file"]') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    const good = new File([new TextEncoder().encode('signed artifact bytes')], 'main.pdf', { type: 'application/pdf' });
+    await userEvent.upload(input, good);
+    await expect.poll(() => screen.container.querySelector('[data-testid="local-artifact-check"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('Local artifact verified');
+    const verifiedText = screen.container.querySelector('[data-testid="local-artifact-check"]')?.textContent ?? '';
+    expect(verifiedText).toContain('signature_verified=true');
+    expect(verifiedText).toContain('f2129797326b894c');
+    const tampered = new File([new TextEncoder().encode('tampered bytes')], 'main.pdf', { type: 'application/pdf' });
+    await userEvent.upload(input, tampered);
+    await expect.poll(() => screen.container.querySelector('[data-testid="local-artifact-check"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('Local artifact refused');
+    expect(screen.container.querySelector('[data-testid="local-artifact-check"]')?.textContent ?? '').toContain('does not match signed manifest');
   });
 });

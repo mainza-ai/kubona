@@ -118,8 +118,12 @@ the dedicated linked-view workbench:
   surface the server-side pLDDT mask counts (`kept/total Cα · masked · method`)
   inline. The falsifier draft is deliberately ephemeral (in-memory only) and is
   not written to local/session storage: reload restores the server-persisted
-  observation and discards the unrecorded draft; durable hypotheses are created
-  only through the governed hypothesis/plan rail as `proposed` work.
+  observation and discards the unrecorded draft. **Save as hypothesis draft**
+  explicitly registers the observation + proposed falsifying test through the
+  governed session hypothesis rail (`POST /api/sessions/{sid}/hypotheses`,
+  `experiment_kind=bio_align`, status `proposed`, source `manual`); it creates
+  no claim, discovery, or experimental finding. The button requires a campaign
+  session and a non-empty falsifying test.
 
 The generic Experiment Lab (`Cmd/Ctrl+E`) retains a shared BioAlign launcher backed
 by the same governed API and primitives.
@@ -169,4 +173,7 @@ Empirical check against the via-align CC0 examples: 1MBO chain A (153 residues) 
 sequence identity, 90.9% longer-chain coverage, query-normalised TM-score 0.7901
 (target-normalised 0.8184). via-align's README reports the same 139 aligned pairs,
 91% coverage, RMSD 2.00 Å and 15.1% identity (its own Z-score 17.45 is explicitly
-not reproduced here).
+not reproduced here). The tracked CC0 fixtures live under
+`platform/tests/fixtures/bioalign/` (`1mbo.cif`, `1ash.cif`, matching SHA-256
+hashes and provenance README) and `tests/test_bioalign.py` asserts those metrics,
+non-claimability and deterministic replay.

@@ -93,6 +93,8 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [depositManifest, setDepositManifest] = useState<Record<string, unknown> | null>(null);
   const [signatureStatus, setSignatureStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [signatureBusy, setSignatureBusy] = useState<string | null>(null);
+  const [artifactCheckBusy, setArtifactCheckBusy] = useState(false);
+  const [localArtifactCheck, setLocalArtifactCheck] = useState<{ ok: boolean; text: string } | null>(null);
   const [editingDraft, setEditingDraft] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftAbstract, setDraftAbstract] = useState('');
@@ -615,6 +617,56 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     } else {
       setSignatureStatus({ ok: false, text: 'ERROR: tampered artifact hash was accepted by verification.' });
       setError('Tampered artifact hash was accepted by verification.');
+    }
+  };
+
+  const verifyLocalArtifact = async (file: File) => {
+    if (!sessionId || !selected) return;
+    setArtifactCheckBusy(true);
+    setLocalArtifactCheck(null);
+    try {
+      const bytes = await file.arrayBuffer();
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+        .map((b) => b.toString(16).padStart(2, '0')).join('');
+      const sig = await fetchManuscriptDetachedSignature(sessionId, selected.manuscript.id);
+      if (!sig.ok) {
+        setLocalArtifactCheck({ ok: false, text: `Local artifact refused — detached signature unavailable: ${sig.error}` });
+        return;
+      }
+      const manifest = sig.data.manifest as { files?: Array<{ name?: string; sha256?: string }> };
+      const entries = Array.isArray(manifest.files) ? manifest.files : [];
+      const entry = entries.find((item) => typeof item.name === 'string'
+        && (item.name === file.name || item.name === `artifacts/${file.name}` || item.name.split('/').pop() === file.name));
+      const expected = typeof entry?.sha256 === 'string' ? entry.sha256.toLowerCase() : '';
+      if (!entry?.name || !/^[0-9a-f]{64}$/.test(expected)) {
+        setLocalArtifactCheck({ ok: false, text: `Local artifact refused — ${file.name} is not listed with a valid SHA-256 in the detached signature manifest.` });
+        return;
+      }
+      if (expected !== digest) {
+        setLocalArtifactCheck({
+          ok: false,
+          text: `Local artifact refused — ${file.name} SHA-256 ${digest} does not match signed manifest entry ${entry.name} (${expected}). Do not upload this file.`,
+        });
+        return;
+      }
+      const verified = await verifyManuscriptDetachedSignature(sessionId, selected.manuscript.id, {
+        artifact_hashes: { [entry.name]: digest },
+      });
+      if (!verified.ok || !verified.data.verified || !verified.data.signature_verified || !verified.data.files_verified) {
+        const detail = verified.ok
+          ? `verified=${String(verified.data.verified)} signature_verified=${String(verified.data.signature_verified)} files_verified=${String(verified.data.files_verified)}`
+          : verified.error;
+        setLocalArtifactCheck({ ok: false, text: `Local artifact refused — detached signature verification failed: ${detail}` });
+        return;
+      }
+      setLocalArtifactCheck({
+        ok: true,
+        text: `Local artifact verified — ${file.name} SHA-256 ${digest} matches signed manifest entry ${entry.name}; signature_verified=true files_verified=true kid ${verified.data.kid || sig.data.kid}.`,
+      });
+    } catch (err) {
+      setLocalArtifactCheck({ ok: false, text: `Local artifact hash failed: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setArtifactCheckBusy(false);
     }
   };
 
@@ -1275,6 +1327,29 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               {signatureStatus.text}
             </p>
           )}
+          <div className="rounded-control border border-border bg-surface p-3 space-y-2" data-testid="local-artifact-verifier">
+            <div className="text-label font-semibold text-text">Verify a downloaded artifact against the signed manifest</div>
+            <p className="text-caption text-muted">
+              Select a file downloaded from this manuscript. SHA-256 is computed in the browser (the file is not uploaded);
+              the digest must match the detached Ed25519+ML-DSA-65 signed manifest and pass signature verification.
+            </p>
+            <Field
+              label="Downloaded artifact file"
+              type="file"
+              disabled={artifactCheckBusy || selected.manuscript.artifacts.length === 0}
+              hint={artifactCheckBusy ? 'Hashing selected file locally…' : 'Accepts any downloaded artifact listed in the detached manifest.'}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void verifyLocalArtifact(file);
+              }}
+            />
+            {localArtifactCheck && (
+              <p role={localArtifactCheck.ok ? 'status' : 'alert'} data-testid="local-artifact-check" className={`text-caption break-all ${localArtifactCheck.ok ? 'text-success' : 'text-danger'}`}>
+                {localArtifactCheck.text}
+              </p>
+            )}
+          </div>
 
           {completeness && (
             <details className="border border-border rounded-control p-3 text-label bg-surface">

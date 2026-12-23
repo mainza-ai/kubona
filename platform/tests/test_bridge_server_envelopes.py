@@ -160,3 +160,21 @@ def test_compute_rpcs_trim_memory_on_success_and_error(monkeypatch):
     monkeypatch.setattr(server, "trim_memory", trim_boom)
     out = server.QuantumBridgeServicer().CutCircuit(_req(qasm="garbage", max_subcircuit_qubits=2), None)
     assert out.success is False
+
+def test_qec_result_contract_forces_fail_closed_claim_policy_for_all_six_kinds():
+    """WP-01 parity: every QEC result kind overrides any producer claim=true."""
+    kinds = (
+        "qec_code_eval", "qec_distance", "qec_memory_sim",
+        "qec_campaign_a", "qec_campaign_b", "qec_magic_state_search",
+    )
+    for kind in kinds:
+        out = server._enrich_qec_result_contract(
+            {"kind": kind, "success": True, "claimable": True, "hardware": True, "measured": True},
+            kind,
+        )
+        assert out["claimable"] is False, kind
+        assert out["hardware"] is False, kind
+        assert out["measured"] is True, kind
+        assert out["claim_policy_version"] == "kubona.qec.claimability/v1", kind
+        assert out["evidence_class"], kind
+        assert "hardware=false and claimable=false" in out["limitations"], kind

@@ -56,6 +56,7 @@ CLIENT_ONLY = {
     "fetchCampaignState": "delegates to fetchCampaignResult",
     "fetchJobs": "delegates to fetchJobsResult",
     "hasOperatorBearer": "transport auth helper",
+    "setRuntimeOperatorBearer": "memory-only operator bearer mutator; never persisted",
     "fetchLoops": "delegates to fetchLoopsResult",
 }
 NEXT_EXPORT_RE = re.compile(r"\nexport\s+(?:async\s+)?(?:function|const|interface|type|class)\s+")

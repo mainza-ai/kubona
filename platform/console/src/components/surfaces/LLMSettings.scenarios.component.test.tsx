@@ -4,6 +4,7 @@ import { userEvent } from 'vitest/browser';
 import React from 'react';
 import { LLMSettings } from './LLMSettings';
 import { setAuthPhase } from '@/domain/auth-state';
+import { hasOperatorBearer, setRuntimeOperatorBearer } from '@/lib/api';
 
 const ROLES = [
   'copilot', 'codesign', 'ansatz-scout', 'disconfirmation-officer', 'device-auditor',
@@ -43,19 +44,25 @@ function json(payload: unknown, status = 200) {
   };
 }
 
-function installFetch(onSave?: () => ReturnType<typeof json>, writeAllowed = true) {
-  const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
+function installFetch(
+  onSave?: () => ReturnType<typeof json>,
+  writeAllowed: boolean | ((bearer: string | null) => boolean) = true,
+) {
+  const calls: Array<{ method: string; path: string; body?: Record<string, unknown>; auth?: string }> = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
-    calls.push({ method, path: url.pathname, body });
+    const authorization = new Headers(init?.headers ?? {}).get('Authorization') || '';
+    const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7) : null;
+    calls.push({ method, path: url.pathname, body, auth: authorization });
     if (url.pathname === '/api/access') {
+      const allowed = typeof writeAllowed === 'function' ? writeAllowed(bearer) : writeAllowed;
       return json({
         mode: 'multi_lab', role: 'operator', single_lab: false, single_lab_declared: true,
         single_lab_mismatch: false, anonymous_chat: false, llm_local: false,
         llm_active_provider: 'nvidia', llm_active_local: false, cloud_llm_enabled: true,
-        campaign_create: false, auth_required: true, settings_write_allowed: writeAllowed,
+        campaign_create: false, auth_required: true, settings_write_allowed: allowed,
       });
     }
     if (url.pathname === '/api/llm/settings' && method === 'GET') return json(SETTINGS);
@@ -78,6 +85,7 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement |
 }
 
 afterEach(() => {
+  setRuntimeOperatorBearer(null);
   vi.unstubAllGlobals();
 });
 
@@ -159,5 +167,50 @@ describe('LLMSettings role configuration sweep', () => {
     await expect.poll(() => screen.container.querySelector('[data-testid="llm-peer-editing"]')?.textContent ?? '', { timeout: 5000 })
       .toContain('Another tab is editing LLM settings');
     other.close();
+  });
+
+  it('accepts a verified operator bearer in memory only, sends it on writes, and clears on unmount', async () => {
+    setAuthPhase('authenticated');
+    const calls = installFetch(undefined, (bearer) => bearer === 'op-memory-token');
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('LLM settings are read-only in this session');
+    const input = screen.getByLabelText('Operator bearer').element() as HTMLInputElement;
+    await userEvent.fill(input, 'op-memory-token');
+    await userEvent.click(screen.getByRole('button', { name: 'Use operator bearer' }).element() as HTMLButtonElement);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Operator bearer active in memory');
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/api/access' && c.auth === 'Bearer op-memory-token')).toBe(true);
+    expect(hasOperatorBearer()).toBe(true);
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      expect(key ? window.localStorage.getItem(key) ?? '' : '').not.toContain('op-memory-token');
+    }
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i);
+      expect(key ? window.sessionStorage.getItem(key) ?? '' : '').not.toContain('op-memory-token');
+    }
+    const save = buttonByText(screen.container, 'Save Settings') as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    await userEvent.click(save);
+    await expect.poll(() => calls.some((c) => c.method === 'POST' && c.path === '/api/llm/settings' && c.auth === 'Bearer op-memory-token'), { timeout: 5000 }).toBe(true);
+    await expect.poll(() => screen.container.textContent ?? '').toMatch(/persisted successfully/i);
+    await screen.unmount();
+    expect(hasOperatorBearer()).toBe(false);
+  });
+
+  it('refuses an operator bearer the backend does not accept and keeps Save disabled', async () => {
+    setAuthPhase('authenticated');
+    const calls = installFetch(undefined, () => false);
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('LLM settings are read-only in this session');
+    const input = screen.getByLabelText('Operator bearer').element() as HTMLInputElement;
+    await userEvent.fill(input, 'wrong-token');
+    await userEvent.click(screen.getByRole('button', { name: 'Use operator bearer' }).element() as HTMLButtonElement);
+    await expect.poll(() => screen.container.querySelector('[data-testid="operator-bearer-error"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('Operator bearer refused');
+    expect(hasOperatorBearer()).toBe(false);
+    const save = buttonByText(screen.container, 'Save Settings') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await screen.unmount();
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/llm/settings')).toBe(false);
   });
 });

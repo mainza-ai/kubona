@@ -406,25 +406,12 @@ def _enrich_qec_result_contract(result, kind):
     """Uniform evidence fields across all six QEC result kinds (E-08).
 
     claimable is always false for these simulator/computation results (never a
-    hardware/QPU claim); evidence_class and limitations are explicit.
+    hardware/QPU claim); evidence_class, limitations and the shared policy
+    version are explicit and forced over any producer-supplied claim flag.
     """
     if not isinstance(result, dict) or kind not in _QEC_RESULT_KINDS:
         return result
-    result.setdefault("hardware", False)
-    result.setdefault("claimable", False)
-    result.setdefault("evidence_class", {
-        "qec_code_eval": "qec_code_property_computation",
-        "qec_distance": "qec_code_distance_proof_or_bound",
-        "qec_memory_sim": "qec_simulator_memory",
-        "qec_campaign_a": "qec_simulator_campaign_code_search",
-        "qec_campaign_b": "qec_simulator_campaign_schedule_search",
-        "qec_magic_state_search": "qec_bounded_magic_state_search",
-    }.get(kind, "qec_computation"))
-    result.setdefault("limitations", (
-        "Offline/simulator QEC result: hardware=false and claimable=false. "
-        "Distance/property results are bounded computations; simulated memory LER is Stim sampling "
-        "under the declared noise model, not a QPU measurement."
-    ))
+    from kubona.qec.policy import apply_qec_claim_policy
     result.setdefault("measured", bool(result.get("measured", False)))
     if kind in ("qec_code_eval", "qec_distance"):
         # Algebraic/computational code property: record shots metadata explicitly
@@ -438,7 +425,7 @@ def _enrich_qec_result_contract(result, kind):
         result.setdefault("noise_model", "exact_stabilizer")
         result.setdefault("decoder", "exact_stabilizer_verifier")
         result.setdefault("noise", {"name": "exact_stabilizer", "p_2q": 0.0})
-    return result
+    return apply_qec_claim_policy(result, kind)
 
 
 class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):

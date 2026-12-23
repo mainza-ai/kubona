@@ -277,3 +277,57 @@ test('CommandDock ModelPicker browses providers/models and shows the auth gate, 
   expect(getSavedPayloads()).toHaveLength(0);
   expect(errors).toEqual([]);
 });
+
+test('operator bearer memory field authorizes settings writes without persistence and clears on reload', async ({ page }) => {
+  const baseState = initialSettings();
+  let savedAuth: string | null = null;
+  await installLLMHandlers(page);
+  await page.route('**/api/access', async (route) => {
+    const auth = route.request().headers()['authorization'] || '';
+    const allowed = auth === 'Bearer op-memory-token';
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        mode: 'multi_lab', role: allowed ? 'operator' : 'lab_admin',
+        single_lab: false, single_lab_declared: true, single_lab_mismatch: false,
+        anonymous_chat: false, llm_local: false, llm_active_provider: 'nvidia',
+        llm_active_local: false, cloud_llm_enabled: true, campaign_create: false,
+        auth_required: true, settings_write_allowed: allowed,
+      }),
+    });
+  });
+  await page.route('**/api/llm/settings', async (route) => {
+    const method = route.request().method();
+    if (method === 'GET') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(baseState) });
+      return;
+    }
+    savedAuth = route.request().headers()['authorization'] || '';
+    const body = JSON.parse(route.request().postData() || '{}') as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ status: 'saved', settings: { ...baseState, ...body } }),
+    });
+  });
+
+  await page.goto('/?surface=mesh&tab=settings');
+  await expect(page.getByText('LLM settings are read-only in this session')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save Settings' })).toBeDisabled();
+  await page.getByLabel('Operator bearer').fill('op-memory-token');
+  await page.getByRole('button', { name: 'Use operator bearer' }).click();
+  await expect(page.getByText(/Operator bearer active in memory/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save Settings' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Save Settings' }).click();
+  await expect(page.getByTestId('llm-save-status')).toContainText(/Settings persisted successfully/i);
+  expect(savedAuth).toBe('Bearer op-memory-token');
+  const storage = await page.evaluate(() => JSON.stringify({
+    local: { ...localStorage },
+    session: { ...sessionStorage },
+  }));
+  expect(storage).not.toContain('op-memory-token');
+  await page.reload();
+  await expect(page.getByText('LLM settings are read-only in this session')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save Settings' })).toBeDisabled();
+});

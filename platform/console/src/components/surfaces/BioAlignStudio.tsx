@@ -28,7 +28,7 @@ import { Checkbox, Field, Select, TextArea } from '@/components/ui/Forms';
 import { Disclosure } from '@/components/ui/Structure';
 import { asRecord } from '@/lib/guards';
 import { formatDecimal, formatPercent } from '@/lib/format-science';
-import { fetchJob, runExperiment } from '@/domain/research';
+import { fetchJob, generateHypotheses, runExperiment } from '@/domain/research';
 import { isTerminalJobStatus, jobStatusLabel } from '@/lib/job-status';
 import type { Job } from '@/types';
 import {
@@ -581,6 +581,9 @@ export function BioAlignStudio({
   const [falsifier, setFalsifier] = useState('');
   const [briefGeneratedAt, setBriefGeneratedAt] = useState(() => new Date().toISOString());
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [hypothesisBusy, setHypothesisBusy] = useState(false);
+  const [hypothesisStatus, setHypothesisStatus] = useState<string | null>(null);
+  const [hypothesisError, setHypothesisError] = useState<string | null>(null);
   const autoHydratedRef = useRef(false);
   const activeJobRef = useRef<Job | null>(null);
   const onRefreshJobsRef = useRef(onRefreshJobs);
@@ -603,6 +606,8 @@ export function BioAlignStudio({
     setShowAllBlocks(false);
     setFalsifier('');
     setCopyStatus(null);
+    setHypothesisStatus(null);
+    setHypothesisError(null);
   }, []);
 
   const markDraftEdited = useCallback(() => {
@@ -824,6 +829,8 @@ export function BioAlignStudio({
     setFalsifier(defaultBioFalsifier(decoded.result, decoded.result.hits[0]));
     setBriefGeneratedAt(new Date().toISOString());
     setCopyStatus(null);
+    setHypothesisStatus(null);
+    setHypothesisError(null);
     setNotice(`BioAlign ${decoded.result.mode} settled · job ${shortId(job.id)}. Computational lead only; not an experimental discovery.`);
     if (refreshList) void onRefreshJobsRef.current?.();
   }, []);
@@ -1081,6 +1088,47 @@ export function BioAlignStudio({
       setCopyStatus('Validation brief copied. It remains a local draft, not a ledger claim.');
     } catch {
       setCopyStatus('Clipboard unavailable — select the brief preview below to copy it manually.');
+    }
+  };
+
+  const handleSaveHypothesis = async () => {
+    if (!sessionId) {
+      setHypothesisError('Select a campaign session before saving a hypothesis draft.');
+      return;
+    }
+    if (!result || !activeHit) {
+      setHypothesisError('Run or load a BioAlign observation before saving a hypothesis draft.');
+      return;
+    }
+    const proposedTest = falsifier.trim();
+    if (!proposedTest) {
+      setHypothesisError('Write a proposed falsifying test before saving the hypothesis draft.');
+      return;
+    }
+    setHypothesisBusy(true);
+    setHypothesisError(null);
+    setHypothesisStatus(null);
+    const queryId = result.query?.id || activeHit.query_id || 'query';
+    const statement = `Structural similarity between query ${queryId} and target ${activeHit.target_id} (TM-score ${formatDecimal(activeHit.tm_score, 3)}, ${activeHit.aligned_residues} aligned C-alpha residues, RMSD ${formatDecimal(activeHit.rmsd, 2)} A) is a computational lead; test whether it predicts a shared function or interaction before treating it as biological evidence.`;
+    const rationale = `BioAlign computational observation only (job ${activeJob?.id ?? 'unrecorded'}; input SHA-256 ${result.input_sha256 || 'not recorded'}; claimable=false, measured=false, hardware=false, experimental_validation=${result.experimental_validation}).`;
+    const experimentHint = `mode=${result.mode}; query=${queryId}; target=${activeHit.target_id}; aligned_residues=${activeHit.aligned_residues}; tm_score=${formatDecimal(activeHit.tm_score, 4)}; input_sha256=${result.input_sha256 || 'not-recorded'}`;
+    const response = await generateHypotheses(sessionId, {
+      statement,
+      rationale,
+      falsifier: proposedTest,
+      experiment_kind: 'bio_align',
+      experiment_hint: experimentHint,
+    });
+    setHypothesisBusy(false);
+    if (!response.ok) {
+      setHypothesisError(response.error || 'Hypothesis draft refused');
+      return;
+    }
+    const saved = response.data.hypotheses?.[0];
+    if (saved) {
+      setHypothesisStatus(`Saved proposed hypothesis ${saved.id} (status ${saved.status || 'proposed'}, source ${saved.source || 'manual'}). It is a hypothesis draft, not a claim or discovery.`);
+    } else {
+      setHypothesisStatus('Hypothesis draft already exists in this session; no duplicate was written and no claim was created.');
     }
   };
 
@@ -1695,6 +1743,8 @@ export function BioAlignStudio({
                           setSelectedBlockIndex(null);
                           setSelectedResidue(null);
                           setHoveredResidue(null);
+                          setHypothesisStatus(null);
+                          setHypothesisError(null);
                           setViewMode('superposed');
                         }}
                         className="justify-between text-left"
@@ -1735,7 +1785,11 @@ export function BioAlignStudio({
                 <TextArea
                   label="Proposed falsifying test"
                   value={falsifier}
-                  onChange={(event) => setFalsifier(event.target.value)}
+                  onChange={(event) => {
+                    setFalsifier(event.target.value);
+                    setHypothesisStatus(null);
+                    setHypothesisError(null);
+                  }}
                   rows={4}
                   hint="Draft only: describe an independent experiment whose negative outcome would refute this lead."
                 />
@@ -1743,14 +1797,35 @@ export function BioAlignStudio({
                   <Button variant="secondary" size="compact" onClick={() => void handleCopyBrief()}>
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy validation brief
                   </Button>
+                  <Button
+                    variant="primary"
+                    size="compact"
+                    data-testid="bio-save-hypothesis"
+                    pending={hypothesisBusy}
+                    disabled={!sessionId || !falsifier.trim() || hypothesisBusy}
+                    onClick={() => void handleSaveHypothesis()}
+                  >
+                    <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" /> Save as hypothesis draft
+                  </Button>
                   {copyStatus && (
                     <span role="status" aria-live="polite" className="inline-flex items-center gap-1 text-caption text-label-secondary">
                       <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" /> {copyStatus}
                     </span>
                   )}
                 </div>
+                {hypothesisStatus && (
+                  <p role="status" data-testid="bio-hypothesis-status" className="rounded-inset border border-success-edge bg-success-wash px-2 py-1.5 text-caption text-success-ink">
+                    {hypothesisStatus}
+                  </p>
+                )}
+                {hypothesisError && (
+                  <p role="alert" data-testid="bio-hypothesis-error" className="text-caption text-danger-ink">
+                    {hypothesisError}
+                  </p>
+                )}
                 <p className="text-caption text-muted">
-                  The brief stays a local draft; copying it does not write a claim to the ledger or assert experimental support.
+                  The brief stays a local draft and copying it writes no claim. Save as hypothesis draft persists only a
+                  proposed hypothesis through the governed session rail; it creates no claim, discovery, or experimental finding.
                 </p>
                 <Disclosure summary="Validation brief preview">
                   <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-inset border border-border bg-canvas p-2 font-code text-caption text-label-secondary">
