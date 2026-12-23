@@ -503,7 +503,7 @@ pub fn transpile_to_native(c: &Circuit) -> Result<Circuit, String> {
 }
 
 pub mod codegen;
-pub use codegen::{analyze_circuit, emit_llvm_ir, QirAnalysisSummary};
+pub use codegen::{analyze_circuit, emit_llvm_ir, emit_llvm_ir_opaque, QirAnalysisSummary};
 
 impl fmt::Display for Circuit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -577,6 +577,11 @@ mod tests {
         assert!(text.contains("@__quantum__qis__cnot__body"));
         assert!(text.contains("@__quantum__rt__qubit_allocate"));
         assert!(text.contains("@__quantum__rt__record_output"));
+        let opaque = emit_llvm_ir_opaque(&c).unwrap();
+        assert!(!opaque.contains("%Qubit*"));
+        assert!(!opaque.contains("%Result*"));
+        assert!(opaque.contains("declare ptr @__quantum__rt__qubit_allocate()"));
+        assert!(opaque.contains("@__quantum__qis__cnot__body(ptr %q0, ptr %q1)"));
     }
 
     #[test]

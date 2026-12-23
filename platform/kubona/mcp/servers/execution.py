@@ -6,6 +6,15 @@ get_result, run_zne_job (first mitigation), session_status, close_session.
 
 from __future__ import annotations
 
+from kubona.mcp.schemas import (
+    JobResultPayload,
+    JobStatusResult,
+    JobSubmitResult,
+    ProviderRegistryResult,
+    SessionStatusResult,
+    ZNEJobResult,
+)
+
 import asyncio
 import json
 import math
@@ -451,7 +460,7 @@ def submit_qubo_job(qubo_matrix: list[list[float]] | str, n_samples: int = 64,
                     idempotency_key: str | None = None,
                     idempotency_body_hash: str | None = None,
                     approval_id: str | None = None,
-                    caller: dict | None = None) -> dict[str, Any]:
+                    caller: dict | None = None) -> JobSubmitResult:
     """Submit a QUBO matrix to the annealing provider (`dwave-annealing`).
 
     Supports credential-free local solving (exact enumeration for n<=16,
@@ -701,7 +710,7 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
                idempotency_key: str | None = None,
                idempotency_body_hash: str | None = None,
                approval_id: str | None = None,
-               caller: dict | None = None) -> dict[str, Any]:
+               caller: dict | None = None) -> JobSubmitResult:
     """Submit a circuit through the cost-governance gate, threaded to a session.
 
     Plane discipline (E-01): with the authoritative Go plane configured, the
@@ -1073,7 +1082,7 @@ def _submit_job_local(circuit_qasm: str, provider: str = "local-simulator", shot
     return out
 
 
-def submit_job_with_provider_lease(*args, provider_lease_id: str = "", **kwargs) -> dict[str, Any]:
+def submit_job_with_provider_lease(*args, provider_lease_id: str = "", **kwargs) -> JobSubmitResult:
     """Internal bridge entry: bind a short-lived provider lease to the local
     execution rail without adding a lease-id parameter to the MCP tool schema.
 
@@ -1147,7 +1156,7 @@ def _refresh_deferred_hardware_job(job):
     return job, None
 
 
-def get_job_status(job_id: str, caller: dict | None = None) -> dict[str, Any]:
+def get_job_status(job_id: str, caller: dict | None = None) -> JobStatusResult:
     """Status read comes from the PERSISTED store (survives restart).
     When a running hardware job carries a pinned `hardware_job_id`, polls
     the vendor SDK non-blockingly to advance terminal state.
@@ -1219,7 +1228,7 @@ def get_job_status(job_id: str, caller: dict | None = None) -> dict[str, Any]:
     return out
 
 
-def get_result(job_id: str, caller: dict | None = None) -> dict[str, Any]:
+def get_result(job_id: str, caller: dict | None = None) -> JobResultPayload:
     """Ownership-gated like get_job_status (unknown and unowned share the
     envelope; gated before poll/settle)."""
     plane = go_plane.resolve_plane()
@@ -1265,7 +1274,7 @@ def get_result(job_id: str, caller: dict | None = None) -> dict[str, Any]:
     return out
 
 
-def cancel_job(job_id: str, caller: dict | None = None) -> dict[str, Any]:
+def cancel_job(job_id: str, caller: dict | None = None) -> JobStatusResult:
     """Cancel a queued/running job and attempt vendor recall.
 
     Ownership-gated before the fence, vendor recall, and refund: unowned
@@ -1375,7 +1384,7 @@ def cancel_job(job_id: str, caller: dict | None = None) -> dict[str, Any]:
     return out
 
 
-def request_provider_recall(job_id: str, caller: dict | None = None) -> dict[str, Any]:
+def request_provider_recall(job_id: str, caller: dict | None = None) -> JobStatusResult:
     """Vendor-side recall for a Kubona job (R-33). Cooperative fence first
     (always applies); then, if the job's meta carries a hardware_job_id
     pinned at dispatch, the provider's cancel() is attempted. Recall is
@@ -1434,7 +1443,7 @@ def request_provider_recall(job_id: str, caller: dict | None = None) -> dict[str
 
 
 def run_zne_job(circuit_qasm: str, shots: int = 8000, noise_rate: float = 0.02,
-                scales: str = "1,3,5", seed: int = 7) -> dict[str, Any]:
+                scales: str = "1,3,5", seed: int = 7) -> ZNEJobResult:
     """First mitigation: run ZNE (unitary folding + Richardson) on a circuit.
 
     Returns raw vs. mitigated expectation of Z on qubit 0 — the eval harness's
@@ -1462,7 +1471,7 @@ def run_zne_job(circuit_qasm: str, shots: int = 8000, noise_rate: float = 0.02,
 
 
 def session_status(session_id: str, jobs_limit: int = 100,
-                   caller: dict | None = None) -> dict[str, Any]:
+                   caller: dict | None = None) -> SessionStatusResult:
     """Session state with a bounded job-id page.
 
     The store may accumulate thousands of job ids; returning them all is an
@@ -1494,7 +1503,7 @@ def session_status(session_id: str, jobs_limit: int = 100,
     return out
 
 
-def close_session(session_id: str, caller: dict | None = None) -> dict[str, Any]:
+def close_session(session_id: str, caller: dict | None = None) -> SessionStatusResult:
     """Close a session.
 
     Ownership-gated: unowned sessions return the unknown envelope (no
@@ -1518,7 +1527,7 @@ def close_session(session_id: str, caller: dict | None = None) -> dict[str, Any]
         return {"ok": False, "error": f"unknown session_id {session_id!r}"}
 
 
-def list_provider_registry() -> dict[str, Any]:
+def list_provider_registry() -> ProviderRegistryResult:
     reg = {}
     for name, cap in list_providers().items():
         reg[name] = {"modality": cap.modality.value, "status": cap.status, "pricing": cap.pricing.model}

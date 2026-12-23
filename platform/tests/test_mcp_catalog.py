@@ -91,5 +91,7 @@ def test_catalog_declares_output_schema_for_every_tool():
     assert len(doc["tools"]) == 96
     missing = [f"{t.get('server')}/{t.get('name')}" for t in doc["tools"]
                if not isinstance(t.get("outputSchema"), dict)
-               or t["outputSchema"].get("type") != "object"]
-    assert not missing, f"tools without object outputSchema: {missing}"
+               or t["outputSchema"].get("type") != "object"
+               or not isinstance(t["outputSchema"].get("properties"), dict)
+               or len(t["outputSchema"]["properties"]) < 4]
+    assert not missing, f"tools without typed object outputSchema properties: {missing}"

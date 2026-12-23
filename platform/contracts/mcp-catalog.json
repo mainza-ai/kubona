@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "3a0baba38d2fe0577a8e894b287911327d0f2de3331f82ae00171257c883013e",
+  "digest": "62166b35be3a810d000568e4612c5d06da1a047a12774a10da044787d3d1348a",
   "tools": [
     {
       "name": "compile_circuit",
@@ -50,7 +50,50 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "compile_circuitDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "selected_passes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Passes",
+            "type": "array"
+          },
+          "equivalence": {
+            "additionalProperties": true,
+            "title": "Equivalence",
+            "type": "object"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          },
+          "compiled_qasm": {
+            "title": "Compiled Qasm",
+            "type": "string"
+          }
+        },
+        "title": "CompileCircuitResult",
         "type": "object"
       },
       "server": "compiler",
@@ -80,7 +123,52 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "lower_circuitDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "circuit_name": {
+            "title": "Circuit Name",
+            "type": "string"
+          },
+          "num_qubits": {
+            "title": "Num Qubits",
+            "type": "integer"
+          },
+          "qir_text": {
+            "title": "Qir Text",
+            "type": "string"
+          },
+          "native_gate_count": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Native Gate Count",
+            "type": "object"
+          },
+          "warning": {
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "title": "LowerCircuitResult",
         "type": "object"
       },
       "server": "compiler",
@@ -110,7 +198,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "transpile_circuitDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "circuit_name": {
+            "title": "Circuit Name",
+            "type": "string"
+          },
+          "num_qubits": {
+            "title": "Num Qubits",
+            "type": "integer"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
+          },
+          "circuit_hash": {
+            "title": "Circuit Hash",
+            "type": "string"
+          },
+          "canonical_qasm": {
+            "title": "Canonical Qasm",
+            "type": "string"
+          }
+        },
+        "title": "TranspileCircuitResult",
         "type": "object"
       },
       "server": "compiler",
@@ -165,7 +291,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "kill_loopDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "loop_id": {
+            "title": "Loop Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant": {
+            "title": "Tenant",
+            "type": "string"
+          }
+        },
+        "title": "LoopControlResult",
         "type": "object"
       },
       "server": "control",
@@ -214,7 +370,33 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "list_loopsDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "loops": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Loops",
+            "type": "array"
+          }
+        },
+        "title": "LoopListResult",
         "type": "object"
       },
       "server": "control",
@@ -268,7 +450,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "loop_statusDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "loop_id": {
+            "title": "Loop Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "heartbeat_at": {
+            "title": "Heartbeat At",
+            "type": "string"
+          },
+          "tenant": {
+            "title": "Tenant",
+            "type": "string"
+          }
+        },
+        "title": "LoopStatusResult",
         "type": "object"
       },
       "server": "control",
@@ -323,7 +543,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "pause_loopDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "loop_id": {
+            "title": "Loop Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant": {
+            "title": "Tenant",
+            "type": "string"
+          }
+        },
+        "title": "LoopControlResult",
         "type": "object"
       },
       "server": "control",
@@ -389,7 +639,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "register_loopDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "loop_id": {
+            "title": "Loop Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant": {
+            "title": "Tenant",
+            "type": "string"
+          }
+        },
+        "title": "LoopControlResult",
         "type": "object"
       },
       "server": "control",
@@ -444,7 +724,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "resume_loopDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "loop_id": {
+            "title": "Loop Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant": {
+            "title": "Tenant",
+            "type": "string"
+          }
+        },
+        "title": "LoopControlResult",
         "type": "object"
       },
       "server": "control",
@@ -480,7 +790,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "step_loopDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "loop_id": {
+            "title": "Loop Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "title": "Step",
+            "type": "integer"
+          },
+          "should_run": {
+            "title": "Should Run",
+            "type": "boolean"
+          }
+        },
+        "title": "LoopStepResult",
         "type": "object"
       },
       "server": "control",
@@ -537,7 +881,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "approve_approvalDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "ledger_record_hash": {
+            "title": "Ledger Record Hash",
+            "type": "string"
+          }
+        },
+        "title": "ApprovalTransitionResult",
         "type": "object"
       },
       "server": "cost",
@@ -598,7 +972,38 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "codesign_claimDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "claim": {
+            "additionalProperties": true,
+            "title": "Claim",
+            "type": "object"
+          },
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "title": "CodesignClaimResult",
         "type": "object"
       },
       "server": "cost",
@@ -656,7 +1061,51 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "codesign_evaluateDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "http_status": {
+            "title": "Http Status",
+            "type": "integer"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "title": "Metrics",
+            "type": "object"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          }
+        },
+        "title": "CodesignRunResult",
         "type": "object"
       },
       "server": "cost",
@@ -693,7 +1142,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "codesign_frontierDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "pareto": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pareto",
+            "type": "array"
+          },
+          "archive": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Archive",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "title": "CodesignFrontierResult",
         "type": "object"
       },
       "server": "cost",
@@ -774,7 +1261,51 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "codesign_rerunDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "http_status": {
+            "title": "Http Status",
+            "type": "integer"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "title": "Metrics",
+            "type": "object"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          }
+        },
+        "title": "CodesignRunResult",
         "type": "object"
       },
       "server": "cost",
@@ -811,7 +1342,49 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "codesign_specDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "spec_kind": {
+            "title": "Spec Kind",
+            "type": "string"
+          },
+          "num_qubits": {
+            "title": "Num Qubits",
+            "type": "integer"
+          },
+          "inputs": {
+            "title": "Inputs",
+            "type": "integer"
+          },
+          "outputs": {
+            "title": "Outputs",
+            "type": "integer"
+          },
+          "ancillas": {
+            "title": "Ancillas",
+            "type": "integer"
+          },
+          "exhaustive_domain_size": {
+            "title": "Exhaustive Domain Size",
+            "type": "integer"
+          }
+        },
+        "title": "CodesignSpecResult",
         "type": "object"
       },
       "server": "cost",
@@ -844,7 +1417,51 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "codesign_verifyDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "http_status": {
+            "title": "Http Status",
+            "type": "integer"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": true,
+            "title": "Metrics",
+            "type": "object"
+          },
+          "receipt": {
+            "additionalProperties": true,
+            "title": "Receipt",
+            "type": "object"
+          }
+        },
+        "title": "CodesignRunResult",
         "type": "object"
       },
       "server": "cost",
@@ -892,7 +1509,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "create_sessionDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "budget_ceiling_usd": {
+            "title": "Budget Ceiling Usd",
+            "type": "number"
+          },
+          "authoritative": {
+            "title": "Authoritative",
+            "type": "boolean"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "SessionCreateResult",
         "type": "object"
       },
       "server": "cost",
@@ -944,7 +1595,42 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "estimate_costDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "preflight_ok": {
+            "title": "Preflight Ok",
+            "type": "boolean"
+          },
+          "estimate": {
+            "additionalProperties": true,
+            "title": "Estimate",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "CostEstimateResult",
         "type": "object"
       },
       "server": "cost",
@@ -980,7 +1666,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "hold_approvalDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "ledger_record_hash": {
+            "title": "Ledger Record Hash",
+            "type": "string"
+          }
+        },
+        "title": "ApprovalTransitionResult",
         "type": "object"
       },
       "server": "cost",
@@ -1016,7 +1732,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "quote_paymentDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "quote_id": {
+            "title": "Quote Id",
+            "type": "string"
+          },
+          "amount_usd": {
+            "title": "Amount Usd",
+            "type": "number"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "title": "PaymentQuoteResult",
         "type": "object"
       },
       "server": "cost",
@@ -1057,7 +1807,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "reject_approvalDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "ledger_record_hash": {
+            "title": "Ledger Record Hash",
+            "type": "string"
+          }
+        },
+        "title": "ApprovalTransitionResult",
         "type": "object"
       },
       "server": "cost",
@@ -1098,7 +1878,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "request_approvalDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "ledger_record_hash": {
+            "title": "Ledger Record Hash",
+            "type": "string"
+          }
+        },
+        "title": "ApprovalTransitionResult",
         "type": "object"
       },
       "server": "cost",
@@ -1129,7 +1939,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "session_burn_rateDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "spent_usd": {
+            "title": "Spent Usd",
+            "type": "number"
+          },
+          "ceiling_usd": {
+            "title": "Ceiling Usd",
+            "type": "number"
+          },
+          "burn_rate_usd_per_min": {
+            "title": "Burn Rate Usd Per Min",
+            "type": "number"
+          }
+        },
+        "title": "BurnRateResult",
         "type": "object"
       },
       "server": "cost",
@@ -1169,7 +2013,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "verify_paymentDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "quote_id": {
+            "title": "Quote Id",
+            "type": "string"
+          },
+          "receipt_hash": {
+            "title": "Receipt Hash",
+            "type": "string"
+          }
+        },
+        "title": "PaymentVerifyResult",
         "type": "object"
       },
       "server": "cost",
@@ -1206,7 +2080,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "explain_findingDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "finding_id": {
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "remediation": {
+            "title": "Remediation",
+            "type": "string"
+          },
+          "llm_enriched": {
+            "title": "Llm Enriched",
+            "type": "boolean"
+          }
+        },
+        "title": "CryptoExplainFindingResult",
         "type": "object"
       },
       "server": "crypto_audit",
@@ -1227,7 +2135,42 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "export_cbomDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "cbom_path": {
+            "title": "Cbom Path",
+            "type": "string"
+          },
+          "cbom_sha256": {
+            "title": "Cbom Sha256",
+            "type": "string"
+          },
+          "component_count": {
+            "title": "Component Count",
+            "type": "integer"
+          },
+          "cbom": {
+            "additionalProperties": true,
+            "title": "Cbom",
+            "type": "object"
+          }
+        },
+        "title": "CryptoCBOMResult",
         "type": "object"
       },
       "server": "crypto_audit",
@@ -1248,7 +2191,58 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "policy_summaryDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "policy_path": {
+            "title": "Policy Path",
+            "type": "string"
+          },
+          "policy_sha256": {
+            "title": "Policy Sha256",
+            "type": "string"
+          },
+          "current_policy_matches": {
+            "title": "Current Policy Matches",
+            "type": "boolean"
+          },
+          "approved": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approved",
+            "type": "array"
+          },
+          "forbidden": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Forbidden",
+            "type": "array"
+          },
+          "metadata_required": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metadata Required",
+            "type": "array"
+          }
+        },
+        "title": "CryptoPolicySummaryResult",
         "type": "object"
       },
       "server": "crypto_audit",
@@ -1287,7 +2281,34 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "scan_repoDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "report": {
+            "additionalProperties": true,
+            "title": "Report",
+            "type": "object"
+          },
+          "findings_count": {
+            "title": "Findings Count",
+            "type": "integer"
+          }
+        },
+        "title": "CryptoScanResult",
         "type": "object"
       },
       "server": "crypto_audit",
@@ -1331,7 +2352,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "verify_reportDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "alg": {
+            "title": "Alg",
+            "type": "string"
+          },
+          "report_sha256": {
+            "title": "Report Sha256",
+            "type": "string"
+          }
+        },
+        "title": "CryptoVerifyReportResult",
         "type": "object"
       },
       "server": "crypto_audit",
@@ -1373,7 +2424,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "cancel_jobDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "settled_usd": {
+            "title": "Settled Usd",
+            "type": "number"
+          }
+        },
+        "title": "JobStatusResult",
         "type": "object"
       },
       "server": "execution",
@@ -1417,7 +2506,49 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "close_sessionDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "spent_usd": {
+            "title": "Spent Usd",
+            "type": "number"
+          },
+          "budget_ceiling_usd": {
+            "title": "Budget Ceiling Usd",
+            "type": "number"
+          },
+          "jobs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "title": "SessionStatusResult",
         "type": "object"
       },
       "server": "execution",
@@ -1460,7 +2591,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "get_job_statusDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "settled_usd": {
+            "title": "Settled Usd",
+            "type": "number"
+          }
+        },
+        "title": "JobStatusResult",
         "type": "object"
       },
       "server": "execution",
@@ -1503,7 +2672,50 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "get_resultDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "settled": {
+            "additionalProperties": true,
+            "title": "Settled",
+            "type": "object"
+          }
+        },
+        "title": "JobResultPayload",
         "type": "object"
       },
       "server": "execution",
@@ -1525,7 +2737,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "list_provider_registryDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "title": "ProviderRegistryResult",
         "type": "object"
       },
       "server": "execution",
@@ -1574,7 +2816,48 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_zne_jobDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "extrapolated_value": {
+            "title": "Extrapolated Value",
+            "type": "number"
+          },
+          "raw_value": {
+            "title": "Raw Value",
+            "type": "number"
+          },
+          "scales": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Scales",
+            "type": "array"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          }
+        },
+        "title": "ZNEJobResult",
         "type": "object"
       },
       "server": "execution",
@@ -1623,7 +2906,49 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "session_statusDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "spent_usd": {
+            "title": "Spent Usd",
+            "type": "number"
+          },
+          "budget_ceiling_usd": {
+            "title": "Budget Ceiling Usd",
+            "type": "number"
+          },
+          "jobs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "title": "SessionStatusResult",
         "type": "object"
       },
       "server": "execution",
@@ -1788,7 +3113,50 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "submit_jobDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "reserved_usd": {
+            "title": "Reserved Usd",
+            "type": "number"
+          },
+          "fidelity_gate": {
+            "additionalProperties": true,
+            "title": "Fidelity Gate",
+            "type": "object"
+          }
+        },
+        "title": "JobSubmitResult",
         "type": "object"
       },
       "server": "execution",
@@ -1959,7 +3327,50 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "submit_qubo_jobDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "reserved_usd": {
+            "title": "Reserved Usd",
+            "type": "number"
+          },
+          "fidelity_gate": {
+            "additionalProperties": true,
+            "title": "Fidelity Gate",
+            "type": "object"
+          }
+        },
+        "title": "JobSubmitResult",
         "type": "object"
       },
       "server": "execution",
@@ -1992,7 +3403,43 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_get_author_contextDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureRecordResult",
         "type": "object"
       },
       "server": "literature",
@@ -2021,7 +3468,46 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_get_benchmark_resultsDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureListResult",
         "type": "object"
       },
       "server": "literature",
@@ -2050,7 +3536,43 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_get_directionDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureRecordResult",
         "type": "object"
       },
       "server": "literature",
@@ -2084,7 +3606,46 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_get_direction_papersDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureListResult",
         "type": "object"
       },
       "server": "literature",
@@ -2113,7 +3674,43 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_get_hypothesisDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureRecordResult",
         "type": "object"
       },
       "server": "literature",
@@ -2142,7 +3739,43 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_get_paperDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureRecordResult",
         "type": "object"
       },
       "server": "literature",
@@ -2171,7 +3804,46 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_get_paper_benchmarksDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureListResult",
         "type": "object"
       },
       "server": "literature",
@@ -2200,7 +3872,43 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_get_resourceDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "record": {
+            "additionalProperties": true,
+            "title": "Record",
+            "type": "object"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureRecordResult",
         "type": "object"
       },
       "server": "literature",
@@ -2239,7 +3947,50 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_searchDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "results": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureSearchResult",
         "type": "object"
       },
       "server": "literature",
@@ -2273,7 +4024,50 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "literature_search_benchmarksDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "cached": {
+            "title": "Cached",
+            "type": "boolean"
+          },
+          "results": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          }
+        },
+        "title": "LiteratureSearchResult",
         "type": "object"
       },
       "server": "literature",
@@ -2342,7 +4136,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "query_recordsDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "title": "ProvenanceQueryResult",
         "type": "object"
       },
       "server": "provenance",
@@ -2402,7 +4226,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "write_recordDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "entry_hash": {
+            "title": "Entry Hash",
+            "type": "string"
+          },
+          "prev_hash": {
+            "title": "Prev Hash",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          }
+        },
+        "title": "ProvenanceWriteResult",
         "type": "object"
       },
       "server": "provenance",
@@ -2479,7 +4337,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "audit_chemistry_circuitDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "findings": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "circuit_sha256": {
+            "title": "Circuit Sha256",
+            "type": "string"
+          }
+        },
+        "title": "ChemistryCircuitAuditResult",
         "type": "object"
       },
       "server": "science",
@@ -2527,7 +4419,46 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "build_chemistry_publicationDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "bundle_sha256": {
+            "title": "Bundle Sha256",
+            "type": "string"
+          },
+          "ro_crate_profile": {
+            "title": "Ro Crate Profile",
+            "type": "string"
+          },
+          "signed": {
+            "title": "Signed",
+            "type": "boolean"
+          },
+          "self_verified": {
+            "title": "Self Verified",
+            "type": "boolean"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryPublicationResult",
         "type": "object"
       },
       "server": "science",
@@ -2580,7 +4511,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "check_active_space_consistencyDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -2648,7 +4639,46 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "compare_chemistry_costDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "logical_qubits": {
+            "title": "Logical Qubits",
+            "type": "integer"
+          },
+          "t_count": {
+            "title": "T Count",
+            "type": "integer"
+          },
+          "estimated_runtime_s": {
+            "title": "Estimated Runtime S",
+            "type": "number"
+          },
+          "classical_sufficient": {
+            "title": "Classical Sufficient",
+            "type": "boolean"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryResourceEstimateResult",
         "type": "object"
       },
       "server": "science",
@@ -2729,7 +4759,46 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "estimate_chemistry_resourcesDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "logical_qubits": {
+            "title": "Logical Qubits",
+            "type": "integer"
+          },
+          "t_count": {
+            "title": "T Count",
+            "type": "integer"
+          },
+          "estimated_runtime_s": {
+            "title": "Estimated Runtime S",
+            "type": "number"
+          },
+          "classical_sufficient": {
+            "title": "Classical Sufficient",
+            "type": "boolean"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryResourceEstimateResult",
         "type": "object"
       },
       "server": "science",
@@ -2777,7 +4846,46 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "export_chemistryDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "format": {
+            "title": "Format",
+            "type": "string"
+          },
+          "content_sha256": {
+            "title": "Content Sha256",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "artifact_id": {
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryExportResult",
         "type": "object"
       },
       "server": "science",
@@ -2855,7 +4963,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "fit_chemistry_mlipDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -2913,7 +5081,42 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "get_chemistry_bundleDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "manifest_sha256": {
+            "title": "Manifest Sha256",
+            "type": "string"
+          },
+          "bundle_b64": {
+            "title": "Bundle B64",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryBundleResult",
         "type": "object"
       },
       "server": "science",
@@ -2987,7 +5190,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "get_classical_anchorDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "molecule": {
+            "title": "Molecule",
+            "type": "string"
+          },
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "rhf_energy": {
+            "title": "Rhf Energy",
+            "type": "number"
+          },
+          "fci_energy": {
+            "title": "Fci Energy",
+            "type": "number"
+          },
+          "anchor_source": {
+            "title": "Anchor Source",
+            "type": "string"
+          }
+        },
+        "title": "ClassicalAnchorResult",
         "type": "object"
       },
       "server": "science",
@@ -3023,7 +5264,49 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "get_research_graphDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "nodes": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "next_seq": {
+            "title": "Next Seq",
+            "type": "integer"
+          }
+        },
+        "title": "ResearchGraphResult",
         "type": "object"
       },
       "server": "science",
@@ -3055,7 +5338,42 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "get_session_autonomyDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "autonomy": {
+            "additionalProperties": true,
+            "title": "Autonomy",
+            "type": "object"
+          },
+          "pending_approvals": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Pending Approvals",
+            "type": "array"
+          }
+        },
+        "title": "SessionAutonomyResult",
         "type": "object"
       },
       "server": "science",
@@ -3087,7 +5405,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "list_hypothesesDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "hypotheses": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Hypotheses",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "title": "HypothesisListResult",
         "type": "object"
       },
       "server": "science",
@@ -3119,7 +5471,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "plan_discoveryDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "DiscoveryPlanResult",
         "type": "object"
       },
       "server": "science",
@@ -3181,7 +5571,38 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "propose_hypothesisDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "hypothesis": {
+            "additionalProperties": true,
+            "title": "Hypothesis",
+            "type": "object"
+          },
+          "hypothesis_id": {
+            "title": "Hypothesis Id",
+            "type": "string"
+          }
+        },
+        "title": "HypothesisRecordResult",
         "type": "object"
       },
       "server": "science",
@@ -3229,7 +5650,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "recall_memoryDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "memories": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Memories",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "title": "MemoryRecallResult",
         "type": "object"
       },
       "server": "science",
@@ -3262,7 +5717,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "replay_chemistry_resultDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3308,7 +5823,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "retain_memoryDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "stored": {
+            "title": "Stored",
+            "type": "boolean"
+          }
+        },
+        "title": "MemoryRetainResult",
         "type": "object"
       },
       "server": "science",
@@ -3366,7 +5911,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chem_bio_leadDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3458,7 +6063,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chemistry_aimdDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3500,7 +6165,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chemistry_harnessDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3532,7 +6257,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chemistry_nmrDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3564,7 +6349,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chemistry_pbc_dftDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3596,7 +6441,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chemistry_plane_wave_dftDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3643,7 +6548,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chemistry_qpeDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3690,7 +6655,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chemistry_qseDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3745,7 +6770,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_chemistry_worker_batchDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3787,7 +6872,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_classical_challengerDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -3847,7 +6992,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_discoveryDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "DiscoveryPlanResult",
         "type": "object"
       },
       "server": "science",
@@ -3919,7 +7102,58 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_experimentDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          }
+        },
+        "title": "ExperimentRunResult",
         "type": "object"
       },
       "server": "science",
@@ -4002,7 +7236,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_fragment_embeddingDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -4076,7 +7370,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_qec_chemistryDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -4143,7 +7497,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_skqdDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -4207,7 +7621,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_sqdriftDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -4244,7 +7718,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "run_vibrational_analysisDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -4280,7 +7814,45 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "screen_chemistry_safetyDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistrySafetyResult",
         "type": "object"
       },
       "server": "science",
@@ -4321,7 +7893,67 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "select_active_spaceDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "provenance_schema": {
+            "title": "Provenance Schema",
+            "type": "string"
+          },
+          "problem_hash": {
+            "title": "Problem Hash",
+            "type": "string"
+          },
+          "claimable": {
+            "title": "Claimable",
+            "type": "boolean"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "boolean"
+          },
+          "hardware": {
+            "title": "Hardware",
+            "type": "boolean"
+          },
+          "evidence_class": {
+            "title": "Evidence Class",
+            "type": "string"
+          },
+          "result": {
+            "additionalProperties": true,
+            "title": "Result",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryRunResult",
         "type": "object"
       },
       "server": "science",
@@ -4371,7 +8003,42 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "verify_chemistry_publicationDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "signature_valid": {
+            "title": "Signature Valid",
+            "type": "boolean"
+          },
+          "bundle_sha256": {
+            "title": "Bundle Sha256",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "ChemistryPublicationVerifyResult",
         "type": "object"
       },
       "server": "science",
@@ -4407,7 +8074,46 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "verify_manuscriptDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "manuscript_id": {
+            "title": "Manuscript Id",
+            "type": "string"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          },
+          "issues": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "checks": {
+            "additionalProperties": true,
+            "title": "Checks",
+            "type": "object"
+          }
+        },
+        "title": "ManuscriptVerifyResult",
         "type": "object"
       },
       "server": "science",
@@ -4465,7 +8171,42 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "world_anchorDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "WorldWriteResult",
         "type": "object"
       },
       "server": "world",
@@ -4514,7 +8255,42 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "world_gazeDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "WorldWriteResult",
         "type": "object"
       },
       "server": "world",
@@ -4562,7 +8338,42 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "world_handoffDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "integer"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "WorldWriteResult",
         "type": "object"
       },
       "server": "world",
@@ -4599,7 +8410,47 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "world_lookDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "camera": {
+            "additionalProperties": true,
+            "title": "Camera",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          }
+        },
+        "title": "WorldLookResult",
         "type": "object"
       },
       "server": "world",
@@ -4638,7 +8489,52 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "world_probeDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "target_system": {
+            "title": "Target System",
+            "type": "string"
+          },
+          "task_type": {
+            "title": "Task Type",
+            "type": "string"
+          },
+          "estimated_cost_usd": {
+            "title": "Estimated Cost Usd",
+            "type": "number"
+          },
+          "will_execute": {
+            "title": "Will Execute",
+            "type": "boolean"
+          },
+          "requires": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Requires",
+            "type": "array"
+          }
+        },
+        "title": "WorldProbeResult",
         "type": "object"
       },
       "server": "world",
@@ -4672,7 +8568,41 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "world_replayDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "trajectory": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Trajectory",
+            "type": "array"
+          }
+        },
+        "title": "WorldReplayResult",
         "type": "object"
       },
       "server": "world",
@@ -4712,7 +8642,37 @@
       },
       "outputSchema": {
         "additionalProperties": true,
-        "title": "world_summonDictOutput",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "error_code": {
+            "title": "Error Code",
+            "type": "string"
+          },
+          "authoritative_plane": {
+            "title": "Authoritative Plane",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "suppressed": {
+            "title": "Suppressed",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "WorldSummonResult",
         "type": "object"
       },
       "server": "world",

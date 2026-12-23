@@ -9,6 +9,7 @@ const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024;
 
 fn main() {
     let mut json_mode = false;
+    let mut opaque_pointers = false;
     let mut file_path = None;
 
     // W1.5: unknown flags refuse (usage error) instead of silently ignored.
@@ -16,17 +17,18 @@ fn main() {
         match arg.as_str() {
             "--json" => json_mode = true,
             "--llvm" => json_mode = false,
+            "--opaque-pointers" => opaque_pointers = true,
             other if !other.starts_with("--") => {
                 if file_path.is_some() {
                     eprintln!("unexpected extra argument: {other}");
-                    eprintln!("usage: qir-core [--json] [--llvm] [file.qasm]");
+                    eprintln!("usage: qir-core [--json] [--llvm] [--opaque-pointers] [file.qasm]");
                     std::process::exit(2);
                 }
                 file_path = Some(other.to_string());
             }
             other => {
                 eprintln!("unknown flag: {other}");
-                eprintln!("usage: qir-core [--json] [--llvm] [file.qasm]");
+                eprintln!("usage: qir-core [--json] [--llvm] [--opaque-pointers] [file.qasm]");
                 std::process::exit(2);
             }
         }
@@ -78,8 +80,16 @@ fn main() {
         Err(e) => { eprintln!("transpile error: {e}"); std::process::exit(1); }
     };
 
+    let emit_ir = |c: &qir_core::Circuit| -> Result<String, String> {
+        if opaque_pointers {
+            qir_core::emit_llvm_ir_opaque(c)
+        } else {
+            qir_core::emit_llvm_ir(c)
+        }
+    };
+
     if json_mode {
-        let ir = match qir_core::emit_llvm_ir(&native) {
+        let ir = match emit_ir(&native) {
             Ok(ir) => ir,
             Err(e) => { eprintln!("lowering error: {e}"); std::process::exit(1); }
         };
@@ -114,7 +124,7 @@ fn main() {
             json_escape(&ir),
         );
     } else {
-        match qir_core::emit_llvm_ir(&native) {
+        match emit_ir(&native) {
             Ok(ir) => print!("{ir}"),
             Err(e) => { eprintln!("lowering error: {e}"); std::process::exit(1); }
         }

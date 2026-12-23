@@ -6,6 +6,11 @@ agent-queryable MCP resource: write_record / query_records (+ best aggregation).
 
 from __future__ import annotations
 
+from kubona.mcp.schemas import (
+    ProvenanceQueryResult,
+    ProvenanceWriteResult,
+)
+
 from typing import Any
 
 import asyncio
@@ -73,7 +78,7 @@ def _resolve_write_label(label: str | None, caller: dict | None) -> str | None:
 
 
 def write_record(kind: str, payload: dict, label: str | None = None,
-                 caller: dict | None = None) -> dict[str, Any]:
+                 caller: dict | None = None) -> ProvenanceWriteResult:
     """Append an immutable, content-addressed record to the provenance ledger.
 
     `label` is "public" or omitted (defaults to the ledger's lab tenant).
@@ -115,7 +120,7 @@ def write_record(kind: str, payload: dict, label: str | None = None,
 
 def query_records(kind: str | None = None, requester: str | None = None,
                    limit: int = 100, offset: int = 0,
-                   caller: dict | None = None) -> dict[str, Any]:
+                   caller: dict | None = None) -> ProvenanceQueryResult:
     """Query ledger records with pre-serialization readership enforcement.
 
     Scoped to the injected `caller` identity when present (a differing

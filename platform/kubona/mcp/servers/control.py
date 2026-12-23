@@ -18,6 +18,13 @@ loop reporting to itself, authorized by possession of the unguessable loop_id
 
 from __future__ import annotations
 
+from kubona.mcp.schemas import (
+    LoopControlResult,
+    LoopListResult,
+    LoopStatusResult,
+    LoopStepResult,
+)
+
 from typing import Any
 
 import asyncio
@@ -52,7 +59,7 @@ def _cross_tenant_refused(detail: str) -> dict[str, Any]:
 
 def register_loop(name: str, session_id: str, total_steps: int = 100,
                   tenant: str | None = None,
-                  caller: dict | None = None) -> dict[str, Any]:
+                  caller: dict | None = None) -> LoopControlResult:
     """A running loop announces itself to the control plane (the harness calls this).
 
     Gateway-injected `caller` governs; a differing tenant/requester refuses.
@@ -72,7 +79,7 @@ def register_loop(name: str, session_id: str, total_steps: int = 100,
     return {"ok": True, "loop_id": h.loop_id, "status": h.status, "tenant": h.tenant}
 
 
-def step_loop(loop_id: str, step_desc: str) -> dict[str, Any]:
+def step_loop(loop_id: str, step_desc: str) -> LoopStepResult:
     """A loop reports progress; returns should_run=False when paused/killed."""
     plane = go_plane.resolve_plane()
     if plane == go_plane.PLANE_GO:
@@ -95,7 +102,7 @@ def _effective_requester(requester: str | None,
 
 
 def list_loops(requester: str | None = None,
-               caller: dict | None = None) -> dict[str, Any]:
+               caller: dict | None = None) -> LoopListResult:
     plane = go_plane.resolve_plane()
     if plane == go_plane.PLANE_GO:
         return go_plane.list_loops()
@@ -117,7 +124,7 @@ def list_loops(requester: str | None = None,
 
 
 def loop_status(loop_id: str, requester: str | None = None,
-                caller: dict | None = None) -> dict[str, Any]:
+                caller: dict | None = None) -> LoopStatusResult:
     plane = go_plane.resolve_plane()
     if plane == go_plane.PLANE_GO:
         return go_plane.loop_status(loop_id)
@@ -138,7 +145,7 @@ def loop_status(loop_id: str, requester: str | None = None,
 
 
 def pause_loop(loop_id: str, requester: str | None = None,
-               caller: dict | None = None) -> dict[str, Any]:
+               caller: dict | None = None) -> LoopControlResult:
     plane = go_plane.resolve_plane()
     if plane == go_plane.PLANE_GO:
         return go_plane.loop_action(loop_id, "pause")
@@ -161,7 +168,7 @@ def pause_loop(loop_id: str, requester: str | None = None,
 
 
 def resume_loop(loop_id: str, requester: str | None = None,
-                caller: dict | None = None) -> dict[str, Any]:
+                caller: dict | None = None) -> LoopControlResult:
     plane = go_plane.resolve_plane()
     if plane == go_plane.PLANE_GO:
         return go_plane.loop_action(loop_id, "resume")
@@ -184,7 +191,7 @@ def resume_loop(loop_id: str, requester: str | None = None,
 
 
 def kill_loop(loop_id: str, requester: str | None = None,
-              caller: dict | None = None) -> dict[str, Any]:
+              caller: dict | None = None) -> LoopControlResult:
     plane = go_plane.resolve_plane()
     if plane == go_plane.PLANE_GO:
         return go_plane.loop_action(loop_id, "kill")

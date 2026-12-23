@@ -13,6 +13,14 @@ summon is rate-limited per session; gaze is append-only and always on.
 
 from __future__ import annotations
 
+from kubona.mcp.schemas import (
+    WorldLookResult,
+    WorldProbeResult,
+    WorldReplayResult,
+    WorldSummonResult,
+    WorldWriteResult,
+)
+
 from typing import Any
 
 import json
@@ -87,7 +95,7 @@ def _append_annotation(session_id: str, payload: dict) -> dict[str, Any]:
     return _post("/api/ledger/append", body)
 
 
-def world_look(session_id: str, request_lens: str = "") -> dict[str, Any]:
+def world_look(session_id: str, request_lens: str = "") -> WorldLookResult:
     """Return nearby ledger records and camera context for a session.
 
     Free for cached records. Read-only: never bills, never mutates.
@@ -121,7 +129,7 @@ def world_look(session_id: str, request_lens: str = "") -> dict[str, Any]:
     return out
 
 
-def world_probe(session_id: str, task_type: str, target_system: str) -> dict[str, Any]:
+def world_probe(session_id: str, task_type: str, target_system: str) -> WorldProbeResult:
     """Return a cost estimate for a physical measurement — WITHOUT running it.
 
     Estimate-first governance: the caller gets the price and the required
@@ -150,7 +158,7 @@ def _finite_vec(v: object, n: int) -> bool:
     return all(isinstance(x, (int, float)) and x == x and abs(x) != float("inf") for x in v)
 
 
-def world_anchor(session_id: str, evidence_refs: list, pose: dict | None, note: str) -> dict[str, Any]:
+def world_anchor(session_id: str, evidence_refs: list, pose: dict | None, note: str) -> WorldWriteResult:
     """Attach a hypothesis/finding to a world pose. Requires evidence refs."""
     if not evidence_refs:
         return {"ok": False, "error": "anchor refused: evidence_refs must be non-empty (no evidence-free claims)"}
@@ -159,7 +167,7 @@ def world_anchor(session_id: str, evidence_refs: list, pose: dict | None, note: 
     return _append_annotation(session_id, {"world_tool": "anchor", "evidence_refs": evidence_refs, "pose": pose or {}, "note": note})
 
 
-def world_gaze(session_id: str, position: list, quaternion: list, intent: str) -> dict[str, Any]:
+def world_gaze(session_id: str, position: list, quaternion: list, intent: str) -> WorldWriteResult:
     """Stream the agent's orientation, frustum cone, and intent line.
 
     Always on; cannot be disabled by the agent. Malformed poses are refused,
@@ -176,7 +184,7 @@ def world_gaze(session_id: str, position: list, quaternion: list, intent: str) -
     )
 
 
-def world_summon(session_id: str, reason: str, level: str = "notable") -> dict[str, Any]:
+def world_summon(session_id: str, reason: str, level: str = "notable") -> WorldSummonResult:
     """Request the Attention Director alert a human. Rate-limited per session
     (3/hour); the Director may delay, batch, or refuse based on priority."""
     if level not in ("notable", "anomalous"):
@@ -194,7 +202,7 @@ def world_summon(session_id: str, reason: str, level: str = "notable") -> dict[s
     return r
 
 
-def world_handoff(session_id: str, to_agent: str, camera: dict, context_note: str) -> dict[str, Any]:
+def world_handoff(session_id: str, to_agent: str, camera: dict, context_note: str) -> WorldWriteResult:
     """Pass a camera pose and campaign context to a peer agent. Sealed as a
     handoff event in the ledger."""
     if not to_agent:
@@ -206,7 +214,7 @@ def world_handoff(session_id: str, to_agent: str, camera: dict, context_note: st
     )
 
 
-def world_replay(session_id: str, limit: int = 50) -> dict[str, Any]:
+def world_replay(session_id: str, limit: int = 50) -> WorldReplayResult:
     """Return historical trajectory paths for scrubbable playback. Read-only:
     prediction and annotation events newest-first, capped."""
     try:

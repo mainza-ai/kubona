@@ -231,3 +231,11 @@ pub fn emit_llvm_ir(c: &Circuit) -> Result<String, String> {
 
     Ok(out)
 }
+
+/// Convert typed-pointer QIR BaseProfile LLVM IR (`%Qubit*`, `%Result*`) into
+/// LLVM 17+ opaque-pointer IR (`ptr`) so modern `llvm-as` / `opt` toolchains
+/// validate the emitted module without rejecting legacy typed pointers.
+pub fn emit_llvm_ir_opaque(c: &Circuit) -> Result<String, String> {
+    let ir = emit_llvm_ir(c)?;
+    Ok(ir.replace("%Qubit*", "ptr").replace("%Result*", "ptr"))
+}

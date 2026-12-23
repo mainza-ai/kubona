@@ -345,4 +345,17 @@ func TestQIRExplicitLLVMVerifierValidation(t *testing.T) {
 	if outsideSummary.LLVMValidated || !strings.Contains(outsideSummary.Validation, "outside allowlist") {
 		t.Fatalf("binary outside allowlist must be refused: %+v", outsideSummary)
 	}
+	// LLVM 17+ opaque-pointer retry: an llvm-as rejecting typed pointers succeeds on retry with opaque ptr.
+	opaqueAs := dir + "/llvm-as-19"
+	opaqueScript := "#!/bin/sh\nin=$(cat)\nif echo \"$in\" | grep -q '%Qubit\\*'; then echo 'error: typed pointers are no longer supported' >&2; exit 1; fi\nprintf 'BC\\x00\\x13' > \"$2\"\nexit 0\n"
+	if err := os.WriteFile(opaqueAs, []byte(opaqueScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	opaqueSummary, err := (&Compiler{QIRCoreBinaryPath: "/nonexistent/qir-core", LLVMVerifierPath: opaqueAs}).Analyze(qasm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !opaqueSummary.LLVMValidated || len(opaqueSummary.LLVMBitcodeSHA256) != 64 {
+		t.Fatalf("LLVM 17+ opaque-pointer retry must validate bitcode: %+v", opaqueSummary)
+	}
 }

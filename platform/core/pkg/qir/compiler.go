@@ -205,6 +205,14 @@ func (c *Compiler) applyLLVMValidation(ctx context.Context, s *CircuitSummary) {
 		cmd := exec.CommandContext(vctx, verifierBin, "-o", path, "-")
 		cmd.Stdin = strings.NewReader(s.LLVMIR)
 		out, err := cmd.CombinedOutput()
+		if err != nil && strings.Contains(strings.ToLower(string(out)), "typed pointer") {
+			// LLVM 17+ removed typed pointers (%Qubit*, %Result*); retry once
+			// with opaque ptr syntax matching qir-core --opaque-pointers.
+			opaqueIR := strings.ReplaceAll(strings.ReplaceAll(s.LLVMIR, "%Qubit*", "ptr"), "%Result*", "ptr")
+			retry := exec.CommandContext(vctx, verifierBin, "-o", path, "-")
+			retry.Stdin = strings.NewReader(opaqueIR)
+			out, err = retry.CombinedOutput()
+		}
 		if err != nil {
 			msg := strings.TrimSpace(string(out))
 			if len(msg) > 240 {
