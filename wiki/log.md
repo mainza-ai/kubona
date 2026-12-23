@@ -8544,3 +8544,7 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Dependency audit npm surfaced `GHSA-wp8c-jm64-5g84` in `parse5` 8.0.1 (dev-only via vitest/jsdom); added workspace override `parse5: 8.1.1` in `platform/console/pnpm-workspace.yaml`, regenerated `pnpm-lock.yaml`, and verified `pnpm audit` clean with the full console unit/browser/lint/build suites still green.
 - Trivy image scan surfaced CRITICAL `CVE-2026-120506` in transitive `orjson` 3.13.0 (latest PyPI release, no fixed version; not imported/called by Kubona) inside the bridge image; added a bounded `.trivyignore` entry (`expires 2027-03-15`) with threat rationale matching `PYSEC-2026-4403..4406`, updated the workflow comment, and refreshed [[risks]]. No QPU/cloud spend and no runtime application change.
+
+## [2026-12-22] verification | Console E2E auth-gate copy and Linux baseline sync
+
+- Hosted Console E2E exposed one stale tracked assertion in `llm-settings.spec.ts` expecting the old ModelPicker copy ("Sign in to change the copilot model"); updated it to assert the truthful read-only notice and operator authority wording. Refreshed the CI-Linux baseline `mesh-settings-390-dark.png` from the run's stable actual screenshot after the read-only notice copy change; no production code change.

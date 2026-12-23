@@ -270,8 +270,10 @@ test('CommandDock ModelPicker browses providers/models and shows the auth gate, 
   await expect(picker.locator('button[data-model-id="gpt-4.1"]')).toBeVisible();
 
   // Anonymous local-private console: browsing stays read-only; no settings
-  // write is attempted without an operator token/lab session.
-  await expect(picker.getByText(/Sign in to change the copilot model/)).toBeVisible();
+  // write is attempted without operator authority.
+  const authGate = picker.getByText(/Model settings are read-only in this session/);
+  await expect(authGate).toBeVisible();
+  await expect(authGate).toContainText('operator authority');
   expect(getSavedPayloads()).toHaveLength(0);
   expect(errors).toEqual([]);
 });
