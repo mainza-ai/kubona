@@ -338,4 +338,84 @@ describe('BioAlignStudio in a real browser', () => {
     expect(String(post?.body?.rationale)).toContain('claimable=false');
     expect(String(post?.body?.experiment_hint)).toContain('input_sha256=');
   });
+
+  it('renders v2 diagnostics, exports, opt-in fetch refusal, and typed bio conjecture lifecycle', async () => {
+    const conjecture = {
+      id: 'bioc_test_1',
+      tenant_id: 'default',
+      session_id: 's1',
+      title: 'Structural lead: query vs target-1',
+      hypothesis: 'Test binding',
+      status: 'untested',
+      claimable: false,
+      experimental_validation: 'not_assessed',
+      biosecurity_screen: 'passed',
+      null_result_preserved: true,
+      created_at: '2026-12-23T00:00:00Z',
+      updated_at: '2026-12-23T00:00:00Z',
+      history: [{ from: '', to: 'untested', at: '2026-12-23T00:00:00Z' }],
+    };
+    installFetch({
+      submit: () => json({ message: 'not used' }, 500),
+      poll: () => json({ message: 'not used' }, 500),
+      extra: (call) => {
+        if (call.method === 'GET' && call.path === '/api/bio/conjectures') return json({ count: 0, conjectures: [] });
+        if (call.method === 'POST' && call.path === '/api/bio/conjectures') return json({ conjecture }, 201);
+        if (call.method === 'GET' && call.path === '/api/bio/conjectures/bioc_test_1') return json({ conjecture });
+        if (call.method === 'POST' && call.path === '/api/bio/fetch') {
+          return json({ message: 'external fetch disabled by default' }, 403);
+        }
+        return null;
+      },
+    });
+    const base = makeResult();
+    const v2Result = {
+      ...base,
+      pae_analysis: { domain_count: 2, domains: [{ domain_index: 1, start_index: 1, end_index: 10, length: 10, mean_intra_pae: 2.5 }] },
+      multimer: { mm_tm_score_query: 0.98, complex_rmsd: 0.9, chain_pairs: [{ query_chain: 'A', target_chain: 'B', tm_score_query: 0.98, quaternary_shift_deg: 1.5 }] },
+      local_motif: { found: true, motif_rmsd: 1.32, aligned_residues: 18 },
+      msta: { structure_count: 3, anchor_id: 'query', aligned_fasta: '>query\nACDE\n' },
+      hits: [{
+        ...base.hits[0],
+        alignment_mode_used: 'flexible',
+        lddt_ca: 0.82,
+        dali_contact_score: 990.5,
+        empirical_z: 12.1,
+        permutation_cut_point: 75,
+        domains: [{ q_start: '1', q_end: '10', t_start: '1', t_end: '10', rmsd: 1.2 }],
+        hinges: [{ query_residue: '10', rotation_deg: 122.4 }],
+        target_diagnostics: { chirality_warning: 'D-mirror detected', coiled_coil_warning: 'Coiled-coil detected' },
+        superposed_pdb: 'REMARK 1 KUBONA BIOALIGN SUPERPOSED\nEND\n',
+      }],
+    };
+    const saved: Job = {
+      ...makeJob('job-bio-v2-1', 'JOB_STATUS_COMPLETED', v2Result),
+      params_json: {
+        kind: 'bio_align', mode: 'align', mask_low_confidence: true, include_pairs: true,
+        query: { id: 'query', format: 'pdb', data: sampleBioPdb('A'), chain: 'A' },
+        target: { id: 'target-1', format: 'pdb', data: sampleBioPdb('B', 0, 18, 3), chain: 'B' },
+      },
+    };
+    const screen = await render(<BioAlignStudio sessionId="s1" jobs={[saved]} />);
+    await expect.poll(() => screen.container.querySelector('[data-testid="bio-chirality-warning"]')?.textContent ?? '').toContain('D-mirror');
+    expect(screen.container.querySelector('[data-testid="bio-coiled-coil-warning"]')?.textContent ?? '').toContain('Coiled-coil');
+    expect(screen.container.querySelector('[data-testid="bio-cp-badge"]')?.textContent ?? '').toContain('75');
+    expect(screen.container.querySelector('[data-testid="bio-flexible-domains"]')?.textContent ?? '').toContain('122.4');
+    expect(screen.container.querySelector('[data-testid="bio-pae-domains"]')?.textContent ?? '').toContain('PAE domains (2)');
+    expect(screen.container.querySelector('[data-testid="bio-multimer-summary"]')?.textContent ?? '').toContain('mmTM');
+    expect(screen.container.querySelector('[data-testid="bio-motif-summary"]')?.textContent ?? '').toContain('1.320');
+    expect(screen.container.querySelector('[data-testid="bio-msta-summary"]')?.textContent ?? '').toContain('MSTA anchor');
+    expect(screen.container.querySelector('[data-testid="bio-download-pdb"]')).not.toBeNull();
+
+    // Opt-in fetch refusal surfaces cleanly
+    await screen.getByLabelText('PDB or AlphaFold accession').fill('1MBO');
+    await screen.getByRole('button', { name: 'Query', exact: true }).click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Fetch refused');
+
+    // Typed bio conjecture registration + detail inspect
+    await screen.getByTestId('bio-register-conjecture').click();
+    await expect.poll(() => screen.container.querySelector('[data-testid="bio-conjectures-list"]')?.textContent ?? '').toContain('Structural lead');
+    await screen.getByRole('button', { name: /Structural lead: query vs target-1/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('transitions=1');
+  });
 });

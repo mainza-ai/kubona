@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 const (
@@ -98,8 +97,7 @@ func bioTenantBucket(tenantID string) string {
 	if t == "" {
 		t = "default"
 	}
-	sum := sha256.Sum256([]byte("kubona-bio-tenant-v1|" + t))
-	return hex.EncodeToString(sum[:16])
+	return kcrypto.SHA256Hex([]byte("kubona-bio-tenant-v1|" + t))[:32]
 }
 
 func (s *Server) bioCASDir(tenantID string) string {
@@ -193,8 +191,7 @@ func (s *Server) storeBioCAS(tenantID, sessionID, id, format, source, accession 
 	if len(raw) == 0 || len(raw) > maxBioCASBytes {
 		return BioStructureMeta{}, false, fmt.Errorf("structure size %d out of range (1..%d)", len(raw), maxBioCASBytes)
 	}
-	sum := sha256.Sum256(raw)
-	digest := hex.EncodeToString(sum[:])
+	digest := kcrypto.SHA256Hex(raw)
 	dir := s.bioCASDir(tenantID)
 
 	bioStoreMu.Lock()

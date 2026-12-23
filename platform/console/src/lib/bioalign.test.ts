@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   BIO_MAX_STRUCTURE_BYTES,
+  buildAlignedFasta,
   buildBioAlignSpec,
+  buildBioRoCrateJson,
   buildBioValidationBrief,
   confidenceLevel,
   decodeBioAlignResult,
@@ -14,6 +16,7 @@ import {
   sampleBioPdb,
   summarizeBioConfidence,
   transformBioPoint,
+  utf8Bytes,
 } from './bioalign';
 
 function predictedPdb(bfactors: number[]): string {
@@ -381,5 +384,49 @@ describe('BioAlign result gate decoder and validation brief', () => {
     expect(hydrateBioInputsFromJobParams({ query: { data: '' } })).toBeNull();
     expect(roundTripBytesLabel(512)).toBe('512 B');
     expect(roundTripBytesLabel(2048)).toBe('2.0 KiB');
+    expect(utf8Bytes('Cα')).toBe(3);
+  });
+
+  it('decodes v2 metrics, diagnostics, PAE/multimer/motif/MSTA and exports aligned FASTA + RO-Crate', () => {
+    const base = validResult();
+    const v2 = {
+      ...base,
+      alignment_mode: 'flexible',
+      engine: 'kubona-bioalign-rust-v2',
+      query: { ...base.query, pae_analysis: { domain_count: 2, domains: [{ domain_index: 1, start_index: 1, end_index: 10, length: 10, mean_intra_pae: 2.5 }] } },
+      multimer: { mm_tm_score_query: 0.98, complex_rmsd: 0.9, chain_pairs: [{ query_chain: 'A', target_chain: 'C', tm_score_query: 0.98, quaternary_shift_deg: 1.9 }] },
+      local_motif: { found: true, motif_rmsd: 1.32, aligned_residues: 18 },
+      msta: { structure_count: 3, anchor_id: 'query', aligned_fasta: '>query\nACDE\n>t1\nACDE\n' },
+      hits: [{
+        ...base.hits[0],
+        alignment_mode_used: 'flexible',
+        lddt_ca: 0.81,
+        dali_contact_score: 1120.5,
+        empirical_z: 13.4,
+        empirical_percentile: 99.9,
+        calibration_basis: 'empirical_nonredundant_pdb_v1',
+        permutation_cut_point: 75,
+        domains: [{ q_start: '1', q_end: '10', t_start: '1', t_end: '10', rmsd: 1.1 }],
+        hinges: [{ query_residue: '10', rotation_deg: 120.5 }],
+        query_diagnostics: { chirality_status: 'l_protein_normal' },
+        target_diagnostics: { chirality_status: 'd_mirror_suspected', chirality_warning: 'D-mirror detected' },
+        superposed_pdb: 'REMARK 1 KUBONA BIOALIGN SUPERPOSED\nEND\n',
+        orthogonal_sequence_alignment: { method: 'needleman_wunsch_orthogonal_v1', aligned_query: 'ACDE', aligned_target: 'ACDF' },
+      }],
+    };
+    const decoded = decodeBioAlignResult(v2);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    const hit = decoded.result.hits[0];
+    expect(hit.lddt_ca).toBe(0.81);
+    expect(hit.dali_contact_score).toBe(1120.5);
+    expect(hit.empirical_z).toBe(13.4);
+    expect(hit.permutation_cut_point).toBe(75);
+    expect(decoded.result.pae_analysis?.domain_count).toBe(2);
+    expect(buildAlignedFasta(decoded.result, hit)).toContain('>query');
+    const noMsta = { ...decoded.result, msta: null };
+    expect(buildAlignedFasta(noMsta, hit)).toContain('ACDF');
+    const crate = JSON.parse(buildBioRoCrateJson(decoded.result, hit, 'job-v2')) as { '@graph': unknown[] };
+    expect(crate['@graph']).toHaveLength(2);
   });
 });
