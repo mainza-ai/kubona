@@ -7,7 +7,7 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 |---|---:|---|
 | HTTP route patterns (Go API) | 233 | `s.route` registrations in `platform/core/pkg/api/server.go` (sub-paths share a pattern) |
 | OpenAPI paths | 314 | generated `platform/contracts/console-openapi.json` |
-| OpenAPI operations | 377 | method+path operations in the generated document |
+| OpenAPI operations | 378 | method+path operations in the generated document |
 | Go packages | 62 | directories under `platform/core` containing `.go` files |
 | Go test functions | 1635 | top-level `func Test...` in `*_test.go` |
 | Python test files (tests/) | 317 | `test_*.py` under `platform/tests` |

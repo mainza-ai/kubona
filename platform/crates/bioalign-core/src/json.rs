@@ -59,7 +59,7 @@ impl Json {
                     if x.fract() == 0.0 && x.abs() < 1e15 {
                         out.push_str(&format!("{}", *x as i64));
                     } else {
-                        out.push_str(&format!("{x:.9}").trim_end_matches('0').trim_end_matches('.'));
+                        out.push_str(format!("{x:.9}").trim_end_matches('0').trim_end_matches('.'));
                         if out.ends_with("-0") && !out.ends_with("0-0") {
                             let len = out.len();
                             out.replace_range(len - 2..len, "0");

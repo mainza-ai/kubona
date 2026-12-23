@@ -8454,6 +8454,27 @@ export async function fetchBioConjectures(
   }
 }
 
+export async function fetchBioConjectureById(
+  conjectureId: string,
+  sessionId?: string,
+): Promise<{ ok: true; conjecture: BioConjectureRecord } | { ok: false; error: string }> {
+  try {
+    const base = `${API_BASE}/api/bio/conjectures/${encodeURIComponent(conjectureId)}`;
+    const url = sessionId ? `${base}?session_id=${encodeURIComponent(sessionId)}` : base;
+    const res = await apiFetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: authHeaders(),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('bio.conjectures.item', payload) as { conjecture: BioConjectureRecord };
+    return { ok: true, conjecture: checked.conjecture };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
 export async function createBioConjecture(body: {
   session_id: string;
   bio_align_job_id?: string;

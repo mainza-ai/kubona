@@ -646,13 +646,13 @@ const FastStructureInput = React.memo(function FastStructureInput({
             event.target.value = '';
           }}
         />
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 rounded-inset border border-border bg-surface px-1.5 py-0.5 text-caption text-muted hover:text-text"
+        <Button
+          variant="ghost"
+          size="compact"
           onClick={() => fileRef.current?.click()}
         >
           <Upload className="h-3 w-3" aria-hidden="true" /> File/.gz
-        </button>
+        </Button>
       </div>
       {isLarge ? (
         <div
@@ -663,13 +663,13 @@ const FastStructureInput = React.memo(function FastStructureInput({
           <span className="truncate font-code">
             Loaded in memory ({roundTripBytesLabel(utf8Bytes(value))})
           </span>
-          <button
-            type="button"
-            className="shrink-0 rounded border border-info-edge bg-surface px-1.5 py-0.5 text-caption text-text hover:bg-card"
+          <Button
+            variant="ghost"
+            size="compact"
             onClick={() => onChange('')}
           >
             Remove
-          </button>
+          </Button>
         </div>
       ) : (
         <textarea

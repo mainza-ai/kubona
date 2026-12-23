@@ -2874,6 +2874,64 @@
         }
       }
     },
+    "/api/bio/conjectures/{conjectureId}": {
+      "get": {
+        "operationId": "fetchBioConjectureById",
+        "tags": [
+          "bio"
+        ],
+        "parameters": [
+          {
+            "name": "conjectureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.conjectures.item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.conjectures.item"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "transitionBioConjecture",
+        "tags": [
+          "bio"
+        ],
+        "parameters": [
+          {
+            "name": "conjectureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.conjectures.item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.conjectures.item"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bio/structures/{sha256}": {
       "get": {
         "operationId": "fetchBioStructureBySha",
@@ -9491,36 +9549,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/llm.test"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/bio/conjectures/{conjectureId}": {
-      "patch": {
-        "operationId": "transitionBioConjecture",
-        "tags": [
-          "bio"
-        ],
-        "parameters": [
-          {
-            "name": "conjectureId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Response contract: bio.conjectures.item",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/bio.conjectures.item"
                 }
               }
             }

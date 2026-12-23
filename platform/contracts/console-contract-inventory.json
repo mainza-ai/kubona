@@ -1013,6 +1013,12 @@
       "contract": "autoresearch.loops"
     },
     {
+      "function": "fetchBioConjectureById",
+      "path": "/api/bio/conjectures/:conjectureId",
+      "method": "GET",
+      "contract": "bio.conjectures.item"
+    },
+    {
       "function": "fetchBioConjectures",
       "path": "/api/bio/conjectures",
       "method": "GET",
