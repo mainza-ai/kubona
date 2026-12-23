@@ -9,6 +9,7 @@ export {
   createSessionDiscoveryClaim,
   enqueueLabTask,
   executePlan,
+  fetchBioConjectureById,
   fetchBioConjectures,
   fetchBioStructureBySha,
   fetchBioStructures,

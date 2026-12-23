@@ -33,6 +33,7 @@ import { asRecord } from '@/lib/guards';
 import { formatDecimal, formatPercent } from '@/lib/format-science';
 import {
   createBioConjecture,
+  fetchBioConjectureById,
   fetchBioConjectures,
   fetchExternalBioStructure,
   fetchJob,
@@ -716,6 +717,7 @@ export function BioAlignStudio({
   const [fetchBusy, setFetchBusy] = useState(false);
   const [fetchStatus, setFetchStatus] = useState<string | null>(null);
   const [conjectures, setConjectures] = useState<BioConjectureRecord[]>([]);
+  const [selectedConjecture, setSelectedConjecture] = useState<BioConjectureRecord | null>(null);
   const [conjectureBusy, setConjectureBusy] = useState(false);
   const [conjectureStatus, setConjectureStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -2325,12 +2327,27 @@ export function BioAlignStudio({
                     <div className="font-code text-muted">Tracked bio conjectures ({visibleConjectures.length})</div>
                     {visibleConjectures.slice(0, 5).map((c) => (
                       <div key={c.id} className="flex items-center justify-between gap-2">
-                        <span className="truncate text-text">{c.title}</span>
+                        <Button
+                          variant="ghost"
+                          size="compact"
+                          onClick={() => {
+                            void fetchBioConjectureById(c.id, sessionId || undefined).then((res) => {
+                              if (res.ok) setSelectedConjecture(res.conjecture);
+                            });
+                          }}
+                        >
+                          <span className="truncate text-text">{c.title}</span>
+                        </Button>
                         <Badge tone={c.status === 'confirmed_in_vivo' ? 'success' : c.status === 'refuted_in_vitro' ? 'danger' : 'warning'}>
                           {c.status}
                         </Badge>
                       </div>
                     ))}
+                    {selectedConjecture && selectedConjecture.session_id === sessionId && (
+                      <div className="rounded-inset border border-border bg-card p-1.5 font-code text-caption text-muted">
+                        {selectedConjecture.id} · validation={selectedConjecture.experimental_validation} · transitions={selectedConjecture.history.length}
+                      </div>
+                    )}
                   </div>
                 )}
                 {hypothesisStatus && (
