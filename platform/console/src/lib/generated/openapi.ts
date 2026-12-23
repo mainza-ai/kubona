@@ -129,6 +129,7 @@ export type Access = {
   "cloud_llm_enabled"?: boolean;
   "campaign_create": boolean;
   "auth_required": boolean;
+  "settings_write_allowed"?: boolean;
 };
 
 export type Capabilities = {
@@ -1105,6 +1106,7 @@ export type ExperimentExport = {
 
 export type SessionRocrate = {
   "session_id": string;
+  "ro_crate_profile": string;
   "ro_crate": Record<string, unknown>;
   "prov_json": Record<string, unknown>;
   "credit": Record<string, unknown>;
@@ -1388,6 +1390,7 @@ export type ManuscriptsExport = {
   "session_id": string;
   "content_hash": string;
   "artifact_hashes": unknown;
+  "ro_crate_profile": string;
   "ro_crate": unknown;
   "prov_json": unknown;
   "credit": unknown;
@@ -1641,6 +1644,8 @@ export type QecReportLint = {
   "claims_checked": number;
   "violation_count": number;
   "violations"?: unknown;
+  "warnings"?: string[];
+  "ignored_numeric_lines"?: number;
 };
 
 export type ContextRestartDrill = {

@@ -11,7 +11,13 @@ The only cloud egress is:
 2. **Opt-in cloud LLM** from kubonad (`KUBONA_LLM_CLOUD=1`).
 
 Everything else (console, ledger, simulator, local LLM via Strata/oMLX/
-Ollama/LM Studio, backup, provenance) works offline.
+Ollama/LM Studio, backup, provenance) works offline. The Console shows an
+explicit offline banner, keeps the last projection, backs off background
+polling without firing doomed requests, and leaves writes fail-closed (no
+implicit queueing). `GET /api/literature/map/status` and the Literature panel
+surface when opt-in offline fixture/cache mode (`KUBONA_LACUNA_FIXTURE` or
+`KUBONA_LACUNA_OFFLINE_CACHE=1`) is active, including fixture/cache
+availability; the default air-gapped posture still fails closed.
 
 ## 1. Prerequisites
 
@@ -418,6 +424,17 @@ platform-aware preference above (oMLX on macOS, Ollama on Windows/Linux, Strata
 fallback when that optional engine has no model configured); the stock env
 starts on Strata. A host showing `active=nvidia`/air-gap off is an explicit
 operator opt-in, not the shipped default.
+
+**Settings write authority (2026-12-22):** the console asks `/api/access` for
+`settings_write_allowed` and disables Save with truthful read-only remediation
+when the request lacks operator authority. A multi-lab lab session is read-only;
+the default-lab admin in single-lab local mode and an explicit operator bearer
+remain writable. On operator-gated routes an explicit `Authorization: Bearer`
+is validated before any ambient session cookie (an invalid bearer fails closed
+401 rather than falling back to the cookie), while CSRF/origin checks and other
+session semantics are unchanged. Settings Saves stay revision-checked (stale
+tabs get `409` with no overwrite) and other tabs show a cross-tab editing
+presence warning.
 
 Billing reality: the provider bills **your API key**. Kubona is not the payer
 and cannot see the real invoice. Kubona records an **estimate** (runtime

@@ -428,38 +428,28 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 func qecRunCards(runs []ledger.QecRunRecord) []map[string]any {
 	cards := make([]map[string]any, 0, len(runs))
 	for _, r := range runs {
-		claimable := r.Shots > 0 && r.ExecutionStatus == "completed" &&
-			r.MeasurementStatus == "valid" && r.ProvenanceTier == "server_measured" &&
-			r.CodeCanonicalHash != "" && !math.IsNaN(r.LogicalErrorRate) &&
-			r.LogicalErrorRate >= 0 && r.LogicalErrorRate <= 1
+		claimable, evidenceClass, limitations, policyVersion := ledger.ProjectQecRunClaimability(r)
 		kind := strings.TrimSpace(r.Kind)
 		if kind == "" {
 			kind = "qec_run"
-		}
-		evidenceClass := "qec_run_computation_non_shot"
-		limitations := "Non-shot QEC computation; logical_error_rate/ci are null and claimable=false."
-		if r.Shots > 0 {
-			evidenceClass = "qec_run_simulated_memory"
-			limitations = "Simulator-measured QEC memory run (hardware=false): conditional on recorded noise/decoder/shots."
-		}
-		if r.ProvenanceTier == "external_unverified" {
-			claimable = false
-			evidenceClass = "qec_run_external_unverified"
-			limitations = "External unverified QEC row (quarantined)."
 		}
 		card := map[string]any{
 			"run_id": r.RunID, "session_id": r.SessionID, "kind": kind,
 			"code_name": r.CodeName, "code_family": r.CodeFamily,
 			"code_canonical_hash": r.CodeCanonicalHash,
-			"n":                   r.N, "k": r.K, "d": r.DProved, "d_kind": r.DKind,
+			"n":                   r.N, "k": r.K, "d": r.DProved, "d_proved": r.DProved, "d_kind": r.DKind, "d_circ": r.DCirc,
 			"noise_model": r.NoiseModel, "noise_params": r.NoiseParamsJSON,
 			"p_physical": r.PPhysical, "decoder": r.Decoder, "rounds": r.Rounds,
 			"shots": r.Shots, "errors": r.Errors,
 			"ci_level": r.CILevel, "execution_status": r.ExecutionStatus,
 			"measurement_status": r.MeasurementStatus, "scientific_outcome": r.ScientificOutcome,
 			"provenance_tier": r.ProvenanceTier, "claimable": claimable,
-			"evidence_class": evidenceClass, "limitations": limitations,
+			"claim_policy_version": policyVersion,
+			"evidence_class":       evidenceClass, "limitations": limitations,
 			"job_id": r.JobID, "created_at": r.CreatedAt,
+		}
+		if r.ProvenanceTier == "external_unverified" {
+			card["quarantine"] = "external_unverified"
 		}
 		if r.Shots > 0 {
 			card["ler"] = r.LogicalErrorRate

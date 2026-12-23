@@ -119,6 +119,7 @@ export const RESPONSE_SCHEMAS = {
       cloud_llm_enabled: bool,
       campaign_create: bool,
       auth_required: bool,
+      settings_write_allowed: bool,
     },
     ['mode', 'role', 'single_lab', 'anonymous_chat', 'llm_local', 'campaign_create', 'auth_required'],
   ),
@@ -764,6 +765,7 @@ export const RESPONSE_SCHEMAS = {
   }),
   'session.rocrate': obj({
     session_id: str,
+    ro_crate_profile: str,
     ro_crate: obj(),
     prov_json: obj(),
     credit: obj(),
@@ -1051,6 +1053,7 @@ export const RESPONSE_SCHEMAS = {
     session_id: str,
     content_hash: str,
     artifact_hashes: any,
+    ro_crate_profile: str,
     ro_crate: any,
     prov_json: any,
     credit: any,
@@ -1101,7 +1104,7 @@ export const RESPONSE_SCHEMAS = {
   'qec.have_we_tried': obj({ ok: bool, result: any }),
   'qec.notebook.list': obj({ ok: bool, campaign_id: str, entries: arr(any) }),
   'qec.notebook.append': obj({ ok: bool, entry: any }),
-  'qec.report_lint': obj({ ok: bool, claims_checked: num, violation_count: num, violations: any }, ['ok', 'claims_checked', 'violation_count']),
+  'qec.report_lint': obj({ ok: bool, claims_checked: num, violation_count: num, violations: any, warnings: arr(str), ignored_numeric_lines: num }, ['ok', 'claims_checked', 'violation_count']),
   // M2: Live context compaction & restart drill
   'context.restart_drill': obj({ ok: bool, report: any }),
   // M3: Bitemporal lab claims, scientific disputes & lesson lifecycle

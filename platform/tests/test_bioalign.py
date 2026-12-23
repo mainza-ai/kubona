@@ -271,6 +271,48 @@ def test_pipeline_search_ranks_related_first_and_enforces_evidence_gate():
     assert pair["hit_count_total"] == 1
 
 
+def test_pipeline_multi_structure_fixture_benchmark_is_deterministic():
+    """Eight-target mixed PDB/mmCIF fixture benchmark: ranking, bounds, gate."""
+    coords = _helix_coords(24)
+    rot = _rotation((0.4, -1.1, 0.7), 0.62)
+    near = coords @ rot.T + np.array([1.5, -2.0, 0.5])
+    medium = coords.copy()
+    medium[:, 0] += np.linspace(0, 4.0, 24)
+    far = _helix_coords(24, offset=(0.0, 0.0, 6.0))[::-1].copy()
+    far[:, 0] += np.linspace(0, 18.0, 24)
+    targets = [
+        {"id": "t-near-cif", "format": "cif", "data": make_cif(near)},
+        {"id": "t-medium-pdb", "format": "pdb", "data": make_pdb(medium)},
+        {"id": "t-far-cif", "format": "cif", "data": make_cif(far)},
+        {"id": "t-near-pdb", "format": "pdb", "data": make_pdb(near, chain="B")},
+        {"id": "t-medium-cif", "format": "cif", "data": make_cif(medium)},
+        {"id": "t-far-pdb", "format": "pdb", "data": make_pdb(far)},
+        {"id": "t-shifted-cif", "format": "cif", "data": make_cif(_helix_coords(24, offset=(2.0, 0.0, 0.0)))},
+        {"id": "t-reversed-pdb", "format": "pdb", "data": make_pdb(coords[::-1])},
+    ]
+    spec = {
+        "kind": "bio_align", "mode": "search", "top_k": 8,
+        "query": {"id": "query", "format": "cif", "data": make_cif(coords)},
+        "targets": targets,
+    }
+    res = run_bio_align(spec)
+    assert res["success"] is True and res["mode"] == "search"
+    assert res["claimable"] is False and res["hardware"] is False and res["measured"] is False
+    assert res["experimental_validation"] == "not_assessed"
+    assert res["algorithm"]["z_score"] is None
+    assert len(res["hits"]) == 8 and res["hit_count_total"] == 8
+    assert [h["rank"] for h in res["hits"]] == list(range(1, 9))
+    scores = [h["tm_score"] for h in res["hits"]]
+    assert scores == sorted(scores, reverse=True)
+    assert res["hits"][0]["target_id"] in {"t-shifted-cif", "t-near-cif", "t-near-pdb"}
+    assert res["hits"][0]["tm_score"] > 0.7
+    assert res["best"]["target_id"] == res["hits"][0]["target_id"]
+    # Deterministic on identical fixture input.
+    res_again = run_bio_align(spec)
+    assert res_again["hits"] == res["hits"]
+    assert res_again["best"] == res["best"]
+
+
 def test_pipeline_masks_predicted_confidence_in_result():
     n = 80
     coords = _helix_coords(n)

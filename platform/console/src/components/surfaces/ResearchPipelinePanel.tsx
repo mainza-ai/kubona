@@ -553,6 +553,17 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                     </div>
                   </div>
                   {h.falsifier && <p className="text-caption text-muted">Falsifier: {h.falsifier}</p>}
+                  {plans.filter((p) => p.hypothesis_id === h.id).length > 0 && (
+                    <div data-testid="hypothesis-plan-link" className="flex flex-wrap gap-1.5 text-caption font-code text-label-secondary">
+                      {plans.filter((p) => p.hypothesis_id === h.id).map((p) => (
+                        <span key={p.id} className="rounded-chip border border-border bg-surface px-2 py-0.5">
+                          plan {p.id} · {p.status}
+                          {p.job_id ? ` · job ${p.job_id.slice(0, 12)}` : ''}
+                          {p.result ? ' · result recorded' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {h.status !== 'shortlisted' && h.status !== 'collapsed' && (
                       <Button size="compact" variant="secondary" pending={busy === `hyp-${h.id}`} onClick={() => void handleHypStatus(h.id, 'shortlisted')}>

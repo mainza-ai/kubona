@@ -11435,6 +11435,9 @@
           },
           "auth_required": {
             "type": "boolean"
+          },
+          "settings_write_allowed": {
+            "type": "boolean"
           }
         }
       },
@@ -14620,12 +14623,16 @@
         "type": "object",
         "required": [
           "session_id",
+          "ro_crate_profile",
           "ro_crate",
           "prov_json",
           "credit"
         ],
         "properties": {
           "session_id": {
+            "type": "string"
+          },
+          "ro_crate_profile": {
             "type": "string"
           },
           "ro_crate": {
@@ -15575,6 +15582,7 @@
           "session_id",
           "content_hash",
           "artifact_hashes",
+          "ro_crate_profile",
           "ro_crate",
           "prov_json",
           "credit"
@@ -15590,6 +15598,9 @@
             "type": "string"
           },
           "artifact_hashes": {},
+          "ro_crate_profile": {
+            "type": "string"
+          },
           "ro_crate": {},
           "prov_json": {},
           "credit": {}
@@ -16374,7 +16385,16 @@
           "violation_count": {
             "type": "number"
           },
-          "violations": {}
+          "violations": {},
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ignored_numeric_lines": {
+            "type": "number"
+          }
         }
       },
       "context.restart_drill": {

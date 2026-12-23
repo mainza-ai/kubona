@@ -69,7 +69,7 @@ export interface ModelPickerProps {
   onOpenSettings?: () => void;
   onOpenDownloadHub?: () => void;
   restoreFocusEl?: HTMLElement | null;
-  /** Model settings writes need an operator token or lab session. */
+  /** Model settings writes need operator authority (operator bearer or default-lab single-lab admin). */
   writable?: boolean;
   onRequestSignIn?: () => void;
 }
@@ -560,7 +560,7 @@ export function ModelPicker({
 
       {!writable && (
         <div role="status" className="rounded-row border border-warning-edge bg-warning-wash px-2.5 py-1.5 text-[12px] text-warning-ink">
-          Sign in to change the copilot model. Model settings writes require an operator token or a lab session — browsing is read-only.
+          Model settings are read-only in this session. Writes require operator authority (operator bearer, or default lab admin in single-lab local mode) — browsing is read-only.
           {onRequestSignIn && (
             <button type="button" onClick={onRequestSignIn} className="ml-1 font-semibold underline hover:no-underline">
               Open sign-in

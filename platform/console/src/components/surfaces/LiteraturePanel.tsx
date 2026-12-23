@@ -95,6 +95,7 @@ export function LiteraturePanel({
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [source, setSource] = useState<LitSource>('all');
+  const [offlineStatus, setOfflineStatus] = useState<Record<string, unknown> | null>(null);
   const [sortBy, setSortBy] = useState<LitSort>('relevance');
   const [yearFrom, setYearFrom] = useState('');
   const [yearTo, setYearTo] = useState('');
@@ -116,6 +117,19 @@ export function LiteraturePanel({
   const [importOpen, setImportOpen] = useState(false);
   const [importBib, setImportBib] = useState('');
   const [bibImporting, setBibImporting] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void apiFetch(`${API_BASE}/api/literature/map/status`, { headers: authHeaders() })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        return body;
+      })
+      .then((body) => { if (live && body) setOfflineStatus(body); })
+      .catch(() => { if (live) setOfflineStatus(null); });
+    return () => { live = false; };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -343,6 +357,14 @@ export function LiteraturePanel({
 
   return (
     <div className="space-y-3">
+      {offlineStatus?.offline_mode === true && (
+        <div role="status" data-testid="literature-offline-provenance" className="rounded-row border border-info-edge bg-info-wash px-2.5 py-1.5 text-caption text-info-ink">
+          Offline literature mode active · no outbound network calls ·
+          {' '}fixture {offlineStatus.fixture_configured === true ? 'configured' : 'not configured'} ·
+          {' '}SQLite TTL cache {offlineStatus.cache_available === true ? 'available' : 'empty'}
+          {typeof offlineStatus.cache_path === 'string' && offlineStatus.cache_path ? ` (${offlineStatus.cache_path})` : ''}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Literature source">
           {([

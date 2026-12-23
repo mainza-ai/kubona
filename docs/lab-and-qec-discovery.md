@@ -140,9 +140,10 @@ The ledger conformance tests assert that every event type is present in
 
 ## Boundaries
 
+- **Unified QEC claimability policy (`kubona.qec.claimability/v1`, 2026-12-22):** Go ledger rows, `/api/qec/runs` rows, and `qecRunCards` all consume one shared projection (`ledger.ProjectQecRunClaimability`). Simulator/algebraic QEC rows are always emitted with `claimable: false`, `hardware: false`, explicit `claim_policy_version`, and consistent evidence-class/limitations text; external imports also carry `quarantine: external_unverified`. Any future hardware-validated projection must bump the policy version rather than flipping the flag silently. QEC Discovery Studio labels every row `not claimable` with the policy version, shows resolved `d_proved` vs `d_circ`, and marks DRAT proofs as verified vs `obligation_only` with a proof-obligation download.
 - A QEC claim is not created from a raw simulator number alone: it needs a
   recorded `qec_run`, a valid `experiment_key`, and the applicable G0–G7 gates.
-- `report-lint` refuses a report whose LER does not match the recorded run, and runs automatically inside manuscript verification (`POST /api/sessions/{sid}/manuscripts/{mid}/verify`) as well as per-row from **QEC Discovery Studio → Lint Run**.
+- `report-lint` refuses a report whose LER does not match the recorded run, and runs automatically inside manuscript verification (`POST /api/sessions/{sid}/manuscripts/{mid}/verify`) as well as per-row from **QEC Discovery Studio → Lint Run**. When `claims_checked=0` and the backend returns `warnings`, the UI shows `REVIEW WARNINGS` (never an unqualified `PASS`) and renders `ignored_numeric_lines`/warning text.
 - Superseded/retracted claims do not appear in default retrieval; open `lab_disputes` block manuscript verification signoff until resolved.
 - The Blackboard refuses unsupported message types and ungrounded verdicts.
 - Replay is read-only and does not dispatch QPU work. Pass `--artifacts-dir <dir>` to `kubonad replay` to verify the manifest hash and every content-addressed artifact file SHA-256 on disk (failing closed on missing, tampered, or path-traversal entries).

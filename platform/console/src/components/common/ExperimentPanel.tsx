@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Play } from 'lucide-react';
 import { cancelQuantumJob, fetchJob, fetchJobs, jobStatusLabel, runExperiment } from '@/lib/api';
 import { publishInvalidation, subscribeInvalidation } from '@/domain/invalidation';
+import { newWriteRequestId } from '@/domain/write-settlement';
 import { asRecord } from '@/lib/guards';
 import { formatDecimal, formatPercent } from '@/lib/format-science';
 import { Checkbox, Field, Select, TextArea } from '@/components/ui/Forms';
@@ -492,7 +493,7 @@ export function ExperimentPanel({
         spec.r_min = Number(rMin); spec.r_max = Number(rMax); spec.steps = parsedSteps;
       }
     }
-    const out = await runExperiment(sessionId, spec, `ui-experiment-${Date.now()}`);
+    const out = await runExperiment(sessionId, spec, `ui-experiment-${newWriteRequestId()}`);
     if (!out.ok || !out.job) {
       setError(out.error || 'experiment refused');
       setBusy(false);

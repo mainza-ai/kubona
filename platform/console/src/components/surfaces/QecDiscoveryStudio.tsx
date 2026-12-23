@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { formatDecimal, formatLER } from '@/lib/format-science';
+import { newWriteRequestId } from '@/domain/write-settlement';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, SearchField, Select, TextArea } from '@/components/ui/Forms';
 import { QuantileDotplot } from '@/components/data/QuantileDotplot';
@@ -55,6 +56,8 @@ interface ParsedQecJob {
   canonicalHash: string | null;
   witnessSha: string | null;
   dratSha: string | null;
+  dratProofStatus: string | null;
+  dratVerified: boolean | null;
   codetablesStatus: string | null;
   independentChecked: boolean;
   witnessXSupport: number[] | null;
@@ -110,7 +113,7 @@ function asNum(v: unknown): number | null {
 function parseQecJob(job: Job): ParsedQecJob {
   const r = asObj(job.result_json);
   const cert = asObj(r.certificate ?? r.distance_certificate);
-  const drat = asObj(r.drat_certificate);
+  const drat = asObj(r.drat_proof_obligation ?? r.drat_certificate);
   const ct = asObj(r.codetables_bound);
   const noise = asObj(r.noise);
   const isMemory = job.job_type === 'qec_memory_sim' || job.job_type === 'qec_campaign_b';
@@ -137,6 +140,8 @@ function parseQecJob(job: Job): ParsedQecJob {
     canonicalHash: r.canonical_hash ? String(r.canonical_hash) : null,
     witnessSha: cert.witness_sha256 ? String(cert.witness_sha256) : null,
     dratSha: drat.proof_sha256 ? String(drat.proof_sha256) : null,
+    dratProofStatus: drat.proof_status ? String(drat.proof_status) : null,
+    dratVerified: typeof drat.proof_verified === 'boolean' ? drat.proof_verified : null,
     codetablesStatus: ct.status ? String(ct.status) : null,
     independentChecked: (() => {
       if (r.independent_distance_check === true) return true;
@@ -325,6 +330,8 @@ export function QecDiscoveryStudio({
     claims_checked: number;
     violation_count: number;
     violations: Array<{ line: number; reason: string; text: string }>;
+    warnings?: string[];
+    ignored_numeric_lines?: number;
     error?: string;
   } | null>(null);
   const [lintBusy, setLintBusy] = useState(false);
@@ -1503,7 +1510,26 @@ export function QecDiscoveryStudio({
                         </th>
                         <td className="px-2 py-2 border-b border-border whitespace-nowrap">
                           <div>{run.code_family || 'css'}</div>
-                          <div className="text-muted">[[{run.n}, {run.k}, {run.d_proved || '?'}]]</div>
+                          <div className="text-muted">
+                            {run.d_proved > 0
+                              ? `[[${run.n}, ${run.k}, ${run.d_proved}]] proved`
+                              : run.d_circ != null && run.d_circ > 0
+                                ? `[[${run.n}, ${run.k}, ${run.d_circ}]] d_circ`
+                                : `[[${run.n}, ${run.k}, ?]]`}
+                            {run.d_proved > 0 && run.d_circ != null && run.d_circ > 0
+                              ? ` · d_circ=${run.d_circ}`
+                              : ''}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            <Badge tone={run.claimable === true ? 'danger' : 'neutral'}>
+                              {run.claimable === true ? 'claimable' : 'not claimable'}
+                            </Badge>
+                            {run.claim_policy_version && (
+                              <span className="text-caption text-muted font-code" data-testid="qec-claim-policy">
+                                {run.claim_policy_version}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-2 py-2 border-b border-border whitespace-normal break-words text-muted max-w-[240px]">
                           <div>{run.schedule_id} · {run.decoder}</div>
@@ -1684,11 +1710,17 @@ export function QecDiscoveryStudio({
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
+                  <Badge tone={selected.result?.claimable === true ? 'danger' : 'neutral'}>
+                    claimability: {selected.result?.claimable === true ? 'claimable' : 'not claimable'}
+                  </Badge>
                   {selected.witnessSha && <Badge tone="success">witness {selected.witnessSha.slice(0, 10)}</Badge>}
-                  {selected.dratSha && <Badge tone="info">DRAT {selected.dratSha.slice(0, 10)}</Badge>}
+                  {selected.dratSha && <Badge tone="success">DRAT verified {selected.dratSha.slice(0, 10)}</Badge>}
+                  {!selected.dratSha && selected.dratProofStatus && (
+                    <Badge tone="warning">DRAT {selected.dratProofStatus}{selected.dratVerified === false ? ' (not machine-verified)' : ''}</Badge>
+                  )}
                   {(() => {
                     const rawRes = (selected.job.result_json ?? {}) as Record<string, unknown>;
-                    const drat = rawRes.drat_certificate ?? rawRes.drat_bundle;
+                    const drat = rawRes.drat_proof_obligation ?? rawRes.drat_certificate ?? rawRes.drat_bundle;
                     if (!drat) return null;
                     return (
                       <Button
@@ -1704,7 +1736,7 @@ export function QecDiscoveryStudio({
                           URL.revokeObjectURL(url);
                         }}
                       >
-                        Download DRAT Bundle
+                        Download DRAT {selected.dratProofStatus === 'obligation_only' ? 'Proof Obligation' : 'Bundle'}
                       </Button>
                     );
                   })()}
@@ -1941,21 +1973,32 @@ export function QecDiscoveryStudio({
             <Button size="compact" variant="primary" pending={lintBusy} onClick={() => void handleLintReport()}>
               Lint Report Markdown
             </Button>
-            {lintResult && (
-              <div className="rounded-row border border-border bg-surface p-2.5 text-caption font-code space-y-1.5" data-testid="report-lint-result">
-                <div className="flex items-center gap-2">
-                  <Badge tone={lintResult.ok && lintResult.violation_count === 0 ? 'success' : 'danger'}>
-                    {lintResult.ok && lintResult.violation_count === 0 ? 'PASS' : `${lintResult.violation_count} VIOLATION(S)`}
-                  </Badge>
-                  <span className="text-muted">claims checked: {lintResult.claims_checked}</span>
-                </div>
-                {lintResult.violations.map((v, idx) => (
-                  <div key={idx} className="text-danger-ink">
-                    Line {v.line}: {v.reason} — &ldquo;{v.text.slice(0, 80)}&rdquo;
+            {lintResult && (() => {
+              const warnings = lintResult.warnings ?? [];
+              const warningOnly = lintResult.ok && lintResult.violation_count === 0 && lintResult.claims_checked === 0 && warnings.length > 0;
+              return (
+                <div className="rounded-row border border-border bg-surface p-2.5 text-caption font-code space-y-1.5" data-testid="report-lint-result">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={warningOnly ? 'warning' : lintResult.ok && lintResult.violation_count === 0 ? 'success' : 'danger'}>
+                      {warningOnly ? 'REVIEW WARNINGS' : lintResult.ok && lintResult.violation_count === 0 ? 'PASS' : `${lintResult.violation_count} VIOLATION(S)`}
+                    </Badge>
+                    <span className="text-muted">claims checked: {lintResult.claims_checked}</span>
                   </div>
-                ))}
-              </div>
-            )}
+                  {lintResult.violations.map((v, idx) => (
+                    <div key={idx} className="text-danger-ink">
+                      Line {v.line}: {v.reason} — &ldquo;{v.text.slice(0, 80)}&rdquo;
+                    </div>
+                  ))}
+                  {warnings.length > 0 && (
+                    <div role="status" data-testid="report-lint-warnings" className="rounded-inset border border-warning-edge bg-warning-wash px-2 py-1.5 text-warning-ink space-y-0.5">
+                      {warnings.map((w, idx) => (
+                        <div key={idx}>Warning: {w}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="lg:col-span-2 rounded-row border border-warning-edge bg-warning-wash p-3 space-y-2.5" aria-label="Heron QEC hardware launch">
@@ -2070,7 +2113,7 @@ export function QecDiscoveryStudio({
                       deferred: true,
                       mandateRef: verified.receipt,
                       budgetUsd: maxBudget,
-                      requestId: `ui-qec-hw-${Date.now()}`,
+                      requestId: `ui-qec-hw-${newWriteRequestId()}`,
                       jurisdiction: 'ZM',
                     });
                     if (job) setQecHwJob(job);

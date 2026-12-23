@@ -25,7 +25,6 @@ import {
   clearLLMProviderKey,
   discoverLocalLLMProviders,
   fetchLLMSettings,
-  hasOperatorBearer,
   saveLLMSettings,
   fetchLLMModels,
   testLLM,
@@ -39,8 +38,10 @@ import { modelDrift } from '@/lib/model-catalogue';
 import { AirGapToggleButton } from '@/components/common/AirGapControl';
 import { BudgetSummaryStrip } from '@/components/common/BudgetSummaryStrip';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
-import { useAuthPhase } from '@/domain/auth-state';
+import { fetchAccess, hasOperatorBearer, useAuthPhase } from '@/domain/auth-state';
 import { writeSettlementLabel } from '@/domain/write-settlement';
+
+let settingsTabSeq = 0;
 
 interface ProviderConfig {
   type: string;
@@ -281,14 +282,59 @@ export function LLMSettings() {
   const [pendingEvalAck, setPendingEvalAck] = useState(false);
   const [saveSectionError, setSaveSectionError] = useState<{ section: string; provider?: string; message: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [peerEditing, setPeerEditing] = useState(false);
+  const tabIdRef = useRef<string>('');
+  const editChannelRef = useRef<BroadcastChannel | null>(null);
   const settlement = useWriteSettlement();
   const authPhase = useAuthPhase();
-  const writable = authPhase === 'authenticated' || hasOperatorBearer();
+  const [settingsWriteAllowed, setSettingsWriteAllowed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void fetchAccess().then((access) => {
+      if (live) setSettingsWriteAllowed(access?.settings_write_allowed === true);
+    }).catch(() => {
+      if (live) setSettingsWriteAllowed(false);
+    });
+    return () => { live = false; };
+  }, [authPhase]);
+  // Global LLM settings writes are operator-authorized. The backend reports
+  // exactly whether this request may write (operator bearer, or default-lab
+  // single-lab local session); multi-lab lab sessions stay read-only.
+  const writable = hasOperatorBearer() || settingsWriteAllowed;
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [keyEdits, setKeyEdits] = useState<Record<string, string>>({});
   const dirty =
     (settings != null && baseline != null && JSON.stringify(settings) !== baseline) ||
     Object.values(keyEdits).some((v) => v.trim() !== '');
+
+  useEffect(() => {
+    if (!tabIdRef.current) {
+      tabIdRef.current = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `tab-${settingsTabSeq += 1}`;
+    }
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('kubona-llm-settings-edit');
+    editChannelRef.current = channel;
+    let clearTimer: ReturnType<typeof setTimeout> | null = null;
+    channel.onmessage = (event: MessageEvent) => {
+      const data = event.data as { type?: unknown; tabId?: unknown } | null;
+      if (!data || data.type !== 'editing' || data.tabId === tabIdRef.current) return;
+      setPeerEditing(true);
+      if (clearTimer) clearTimeout(clearTimer);
+      clearTimer = setTimeout(() => setPeerEditing(false), 4000);
+    };
+    return () => {
+      channel.close();
+      editChannelRef.current = null;
+      if (clearTimer) clearTimeout(clearTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!dirty || !editChannelRef.current) return;
+    editChannelRef.current.postMessage({ type: 'editing', tabId: tabIdRef.current });
+  }, [dirty, settings, keyEdits]);
 
   const modelLookup = useMemo(() => {
     const map = new Map<string, ModelInfo>();
@@ -371,7 +417,7 @@ export function LLMSettings() {
   const handleSave = async (acknowledgeUnevaluated = false) => {
     if (!settings) return;
     if (!writable) {
-      setSaveStatus('Sign in required — LLM settings writes need an operator token or lab session. Nothing changed.');
+      setSaveStatus('Read-only session — LLM settings writes require operator authority (operator bearer, or default lab admin in single-lab local mode). Nothing changed.');
       return;
     }
     setSaving(true);
@@ -842,7 +888,12 @@ export function LLMSettings() {
     <div className="relative rounded-sheet overflow-hidden bg-page border border-border shadow-xl p-7 space-y-6">
       {!writable && (
         <div role="status" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-label text-warning-ink">
-          Sign in to change LLM settings. Reads and model browsing stay public; writes require an operator token or lab session. Save and acknowledgement are disabled.
+          LLM settings are read-only in this session. Reads and model browsing stay public; writes require operator authority (operator bearer, or default lab admin in single-lab local mode). Save and acknowledgement are disabled.
+        </div>
+      )}
+      {peerEditing && (
+        <div role="status" data-testid="llm-peer-editing" className="rounded-row border border-warning-edge bg-warning-wash px-3 py-2 text-label text-warning-ink">
+          Another tab is editing LLM settings. Saves are revision-checked — a stale tab is refused with 409 and nothing from its save is written.
         </div>
       )}
       {/* Header & Primary Controls */}

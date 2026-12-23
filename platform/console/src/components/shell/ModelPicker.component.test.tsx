@@ -210,7 +210,12 @@ describe('ModelPicker in a real browser', () => {
       />,
     );
 
-    await expect.element(screen.getByText(/Sign in to change the copilot model/)).toBeVisible();
+    const authNotice = screen.getByText(/Model settings are read-only in this session/);
+    await expect.element(authNotice).toBeVisible();
+    const authNoticeText = authNotice.element().textContent ?? '';
+    expect(authNoticeText).toContain('operator authority');
+    expect(authNoticeText).toContain('operator bearer');
+    expect(authNoticeText).not.toContain('operator token or a lab session');
     await screen.getByRole('button', { name: 'Open sign-in' }).click();
     expect(onRequestSignIn).toHaveBeenCalledTimes(1);
   });

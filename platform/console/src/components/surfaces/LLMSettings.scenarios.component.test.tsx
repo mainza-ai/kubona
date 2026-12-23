@@ -43,13 +43,21 @@ function json(payload: unknown, status = 200) {
   };
 }
 
-function installFetch(onSave?: () => ReturnType<typeof json>) {
+function installFetch(onSave?: () => ReturnType<typeof json>, writeAllowed = true) {
   const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
     calls.push({ method, path: url.pathname, body });
+    if (url.pathname === '/api/access') {
+      return json({
+        mode: 'multi_lab', role: 'operator', single_lab: false, single_lab_declared: true,
+        single_lab_mismatch: false, anonymous_chat: false, llm_local: false,
+        llm_active_provider: 'nvidia', llm_active_local: false, cloud_llm_enabled: true,
+        campaign_create: false, auth_required: true, settings_write_allowed: writeAllowed,
+      });
+    }
     if (url.pathname === '/api/llm/settings' && method === 'GET') return json(SETTINGS);
     if (url.pathname === '/api/llm/settings' && method === 'POST') return onSave ? onSave() : json({ ...SETTINGS, revision: 4 });
     if (url.pathname === '/api/llm/models') {
@@ -129,5 +137,27 @@ describe('LLMSettings role configuration sweep', () => {
     await expect.poll(() => screen.container.textContent ?? '').toContain('Save Settings');
     await userEvent.click(buttonByText(screen.container, 'Save Settings')!);
     await expect.poll(() => screen.container.textContent ?? '').toMatch(/refused|changed since/);
+  });
+
+  it('keeps multi-lab lab sessions read-only with truthful remediation and disabled Save', async () => {
+    setAuthPhase('authenticated');
+    const calls = installFetch(undefined, false);
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('LLM settings are read-only in this session');
+    const save = buttonByText(screen.container, 'Save Settings') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/llm/settings')).toBe(false);
+  });
+
+  it('warns when another tab is editing global LLM settings', async () => {
+    setAuthPhase('authenticated');
+    installFetch();
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Sovereign Intelligence Configuration');
+    const other = new BroadcastChannel('kubona-llm-settings-edit');
+    other.postMessage({ type: 'editing', tabId: 'other-tab' });
+    await expect.poll(() => screen.container.querySelector('[data-testid="llm-peer-editing"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('Another tab is editing LLM settings');
+    other.close();
   });
 });

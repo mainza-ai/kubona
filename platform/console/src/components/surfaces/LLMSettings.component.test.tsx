@@ -111,6 +111,14 @@ function installFetch(handler: FetchHandler) {
     const url = String(input);
     const method = (init?.method ?? 'GET').toUpperCase();
     calls.push({ url, method, body: init?.body });
+    if (url.includes('/api/access')) {
+      return json({
+        mode: 'multi_lab', role: 'operator', single_lab: false, single_lab_declared: true,
+        single_lab_mismatch: false, anonymous_chat: false, llm_local: false,
+        llm_active_provider: 'nvidia', llm_active_local: false, cloud_llm_enabled: true,
+        campaign_create: false, auth_required: true, settings_write_allowed: true,
+      });
+    }
     if (url.includes('/api/cost/summary')) return json(costSummaryPayload());
     return handler(url, init);
   });

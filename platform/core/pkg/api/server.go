@@ -1311,6 +1311,7 @@ func (s *Server) handleAccess(w http.ResponseWriter, r *http.Request) {
 	singleLabDeclaredNow := singleLabDeclared()
 	singleLab := s.singleTenantStore()
 	singleLabMismatch := singleLabDeclaredNow && !singleLab
+	settingsWriteAllowed := s.operatorAuthorityAllowed(r)
 	snap := s.llmSettings.GetSnapshot()
 	llmLocal := !s.hasCloudLLMRole(&snap)
 	activeProv, activeProvSet := snap.Providers[snap.ActiveProvider]
@@ -1342,18 +1343,19 @@ func (s *Server) handleAccess(w http.ResponseWriter, r *http.Request) {
 		role = "local_researcher"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"mode":                mode,
-		"role":                role,
-		"single_lab":          singleLab,
-		"single_lab_declared": singleLabDeclaredNow,
-		"single_lab_mismatch": singleLabMismatch,
-		"anonymous_chat":      anonymousChat,
-		"llm_local":           llmLocal,
-		"llm_active_provider": string(snap.ActiveProvider),
-		"llm_active_local":    activeProviderLocal,
-		"cloud_llm_enabled":   cloudLLMEnabled,
-		"campaign_create":     singleLab,
-		"auth_required":       !singleLab,
+		"mode":                   mode,
+		"role":                   role,
+		"single_lab":             singleLab,
+		"single_lab_declared":    singleLabDeclaredNow,
+		"single_lab_mismatch":    singleLabMismatch,
+		"anonymous_chat":         anonymousChat,
+		"llm_local":              llmLocal,
+		"llm_active_provider":    string(snap.ActiveProvider),
+		"llm_active_local":       activeProviderLocal,
+		"cloud_llm_enabled":      cloudLLMEnabled,
+		"campaign_create":        singleLab,
+		"auth_required":          !singleLab,
+		"settings_write_allowed": settingsWriteAllowed,
 	})
 }
 

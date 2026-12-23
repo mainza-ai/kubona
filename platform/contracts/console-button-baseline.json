@@ -1,7 +1,7 @@
 {
-  "total": 344,
+  "total": 342,
   "files": {
-    "platform/console/src/app/page.tsx": 18,
+    "platform/console/src/app/page.tsx": 17,
     "platform/console/src/components/AboutLabModal.tsx": 2,
     "platform/console/src/components/CommandPalette.tsx": 1,
     "platform/console/src/components/CopilotDrawer.tsx": 44,
@@ -46,6 +46,7 @@
     "platform/console/src/components/sovereign/WidgetStage.tsx": 3,
     "platform/console/src/components/surfaces/AppearanceSettings.tsx": 4,
     "platform/console/src/components/surfaces/AutonomyCockpit.tsx": 5,
+    "platform/console/src/components/surfaces/ChemistryStudio.tsx": 1,
     "platform/console/src/components/surfaces/CodesignCockpit.tsx": 10,
     "platform/console/src/components/surfaces/EpistemicManifold.tsx": 5,
     "platform/console/src/components/surfaces/FleetRadar.tsx": 4,
@@ -56,13 +57,14 @@
     "platform/console/src/components/surfaces/QuantumSettings.tsx": 6,
     "platform/console/src/components/surfaces/ResultsStudio.tsx": 10,
     "platform/console/src/components/surfaces/SkillsSettings.tsx": 6,
-    "platform/console/src/components/surfaces/SpatialCanvas.tsx": 12,
+    "platform/console/src/components/surfaces/SpatialCanvas.tsx": 10,
     "platform/console/src/components/surfaces/SpatialCanvas3D.tsx": 10,
     "platform/console/src/components/widgets/Lean4GoalTreeInspectorWidget.tsx": 1,
     "platform/console/src/components/widgets/MolecularActiveSpaceWidget.tsx": 1,
     "platform/console/src/components/widgets/QuantumCircuitQIREditorWidget.tsx": 1,
     "platform/console/src/components/workbench/ConfirmCard.tsx": 5,
     "platform/console/src/components/workbench/LoopPartsLane.tsx": 6,
-    "platform/console/src/components/workbench/Workbench.tsx": 24
+    "platform/console/src/components/workbench/Workbench.tsx": 8,
+    "platform/console/src/components/workbench/WorkbenchCards.tsx": 16
   }
 }

@@ -94,6 +94,18 @@ const KeyboardShortcutsModal = dynamic(() => import('@/components/KeyboardShortc
 
 export default function Home() {
   const [access, setAccess] = useState<AccessState | null>(null);
+  const [browserOnline, setBrowserOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine !== false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOnline = () => setBrowserOnline(true);
+    const onOffline = () => setBrowserOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
   const authPhase = useAuthPhase();
   const authPhaseRef = useRef(authPhase);
   useEffect(() => {
@@ -446,6 +458,10 @@ export default function Home() {
     let tickTimer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       if (!mounted) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        tickTimer = setTimeout(tick, 5000);
+        return;
+      }
       if (tickBusy.current) {
         tickTimer = setTimeout(tick, 3500);
         return;
@@ -1890,6 +1906,17 @@ export default function Home() {
               Single-lab mode is declared, but this ledger holds multiple labs. Auth is required
               (multi-lab). Reset to a fresh state volume for local-private mode, or explicitly
               accept multi-lab deployment.
+            </span>
+          </div>
+        )}
+        {!browserOnline && (
+          <div
+            data-testid="offline-banner"
+            role="status"
+            className="flex items-center justify-between gap-3 px-4 py-2 bg-info-wash border-b border-info-edge text-info-ink text-label"
+          >
+            <span>
+              Browser is offline — reads keep the last visible state; writes fail closed until connectivity returns.
             </span>
           </div>
         )}

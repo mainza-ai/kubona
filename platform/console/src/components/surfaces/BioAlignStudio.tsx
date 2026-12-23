@@ -574,6 +574,10 @@ export function BioAlignStudio({
   const [pitch, setPitch] = useState(0.28);
   const [zoom, setZoom] = useState(1);
   const [showAllBlocks, setShowAllBlocks] = useState(false);
+  // Falsifier draft is intentionally ephemeral React state (never persisted
+  // to localStorage/sessionStorage): reload restores the server-persisted
+  // observation and discards the unrecorded draft. Durable falsifiers must be
+  // submitted through the governed hypothesis/plan rail as proposed work.
   const [falsifier, setFalsifier] = useState('');
   const [briefGeneratedAt, setBriefGeneratedAt] = useState(() => new Date().toISOString());
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
@@ -646,7 +650,22 @@ export function BioAlignStudio({
 
   const hasDraftContent = queryText.trim().length > 0 || targets.some((target) => target.text.trim().length > 0);
   const draftError = hasDraftContent && !specDraft.ok ? specDraft.error : null;
-
+  // Preview validation is advisory input feedback; it disables local dispatch
+  // on already-known parse/residue errors while the server remains the
+  // authoritative fail-closed parser for bypassed requests.
+  const previewErrors = useMemo(() => {
+    const errors: string[] = [];
+    if (queryText.trim() && queryPreview && !queryPreview.ok) errors.push(`Query: ${queryPreview.error}`);
+    const checkedTargets = mode === 'align' ? targetModels.slice(0, 1) : targetModels;
+    checkedTargets.forEach((target, index) => {
+      if (target.text.trim() && target.preview && !target.preview.ok) {
+        errors.push(`Target ${index + 1}: ${target.preview.error}`);
+      }
+    });
+    return errors;
+  }, [queryText, queryPreview, mode, targetModels]);
+  const previewBlocker = previewErrors[0] ?? null;
+  const runBlocker = draftError ?? previewBlocker;
   const savedJobs = useMemo(() => {
     const list: Job[] = [];
     for (const job of jobs) {
@@ -662,6 +681,29 @@ export function BioAlignStudio({
   }, [jobs, activeJob]);
 
   const activeHit = result ? result.hits[Math.min(activeHitIndex, result.hits.length - 1)] : null;
+  const maskSummary = useMemo(() => {
+    if (!result) return null;
+    const parts: string[] = [];
+    const addMask = (label: string, meta: BioAlignResult['query'] | BioAlignResult['targets'][number] | null | undefined) => {
+      if (!meta) return;
+      const mask = meta.confidence_mask;
+      if (mask.applied !== true) return;
+      const masked = typeof mask.masked === 'number' && Number.isFinite(mask.masked) ? mask.masked : null;
+      const total = meta.residues_total;
+      const kept = meta.residues_considered;
+      const method = typeof mask.method === 'string' ? mask.method : 'server-policy';
+      parts.push(
+        `${label}: ${kept ?? '—'}/${total ?? '—'} Cα kept` +
+        (masked != null ? ` · ${masked} masked` : '') +
+        ` (${method})`,
+      );
+    };
+    addMask('Query', result.query);
+    const targetMeta = result.targets.find((t) => t.id === activeHit?.target_id) ?? result.targets[0];
+    addMask('Target', targetMeta);
+    return parts.length > 0 ? parts.join(' · ') : null;
+  }, [result, activeHit]);
+
   const activeTargetModel = useMemo(() => {
     if (activeHit) {
       const match = targetModels.find((target) => target.id === activeHit.target_id);
@@ -1275,9 +1317,9 @@ export function BioAlignStudio({
             {' '}{BIO_MIN_CHAIN_RESIDUES}–{BIO_MAX_CHAIN_RESIDUES} residues/chain · ≤{BIO_MAX_TARGETS} targets ·
             all inputs inline; no URLs or paths.
           </p>
-          {draftError && (
+          {runBlocker && (
             <p role="status" className="rounded-inset border border-warning-edge bg-warning-wash px-2 py-1.5 text-caption text-warning-ink">
-              {draftError}
+              {runBlocker}
             </p>
           )}
           {!sessionId && (
@@ -1286,7 +1328,7 @@ export function BioAlignStudio({
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" size="compact" pending={busy} disabled={busy || !sessionId || !specDraft.ok} onClick={() => void handleRun()}>
+            <Button variant="primary" size="compact" pending={busy} disabled={busy || !sessionId || !specDraft.ok || Boolean(previewBlocker)} onClick={() => void handleRun()}>
               <Play className="h-3.5 w-3.5" aria-hidden="true" /> Run BioAlign
             </Button>
             <Button variant="secondary" size="compact" disabled={busy} onClick={handleLoadDemo}>
@@ -1296,7 +1338,7 @@ export function BioAlignStudio({
               Clear
             </Button>
           </div>
-          {draftError === null && !hasDraftContent && (
+          {runBlocker === null && !hasDraftContent && (
             <p className="text-caption text-muted">
               Start by pasting a PDB/mmCIF structure, or load the explicitly labelled synthetic helix demo.
             </p>
@@ -1383,6 +1425,12 @@ export function BioAlignStudio({
                 : 'Paste a PDB/mmCIF query in Specimen Bay, or load the synthetic helix demo, to inspect its C-alpha trace before running BioAlign.'
             }
           />
+
+          {maskSummary && (
+            <p role="status" data-testid="bio-mask-summary" className="rounded-inset border border-info-edge bg-info-wash px-2.5 py-1.5 text-caption text-info-ink">
+              pLDDT mask applied · {maskSummary}
+            </p>
+          )}
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted" aria-label="Structure viewer legend">
             {effectiveView !== 'target' && (

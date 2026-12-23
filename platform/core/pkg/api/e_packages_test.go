@@ -31,6 +31,9 @@ func TestE04ManuscriptExportROCRate12FAIRSignposting(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
+	if out["ro_crate_profile"] != ROCRateProfile1_2 {
+		t.Fatalf("export ro_crate_profile=%v want %s", out["ro_crate_profile"], ROCRateProfile1_2)
+	}
 	crate := out["ro_crate"].(map[string]any)
 	ctx := crate["@context"].([]any)
 	if ctx[0] != "https://w3id.org/ro/crate/1.2/context" {
@@ -345,8 +348,8 @@ func TestE08QecRunKindCodeNameQuarantineAndCards(t *testing.T) {
 	raw, _ := json.Marshal(rec)
 	var view map[string]any
 	_ = json.Unmarshal(raw, &view)
-	if view["claimable"] != true || view["kind"] != "qec_memory_sim" || view["evidence_class"] == "" || view["limitations"] == "" {
-		t.Fatalf("measured qec run projection incomplete: %v", view)
+	if view["claimable"] != false || view["kind"] != "qec_memory_sim" || view["evidence_class"] != "qec_run_simulated_memory" || view["limitations"] == "" || view["claim_policy_version"] != ledger.QecClaimPolicyVersion {
+		t.Fatalf("simulated qec run projection must stay non-claimable with policy version: %v", view)
 	}
 	// Non-shot magic-state run: null LER/CI, claimable=false, explicit kind/code_name/noise metadata.
 	magic, err := l.RecordQecRun(ledger.QecRunRecord{
@@ -382,7 +385,7 @@ func TestE08QecRunKindCodeNameQuarantineAndCards(t *testing.T) {
 		t.Fatalf("external quarantine projection wrong: %v", extView)
 	}
 	cards := qecRunCards([]ledger.QecRunRecord{*rec, *magic})
-	if len(cards) != 2 || cards[0]["kind"] != "qec_memory_sim" || cards[0]["claimable"] != true || cards[1]["claimable"] != false || cards[1]["ler"] != nil {
+	if len(cards) != 2 || cards[0]["kind"] != "qec_memory_sim" || cards[0]["claimable"] != false || cards[0]["claim_policy_version"] != ledger.QecClaimPolicyVersion || cards[0]["d_circ"] != 0 || cards[1]["claimable"] != false || cards[1]["ler"] != nil {
 		t.Fatalf("benchmark cards wrong: %v", cards)
 	}
 }

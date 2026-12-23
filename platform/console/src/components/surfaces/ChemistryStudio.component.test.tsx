@@ -64,14 +64,20 @@ describe('ChemistryStudio in a real browser', () => {
       if (call.method === 'POST' && call.path === '/api/chemistry/export') {
         return json({
           success: true, kind: 'chemistry_export', format: 'qcschema', size_bytes: 123,
-          content_sha256: 'c'.repeat(64), measured: false, hardware: false, claimable: false,
+          content: '{"schema_name":"qcschema"}', content_sha256: 'c'.repeat(64),
+          measured: false, hardware: false, claimable: false,
         });
       }
       if (call.method === 'POST' && call.path === '/api/chemistry/publication/build') {
         return json({
           success: true, kind: 'chemistry_publication_build', signed: false, verified: true,
           self_verified: true, signature_verified: false, bundle_sha256: 'a'.repeat(64),
-          bundle: { schema: 'kubona.chemistry.publication_bundle/v1', bundle_sha256: 'a'.repeat(64), title: 'Bundle' },
+          bundle: {
+            schema: 'kubona.chemistry.publication_bundle/v1', bundle_sha256: 'a'.repeat(64), title: 'Bundle',
+            ro_crate: { '@context': 'https://w3id.org/ro/crate/1.2/context', '@graph': [
+              { '@id': './', '@type': 'Dataset', license: 'https://creativecommons.org/licenses/by/4.0/' },
+            ] },
+          },
         });
       }
       if (call.method === 'POST' && call.path === '/api/chemistry/publication/verify') {
@@ -139,11 +145,18 @@ describe('ChemistryStudio in a real browser', () => {
     await screen.getByRole('tab', { name: /Export & provenance/ }).click();
     await screen.getByRole('button', { name: 'Build publication bundle' }).click();
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Built RO-Crate 1.2 publication bundle');
+    const summaryAfterBuild = screen.container.querySelector('[data-testid="publication-summary"]')?.textContent ?? '';
+    expect(summaryAfterBuild).toContain('RO-Crate 1.2');
+    expect(summaryAfterBuild).toContain('License');
+    expect(summaryAfterBuild).toContain('https://creativecommons.org/licenses/by/4.0/');
+    expect(summaryAfterBuild).toContain('unsigned (operator bearer required)');
     await screen.getByRole('button', { name: 'Verify publication bundle' }).click();
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Verified bundle');
     await screen.getByLabelText('Operator token (signing only; kept in memory)').fill('op-token');
     await screen.getByRole('button', { name: 'Sign publication bundle' }).click();
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Signed bundle');
+    expect(screen.container.querySelector('[data-testid="publication-summary"]')?.textContent ?? '').toContain('ed25519:test');
+    expect(screen.container.querySelector('[data-testid="publication-summary"]')?.textContent ?? '').toContain('5');
     const signedCall = calls.find((c) => c.path === '/api/chemistry/publication/sign');
     expect(signedCall?.body?.bundle).toBeTruthy();
     await screen.getByRole('button', { name: 'Verify signed publication', exact: true }).click();
@@ -164,6 +177,15 @@ describe('ChemistryStudio in a real browser', () => {
     await screen.getByRole('button', { name: /Export QCSchema projection/ }).click();
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('cccccccccccc');
     expect(screen.container.textContent ?? '').toContain('Format: qcschema · size 123 bytes');
+    expect((screen.getByRole('button', { name: 'Download qcschema' }).element() as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.container.textContent ?? '').toContain('content sha256: cccccccccccc');
+    // WP-05: exporting changed the selected projection; building still uses
+    // the latest provenanced computational result (SKQD), never the export.
+    await screen.getByRole('button', { name: 'Build publication bundle' }).click();
+    await expect.poll(() => calls.filter((c) => c.path === '/api/chemistry/publication/build').length, { timeout: 5000 }).toBe(2);
+    const secondBuild = calls.filter((c) => c.path === '/api/chemistry/publication/build').at(-1);
+    expect((secondBuild?.body?.result as Record<string, unknown> | undefined)?.kind).toBe('chemistry_skqd');
+    expect(screen.container.textContent ?? '').toContain('Built RO-Crate 1.2 publication bundle');
 
     await screen.getByRole('tab', { name: /Chem-bio lead/ }).click();
     const pdb = 'ATOM      1  CA  ALA A   1       1.000   0.000   0.000  1.00 20.00           C\nEND\n';
@@ -185,6 +207,10 @@ describe('ChemistryStudio in a real browser', () => {
       return json({ message: 'not found' }, 404);
     });
     const screen = await render(<ChemistryStudio sessionId="s1" />);
+    await screen.getByRole('tab', { name: /QSE spectrum/ }).click();
+    await screen.getByRole('tab', { name: /Export & provenance/ }).click();
+    expect((screen.getByRole('button', { name: 'Build publication bundle' }).element() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.container.textContent ?? '').toContain('exports and projections are not publications');
     await screen.getByRole('tab', { name: /QSE spectrum/ }).click();
     // Empty geometry: button disabled and no request dispatched.
     expect((screen.getByRole('button', { name: /Run QSE spectrum/ }).element() as HTMLButtonElement).disabled).toBe(true);
@@ -210,6 +236,9 @@ describe('ChemistryStudio in a real browser', () => {
       provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: '1'.repeat(64),
       energy_estimate_hartree: -1.137, casci_anchor_hartree: -1.1374, delta_mha: 0.4,
       phase_bits: '0001001010', modal_probability: 0.86, evidence_class: 'qpe_circuit_simulation',
+      resolution_mha: 8.6644, accuracy_bound_mha: 4.3322, n_evaluation_qubits: 8,
+      min_n_eval_for_chemical_accuracy: 10, meets_chemical_accuracy_resolution: false,
+      accuracy_warning: 'requested n_eval=8 yields phase-bin accuracy bound 4.3322 mHa, above the 1.6 mHa chemical-accuracy limit; use n_eval>=10',
     };
     const aimdPayload = {
       success: true, kind: 'chemistry_aimd', measured: false, hardware: false, claimable: false,
@@ -284,6 +313,10 @@ describe('ChemistryStudio in a real browser', () => {
     // Direct QPE and AIMD routes expose bounded frontier results.
     await screen.getByRole('button', { name: /Run QPE circuit/ }).click();
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('phase bits 0001001010');
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Resolution 8.664 mHa');
+    expect(screen.container.textContent ?? '').toContain('min n_eval 10');
+    expect(screen.container.textContent ?? '').toContain('below chemical-accuracy resolution');
+    expect((screen.container.querySelector('[data-testid="qpe-accuracy-warning"]') as HTMLElement | null)?.textContent ?? '').toContain('use n_eval>=10');
     expect(calls.find((c) => c.path === '/api/chemistry/qpe')?.body?.n_eval).toBe(8);
     await screen.getByRole('button', { name: /Run AIMD NVE/ }).click();
     await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('AIMD drift');

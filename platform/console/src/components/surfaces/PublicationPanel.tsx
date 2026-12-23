@@ -1034,7 +1034,19 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                   setError(res.error);
                 } else {
                   downloadJson(`kubona-rocrate-${selected.manuscript.id}.json`, res.data);
-                  setNotice('Exported RO-Crate 1.1 + W3C PROV-JSON + CRediT bundle.');
+                  const explicitRaw = typeof res.data.ro_crate_profile === 'string' ? res.data.ro_crate_profile.trim() : '';
+                  const explicitUrlMatch = /ro\/crate\/([0-9.]+)\/?$/.exec(explicitRaw);
+                  const explicitProfile = explicitRaw.startsWith('RO-Crate')
+                    ? explicitRaw
+                    : explicitUrlMatch ? `RO-Crate ${explicitUrlMatch[1]}` : explicitRaw;
+                  const contextRaw = res.data.ro_crate?.['@context'];
+                  const contextMatch = /https:\/\/w3id\.org\/ro\/crate\/([0-9.]+)\/context/.exec(
+                    Array.isArray(contextRaw) ? String(contextRaw[0] ?? '') : String(contextRaw ?? ''),
+                  );
+                  const profile = explicitProfile || (contextMatch ? `RO-Crate ${contextMatch[1]}` : '');
+                  setNotice(profile
+                    ? `Exported ${profile} + W3C PROV-JSON + CRediT bundle.`
+                    : 'Exported RO-Crate (profile not declared) + W3C PROV-JSON + CRediT bundle.');
                 }
                 setBusy(null);
               })()}
@@ -1481,6 +1493,38 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               <pre className="text-caption font-mono overflow-x-auto max-h-40 p-2 rounded-control bg-page border border-border">
                 {JSON.stringify(depositManifest, null, 2)}
               </pre>
+              {(() => {
+                const zen = (depositManifest.zenodo_metadata && typeof depositManifest.zenodo_metadata === 'object'
+                  ? depositManifest.zenodo_metadata
+                  : {}) as Record<string, unknown>;
+                const creators = Array.isArray(zen.creators) ? zen.creators as Array<Record<string, unknown>> : [];
+                const identifierList = Array.isArray(zen.related_identifiers) ? zen.related_identifiers as unknown[] : [];
+                const doiRecorded = typeof depositManifest.doi === 'string' && depositManifest.doi.trim() !== '';
+                const items = [
+                  { label: 'Title', ok: typeof zen.title === 'string' && zen.title.trim() !== '' },
+                  { label: 'Description', ok: typeof zen.description === 'string' && zen.description.trim() !== '' },
+                  { label: 'Creator with ORCID', ok: creators.some((c) => typeof c.orcid === 'string' && c.orcid.trim() !== '') },
+                  { label: 'License', ok: typeof zen.license === 'string' && zen.license.trim() !== '' },
+                  { label: 'Access right', ok: typeof zen.access_right === 'string' && zen.access_right.trim() !== '' },
+                  { label: 'Upload type', ok: typeof zen.upload_type === 'string' && zen.upload_type.trim() !== '' },
+                  { label: 'Related identifiers', ok: identifierList.length > 0 },
+                ];
+                return (
+                  <div className="rounded-control border border-border bg-surface p-2 space-y-1 text-caption" data-testid="deposit-checklist">
+                    <div className="font-semibold">External deposit verification checklist</div>
+                    <ul className="space-y-0.5">
+                      {items.map((item) => (
+                        <li key={item.label} className={item.ok ? 'text-success-ink' : 'text-warning-ink'}>
+                          {item.ok ? '✓' : '!'} {item.label}: {item.ok ? 'recorded' : 'missing'}
+                        </li>
+                      ))}
+                      <li className="text-muted">
+                        DOI: {doiRecorded ? String(depositManifest.doi) : 'not minted — staged for human upload'}
+                      </li>
+                    </ul>
+                  </div>
+                );
+              })()}
             </div>
           )}
           {selected.open_annotations > 0 && (
@@ -1691,6 +1735,9 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
                 {selected.manuscript.artifacts.map((a) => (
                   <li key={a.name} className="flex items-center justify-between gap-2">
                     <span className="font-mono break-all">{a.name}</span>
+                    <span className="font-mono text-caption text-muted" title={a.sha256 || 'hash not recorded'}>
+                      {a.sha256 ? `${a.sha256.slice(0, 12)}…` : 'hash not recorded'}
+                    </span>
                     <Button
                       size="compact"
                       variant="ghost"

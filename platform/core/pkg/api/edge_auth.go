@@ -85,6 +85,22 @@ func (s *Server) requireBearer(next http.HandlerFunc) http.HandlerFunc {
 // cannot mutate global LLM/skills/HF/metrics/ledger operator controls.
 func (s *Server) requireOperatorBearer(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// An explicit Authorization bearer is evaluated on its own merits even
+		// when a session cookie is also present. checkAuth() intentionally
+		// consumes a valid session cookie before bearer headers on general
+		// routes; for operator-only writes that ordering would silently turn a
+		// valid operator bearer into a lab session refusal when the tab is also
+		// signed in. Invalid explicit bearers still fail closed (never fall
+		// back to a cookie).
+		if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+			ok, code := s.explicitOperatorBearer(r)
+			if !ok {
+				s.writeOperatorGateError(w, r, code)
+				return
+			}
+			next(w, r)
+			return
+		}
 		tenant, _, code := s.checkAuth(r)
 		switch code {
 		case http.StatusOK:
@@ -101,19 +117,80 @@ func (s *Server) requireOperatorBearer(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 			next(w, r)
-		case http.StatusServiceUnavailable:
-			WriteAPIError(w, "server_misconfigured", "API token not configured: set KUBONA_API_TOKEN or log in", nil)
-		case http.StatusForbidden:
-			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_") {
-				WriteAPIError(w, "forbidden", "opaque agent token lacks the required scope for this route", nil)
-			} else if !staticAPITokenAllowed() {
-				WriteAPIError(w, "forbidden", "static KUBONA_API_TOKEN is disabled in production; use a session or opaque token, or set KUBONA_ALLOW_STATIC_API_TOKEN=1 as explicit break-glass", nil)
-			} else {
-				WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
-			}
 		default:
-			WriteAPIError(w, "unauthorized", "missing or invalid bearer token or session: log in or pass a bearer token", nil)
+			s.writeOperatorGateError(w, r, code)
 		}
+	}
+}
+
+// explicitOperatorBearer validates only the Authorization header for
+// operator-gated routes. code == 0 means no header was present.
+func (s *Server) explicitOperatorBearer(r *http.Request) (bool, int) {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if auth == "" {
+		return false, 0
+	}
+	const prefix = "Bearer "
+	if !strings.HasPrefix(auth, prefix) {
+		return false, http.StatusUnauthorized
+	}
+	if strings.HasPrefix(auth, "Bearer kbt_") {
+		rec, ok := s.opaqueTokenFromRequest(r)
+		if !ok {
+			return false, http.StatusUnauthorized
+		}
+		if !hasTokenScope(rec.Scopes, "operator:admin") {
+			return false, http.StatusForbidden
+		}
+		return true, http.StatusOK
+	}
+	want := strings.TrimSpace(os.Getenv("KUBONA_API_TOKEN"))
+	if want == "" {
+		return false, http.StatusServiceUnavailable
+	}
+	if !staticAPITokenAllowed() {
+		return false, http.StatusForbidden
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(auth, prefix))
+	if subtle.ConstantTimeCompare([]byte(token), []byte(want)) != 1 {
+		return false, http.StatusUnauthorized
+	}
+	return true, http.StatusOK
+}
+
+// operatorAuthorityAllowed reports whether this request may mutate global
+// operator control-plane settings. It mirrors requireOperatorBearer exactly
+// so /api/access can advertise the UI capability without a second policy.
+func (s *Server) operatorAuthorityAllowed(r *http.Request) bool {
+	if strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		ok, _ := s.explicitOperatorBearer(r)
+		return ok
+	}
+	tenant, _, code := s.checkAuth(r)
+	if code != http.StatusOK {
+		return false
+	}
+	if rec, isToken := s.opaqueTokenFromRequest(r); isToken {
+		return hasTokenScope(rec.Scopes, "operator:admin")
+	}
+	return tenant == "" || (tenant == tenants.DefaultTenantID && s.singleTenantStore())
+}
+
+func (s *Server) writeOperatorGateError(w http.ResponseWriter, r *http.Request, code int) {
+	switch code {
+	case http.StatusServiceUnavailable:
+		WriteAPIError(w, "server_misconfigured", "API token not configured: set KUBONA_API_TOKEN or log in", nil)
+	case http.StatusForbidden:
+		switch {
+		case strings.HasPrefix(r.Header.Get("Authorization"), "Bearer kbt_"):
+			WriteAPIError(w, "forbidden", "operator:admin scope required for global control-plane routes", nil)
+		case !staticAPITokenAllowed():
+			WriteAPIError(w, "forbidden", "static KUBONA_API_TOKEN is disabled in production; use a session or opaque token, or set KUBONA_ALLOW_STATIC_API_TOKEN=1 as explicit break-glass", nil)
+		default:
+			WriteAPIError(w, "forbidden", "cross-site session use refused: retry same-origin", nil)
+		}
+	default:
+		WriteAPIError(w, "unauthorized", "missing or invalid bearer token or session: log in or pass a bearer token", nil)
 	}
 }
 

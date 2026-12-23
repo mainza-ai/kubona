@@ -90,7 +90,15 @@ function installFetch(options: { detail?: ReturnType<typeof detail>; signoff?: b
         signoff: { signer_pubkey_hex: 'aa', signature_hex: 'bb', content_hash: 'abcdef1234567890', expiry: '2030-01-01T00:00:00Z', signed_at: '2026-12-01T00:00:00Z' },
       }));
     }
-    if (path.endsWith('/deposit')) return json({ ok: true, manifest: { state: 'staged-needs-human-upload', files: ['main.pdf'] } });
+    if (path.endsWith('/deposit')) return json({ ok: true, manifest: {
+      state: 'staged-needs-human-upload', files: ['main.pdf'], requires_human_upload: true, doi: null,
+      zenodo_metadata: {
+        title: 'Measured H2 results', description: 'Measured results only.',
+        creators: [{ name: 'Kubona Operator', affiliation: 'Kubona Lab', orcid: '0000-0002-1825-0097' }],
+        license: 'CC-BY-4.0', access_right: 'open', upload_type: 'publication',
+        related_identifiers: [{ identifier: 'https://doi.org/10.1038/example', relation: 'cites' }],
+      },
+    } });
     if (path.endsWith('/bundle.zip') || (path.endsWith('/export') && url.searchParams.has('format'))) {
       return {
         ok: true, status: 200, statusText: 'OK', json: async () => ({}),
@@ -98,7 +106,14 @@ function installFetch(options: { detail?: ReturnType<typeof detail>; signoff?: b
         headers: new Headers({ 'Content-Type': 'application/zip' }),
       };
     }
-    if (path.endsWith('/export')) return json({ export_version: 1, records: [{ id: 'r1' }] });
+    if (path.endsWith('/export')) return json({
+      export_version: 1,
+      records: [{ id: 'r1' }],
+      ro_crate_profile: 'https://w3id.org/ro/crate/1.2',
+      ro_crate: { '@context': 'https://w3id.org/ro/crate/1.2/context', '@graph': [] },
+      prov_json: {}, credit: { version: 'credit-v1', contributors: [] },
+      manuscript_id: 'ms_1', session_id: 's1', content_hash: 'abcdef1234567890', artifact_hashes: {},
+    });
     if (path === '/api/research/lacuna') {
       return json({ results: [{ id: 'lac-1', title: 'Lacuna frontier work', year: 2026, summary: 'x', url: '' }], source: 'lacuna' });
     }
@@ -257,7 +272,8 @@ describe('PublicationPanel draft editing', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     await userEvent.click(buttonByText(screen.container, 'Unified view')!);
     await userEvent.click(buttonByText(screen.container, 'Export RO-Crate / PROV')!);
-    await expect.poll(() => screen.container.textContent ?? '').toContain('Exported RO-Crate');
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Exported RO-Crate 1.2 + W3C PROV-JSON + CRediT bundle.');
+    expect(screen.container.textContent ?? '').not.toContain('RO-Crate 1.1');
   });
 });
 
@@ -314,6 +330,10 @@ describe('PublicationPanel built and signed states', () => {
     await userEvent.click(deposit);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Staged Zenodo deposit manifest');
     expect(calls.some((c) => c.path.endsWith('/deposit') && c.body?.track === 'formal')).toBe(true);
+    const checklist = screen.container.querySelector('[data-testid="deposit-checklist"]') as HTMLElement | null;
+    expect(checklist?.textContent).toContain('Creator with ORCID: recorded');
+    expect(checklist?.textContent).toContain('License: recorded');
+    expect(checklist?.textContent).toContain('DOI: not minted — staged for human upload');
   });
 
   it('deletes a draft through the confirm dialog', async () => {

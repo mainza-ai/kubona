@@ -97,6 +97,30 @@ describe('LiteraturePanel in a real browser', () => {
   });
 });
 
+describe('LiteraturePanel offline provenance', () => {
+  it('surfaces explicit offline fixture/cache provenance status', async () => {
+    stubFetch((url) => {
+      if (url.includes('/api/literature/map/status')) {
+        return literatureOk({
+          offline_mode: true, fixture_configured: true, offline_cache_enabled: true,
+          cache_available: true, cache_path: '/tmp/kubona/literature_cache.db',
+        });
+      }
+      if (url.includes('/api/literature')) {
+        return literatureOk({ records: [], cached: true });
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    const screen = await render(<LiteraturePanel initialQuery="vqe" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Offline literature mode active');
+    const text = screen.container.textContent ?? '';
+    expect(text).toContain('no outbound network calls');
+    expect(text).toContain('fixture configured');
+    expect(text).toContain('SQLite TTL cache available');
+    expect(text).toContain('/tmp/kubona/literature_cache.db');
+  });
+});
+
 describe('LiteraturePanel bibliography tools (F-04)', () => {
   it('imports BibTeX with DOI preserved and lists the target draft', async () => {
     const posts: Array<Record<string, unknown>> = [];

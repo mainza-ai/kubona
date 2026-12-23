@@ -931,7 +931,7 @@ def build_economics_governance_section(rows: List[Dict[str, Any]], evidence: Dic
         f"Cryptographic Receipt Resolution & {resolved_n} resolved, {unresolved_n} unresolved \\\\",
         r"Numeric \& Citation Verification & \texttt{verification-v1} (ledger-grounded) \\",
         r"Ledger Chain Integrity & Ed25519 hash-chained (\texttt{kubonad verify}) \\",
-        r"Publication Signoff \& Archival & Ed25519 human signoff + RO-Crate 1.1 / W3C PROV-JSON / CRediT \\",
+        r"Publication Signoff \& Archival & Ed25519 human signoff + RO-Crate 1.2 / W3C PROV-JSON / CRediT \\",
         r"\bottomrule",
         r"\end{tabularx}",
         r"\caption{Utility-vs-cost accounting and sovereign governance certification matrix.}",

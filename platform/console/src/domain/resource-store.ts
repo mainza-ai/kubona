@@ -92,11 +92,21 @@ export function createPollingStore<T>(
     if (active) timer = setTimeout(tick, ms);
   };
   const hidden = () => typeof document !== 'undefined' && document.hidden;
+  const browserOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
   const tick = async () => {
     if (!active) return;
     if (hidden()) {
       if (baseIntervalMs > 0) schedule(hiddenIntervalMs);
+      return;
+    }
+    if (browserOffline()) {
+      // Fail closed locally: keep the last projection and back off without
+      // firing doomed network polls that spam the console while offline.
+      if (state.data !== null) {
+        publish({ status: 'stale', error: 'Browser is offline — showing the last projection; writes fail until connectivity returns.' });
+      }
+      schedule(5000);
       return;
     }
     if (inFlight) return;
@@ -157,6 +167,11 @@ export function createPollingStore<T>(
       clearTimer();
     }
   };
+  const onOnline = () => {
+    if (!active) return;
+    clearTimer();
+    void tick();
+  };
 
   const start = () => {
     if (active) return;
@@ -165,6 +180,7 @@ export function createPollingStore<T>(
     pendingRefresh = false;
     active = true;
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+    if (typeof window !== 'undefined') window.addEventListener('online', onOnline);
     void tick();
   };
   const stop = () => {
@@ -174,6 +190,7 @@ export function createPollingStore<T>(
     active = false;
     clearTimer();
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+    if (typeof window !== 'undefined') window.removeEventListener('online', onOnline);
   };
 
   return {

@@ -88,12 +88,22 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const [pwCoreRadius, setPwCoreRadius] = useState('1.0');
   const [publicationBundle, setPublicationBundle] = useState<Record<string, unknown> | null>(null);
   const [publicationSigned, setPublicationSigned] = useState<Record<string, unknown> | null>(null);
+  const [publicationSignMeta, setPublicationSignMeta] = useState<{ kid: string | null; ledgerEventId: string | null; signatureDomain: string | null } | null>(null);
   const [publicationStatus, setPublicationStatus] = useState<string | null>(null);
   const [operatorToken, setOperatorToken] = useState('');
 
   const built = useMemo(() => buildChemistryProblemDraft(draft), [draft]);
   const preview = useMemo(() => parseGeometryPreview(draft), [draft]);
   const selected = runs.find((r) => r.id === selectedRunId) ?? runs[runs.length - 1] ?? null;
+  // Publication must bind to a provenanced computational result, never to an
+  // export/direct projection that happened to be selected last in run history.
+  const publicationSource = useMemo(() => {
+    for (let i = runs.length - 1; i >= 0; i -= 1) {
+      const r = runs[i];
+      if (r.kind !== 'chemistry_export' && r.provenanceSchema === 'kubona.chemistry.provenance/v1') return r;
+    }
+    return null;
+  }, [runs]);
   const geometry3d = useMemo(
     () => projectMolecularGeometry(preview.points, { yawDeg, pitchDeg }),
     [preview.points, yawDeg, pitchDeg],
@@ -300,15 +310,36 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
     return compareChemistryRuns(runs[runs.length - 2], runs[runs.length - 1]);
   }, [runs]);
 
+  const publicationProfile = useMemo(() => {
+    if (!publicationBundle) return null;
+    const crate = publicationBundle.ro_crate;
+    const crateObj = crate && typeof crate === 'object' && !Array.isArray(crate) ? crate as Record<string, unknown> : null;
+    const rawCtx = crateObj?.['@context'];
+    const ctx = Array.isArray(rawCtx) ? String(rawCtx[0] ?? '') : String(rawCtx ?? '');
+    const match = /https:\/\/w3id\.org\/ro\/crate\/([0-9.]+)\/context/.exec(ctx);
+    return match ? `RO-Crate ${match[1]}` : null;
+  }, [publicationBundle]);
+  const publicationLicense = useMemo(() => {
+    if (!publicationBundle) return null;
+    const crate = publicationBundle.ro_crate;
+    const crateObj = crate && typeof crate === 'object' && !Array.isArray(crate) ? crate as Record<string, unknown> : null;
+    const graph = Array.isArray(crateObj?.['@graph']) ? crateObj['@graph'] as Array<Record<string, unknown>> : [];
+    const root = graph.find((node) => node['@id'] === './');
+    return typeof root?.license === 'string' ? root.license : null;
+  }, [publicationBundle]);
+
   const buildPublication = useCallback(async () => {
-    if (!selected || !built.ok) { setError('Run a chemistry result before building a publication bundle.'); return; }
-    setBusy('publication-build'); setError(null); setPublicationStatus(null); setPublicationSigned(null);
+    if (!publicationSource || !built.ok) {
+      setError('No provenanced computational result is available to publish — run a chemistry computation first (exports and projections are not publications).');
+      return;
+    }
+    setBusy('publication-build'); setError(null); setPublicationStatus(null); setPublicationSigned(null); setPublicationSignMeta(null);
     try {
       const res = await postChemistryJson('/api/chemistry/publication/build', {
-        result: selected.payload,
+        result: publicationSource.payload,
         problem: built.problem,
         title: `Kubona ${systemTitle} chemistry publication`,
-        description: `${selected.kind} result from Chemistry Studio (${systemTitle})`,
+        description: `${publicationSource.kind} result from Chemistry Studio (${systemTitle})`,
         authors: [{ name: 'Kubona Operator', affiliation: 'Kubona Lab' }],
         license: 'CC-BY-4.0',
       });
@@ -318,9 +349,15 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
       }
       const bundle = res.payload.bundle as Record<string, unknown>;
       setPublicationBundle(bundle);
-      setPublicationStatus(`Built RO-Crate 1.2 publication bundle ${String(res.payload.bundle_sha256 || bundle.bundle_sha256).slice(0, 16)}… · self_verified=${String(res.payload.self_verified)} signed=${String(res.payload.signed)}`);
+      const crate = bundle.ro_crate;
+      const crateObj = crate && typeof crate === 'object' && !Array.isArray(crate) ? crate as Record<string, unknown> : null;
+      const rawCtx = crateObj?.['@context'];
+      const ctx = Array.isArray(rawCtx) ? String(rawCtx[0] ?? '') : String(rawCtx ?? '');
+      const profileMatch = /https:\/\/w3id\.org\/ro\/crate\/([0-9.]+)\/context/.exec(ctx);
+      const profile = profileMatch ? `RO-Crate ${profileMatch[1]}` : 'RO-Crate (profile not declared)';
+      setPublicationStatus(`Built ${profile} publication bundle ${String(res.payload.bundle_sha256 || bundle.bundle_sha256).slice(0, 16)}… · self_verified=${String(res.payload.self_verified)} signed=${String(res.payload.signed)}`);
     } finally { setBusy(null); }
-  }, [built, selected, systemTitle]);
+  }, [built, publicationSource, systemTitle]);
 
   const verifyPublication = useCallback(async () => {
     if (!publicationBundle) { setError('Build a publication bundle first.'); return; }
@@ -348,6 +385,11 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
         return;
       }
       setPublicationSigned(res.payload.signed_bundle as Record<string, unknown>);
+      setPublicationSignMeta({
+        kid: typeof res.payload.kid === 'string' ? res.payload.kid : null,
+        ledgerEventId: res.payload.ledger_event_id != null ? String(res.payload.ledger_event_id) : null,
+        signatureDomain: typeof res.payload.signature_domain === 'string' ? res.payload.signature_domain : null,
+      });
       setPublicationStatus(`Signed bundle ${String(res.payload.bundle_sha256).slice(0, 16)}… · signed=true kid=${String(res.payload.kid)} ledger_event_id=${String(res.payload.ledger_event_id)}`);
     } finally { setBusy(null); }
   }, [operatorToken, publicationBundle]);
@@ -380,6 +422,21 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const downloadPublicationJson = useCallback((filename: string, payload: Record<string, unknown>) => {
     if (typeof window === 'undefined') return;
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, []);
+
+  const downloadChemistryExport = useCallback((payload: Record<string, unknown>) => {
+    const content = typeof payload.content === 'string' ? payload.content : '';
+    if (!content) {
+      setError('Export content is unavailable in this result.');
+      return;
+    }
+    const format = String(payload.format ?? 'export');
+    const filename = `kubona-export-${format}.${format === 'fcidump' ? 'FCIDUMP' : 'json'}`;
+    const blob = new Blob([content], { type: format === 'fcidump' ? 'chemical/x-fcidump' : 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
@@ -720,12 +777,32 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                   <p className="text-caption text-muted">Two-endpoint active-space VQE; classical anchors reported separately.</p>
                 </div>
               )}
-              {selected && selected.kind === 'chemistry_qpe' && (
-                <div className="text-body space-y-1">
-                  <p>QPE {formatHartree(typeof selected.payload.energy_estimate_hartree === 'number' ? selected.payload.energy_estimate_hartree : null)} vs CASCI {formatHartree(typeof selected.payload.casci_anchor_hartree === 'number' ? selected.payload.casci_anchor_hartree : null)} · Δ {formatMha(typeof selected.payload.delta_mha === 'number' ? selected.payload.delta_mha : null)}</p>
-                  <p className="text-caption text-muted">phase bits {String(selected.payload.phase_bits ?? '—')} · modal {String(selected.payload.modal_probability ?? '—')} · simulator only</p>
-                </div>
-              )}
+              {selected && selected.kind === 'chemistry_qpe' && (() => {
+                const p = selected.payload;
+                const warning = typeof p.accuracy_warning === 'string'
+                  ? p.accuracy_warning
+                  : typeof p.warning === 'string' ? p.warning : '';
+                const meets = typeof p.meets_chemical_accuracy_resolution === 'boolean' ? p.meets_chemical_accuracy_resolution : null;
+                return (
+                  <div className="text-body space-y-1">
+                    <p>QPE {formatHartree(typeof p.energy_estimate_hartree === 'number' ? p.energy_estimate_hartree : null)} vs CASCI {formatHartree(typeof p.casci_anchor_hartree === 'number' ? p.casci_anchor_hartree : null)} · Δ {formatMha(typeof p.delta_mha === 'number' ? p.delta_mha : null)}</p>
+                    <p className="text-caption text-muted">phase bits {String(p.phase_bits ?? '—')} · modal {String(p.modal_probability ?? '—')} · simulator only</p>
+                    {(typeof p.resolution_mha === 'number' || typeof p.accuracy_bound_mha === 'number' || typeof p.min_n_eval_for_chemical_accuracy === 'number') && (
+                      <p className="text-caption text-label-secondary">
+                        Resolution {formatMha(typeof p.resolution_mha === 'number' ? p.resolution_mha : null)}
+                        {' · '}accuracy bound {formatMha(typeof p.accuracy_bound_mha === 'number' ? p.accuracy_bound_mha : null)}
+                        {typeof p.min_n_eval_for_chemical_accuracy === 'number' ? ` · min n_eval ${p.min_n_eval_for_chemical_accuracy}` : ''}
+                        {meets === true ? ' · chemical-accuracy resolution met' : meets === false ? ' · below chemical-accuracy resolution' : ''}
+                      </p>
+                    )}
+                    {warning && (
+                      <p role="alert" data-testid="qpe-accuracy-warning" className="rounded-inset border border-warning-edge bg-warning-wash px-2 py-1.5 text-caption text-warning-ink">
+                        {warning}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
               {selected && selected.kind === 'chemistry_aimd' && (
                 <div className="text-body space-y-1">
                   <p>AIMD drift {formatMha(typeof selected.payload.total_energy_drift_mha === 'number' ? selected.payload.total_energy_drift_mha : null)} · final T {String(selected.payload.temperature_final_kelvin ?? '—')} K · steps {String(selected.payload.steps ?? '—')}</p>
@@ -755,6 +832,9 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                 <div className="text-body space-y-1">
                   <p>Format: {String(selected.payload.format)} · size {String(selected.payload.size_bytes)} bytes</p>
                   <p className="break-all text-caption">content sha256: {String(selected.payload.content_sha256 ?? '—')}</p>
+                  <Button size="compact" variant="secondary" disabled={typeof selected.payload.content !== 'string' || selected.payload.content === ''} onClick={() => downloadChemistryExport(selected.payload)}>
+                    Download {String(selected.payload.format ?? 'export')}
+                  </Button>
                 </div>
               )}
               {selected && selected.kind === 'chemistry_nmr' && (
@@ -768,12 +848,17 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
               <div className="border-t border-border pt-3 space-y-2" aria-label="Publication bundle and detached signature">
                 <h4 className="font-medium">Publication bundle (RO-Crate 1.2) &amp; detached signature</h4>
                 <p className="text-caption text-muted">
-                  Builds a deterministic RO-Crate 1.2 bundle from the selected measured/simulated result and canonical problem;
+                  Builds a deterministic RO-Crate 1.2 bundle from the latest provenanced computational result and canonical problem;
                   signing requires the operator bearer and produces a detached Ed25519+ML-DSA-65 signed envelope. A tampered
                   bundle must be refused by verification (never shown as verified).
                 </p>
+                <p className="text-caption text-label-secondary" data-testid="publication-source">
+                  {publicationSource
+                    ? <>Publication source: {publicationSource.label} ({publicationSource.kind})</>
+                    : 'No provenanced computational result yet — exports and projections are not publications.'}
+                </p>
                 <div className="flex flex-wrap gap-2">
-                  <Button disabled={!selected || !built.ok || busy !== null} onClick={() => void buildPublication()}>
+                  <Button disabled={!publicationSource || !built.ok || busy !== null} onClick={() => void buildPublication()}>
                     Build publication bundle
                   </Button>
                   <Button disabled={!publicationBundle || busy !== null} variant="secondary" onClick={() => void verifyPublication()}>
@@ -798,6 +883,15 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
                 <Field label="Operator token (signing only; kept in memory)" type="password" value={operatorToken} onChange={(e) => setOperatorToken(e.target.value)} placeholder="operator bearer" />
                 {publicationStatus && (
                   <p role="status" className="text-caption break-all" data-testid="publication-status">{publicationStatus}</p>
+                )}
+                {publicationBundle && (
+                  <dl data-testid="publication-summary" className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 rounded-row border border-border bg-surface p-2.5 text-caption">
+                    <div><dt className="text-muted">RO-Crate profile</dt><dd>{publicationProfile ?? 'not declared'}</dd></div>
+                    <div><dt className="text-muted">License</dt><dd>{publicationLicense ?? 'not recorded'}</dd></div>
+                    <div><dt className="text-muted">Bundle SHA-256</dt><dd className="font-code break-all">{typeof publicationBundle.bundle_sha256 === 'string' ? publicationBundle.bundle_sha256 : 'not recorded'}</dd></div>
+                    <div><dt className="text-muted">Signer kid</dt><dd className="font-code break-all">{publicationSignMeta?.kid ?? 'unsigned (operator bearer required)'}</dd></div>
+                    <div><dt className="text-muted">Ledger event id</dt><dd>{publicationSignMeta?.ledgerEventId ?? 'not signed'}</dd></div>
+                  </dl>
                 )}
               </div>
             </div>

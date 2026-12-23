@@ -67,14 +67,14 @@ const RUNS = [
     decoder: 'pymatching', noise_model: 'si1000', p_physical: 0.003, rounds: 2, basis: 'z',
     shots: 1000, logical_error_rate: 0.0123, errors: 12, ci_low: 0.0069, ci_high: 0.0216,
     ci_level: 0.95, execution_status: 'completed', measurement_status: 'measured',
-    scientific_outcome: 'ok', runtime_s: 0.5,
+    scientific_outcome: 'ok', runtime_s: 0.5, claimable: false, claim_policy_version: 'kubona.qec.claimability/v1',
   },
   {
     run_id: 'qec_run_2', experiment_key: 'expkey-2', code_family: 'bb', n: 72, k: 12, d_proved: 6, schedule_id: 'sched-2',
     decoder: 'bplsd', noise_model: 'si1000', p_physical: 0.001, rounds: 0, basis: 'x',
     shots: 0, logical_error_rate: 0, errors: 0, ci_low: 0, ci_high: 0, ci_level: 0.99,
     execution_status: 'completed', measurement_status: 'measured',
-    scientific_outcome: 'ok', runtime_s: 0,
+    scientific_outcome: 'ok', runtime_s: 0, claimable: false, claim_policy_version: 'kubona.qec.claimability/v1',
   },
 ];
 
@@ -284,10 +284,29 @@ describe('QecDiscoveryStudio preflight', () => {
     expect(hwt?.body).toMatchObject({ code_canonical_hash: 'hash-1', text_query: 'steane' });
   });
 
+  it('surfaces warning-only report lint as REVIEW WARNINGS, never an unqualified PASS', async () => {
+    installFetch({
+      lint: ok({
+        ok: true, claims_checked: 0, violation_count: 0, violations: [],
+        warnings: ['numeric QEC terms found on 1 line(s) but no recognized claim pattern matched; claims_checked=0'],
+        ignored_numeric_lines: 1,
+      }),
+    });
+    const screen = await render(<QecDiscoveryStudio sessionId="s1" jobs={JOBS} onRefresh={async () => {}} />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Pre-Flight & Report Linter');
+    await userEvent.click(buttonByText(screen.container, 'Pre-Flight & Report Linter')!);
+    await userEvent.click(buttonByText(screen.container, 'Lint Report Markdown')!);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('REVIEW WARNINGS');
+    const box = screen.container.querySelector('[data-testid="report-lint-result"]') as HTMLElement;
+    expect(box.textContent).toContain('numeric QEC terms found');
+    expect(box.textContent).toContain('claims checked: 0');
+    expect(box.querySelector('[data-testid="report-lint-warnings"]')).not.toBeNull();
+  });
+
   it('reports a refused have_we_tried and a clean lint', async () => {
     installFetch({
       hwt: bad(503, { message: 'search index unavailable' }),
-      lint: ok({ ok: true, claims_checked: 3, violation_count: 0, violations: [] }),
+      lint: ok({ ok: true, claims_checked: 3, violation_count: 0, violations: [], warnings: [], ignored_numeric_lines: 0 }),
     });
     const screen = await render(<QecDiscoveryStudio sessionId="s1" jobs={JOBS} onRefresh={async () => {}} />);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Pre-Flight & Report Linter');
@@ -299,6 +318,27 @@ describe('QecDiscoveryStudio preflight', () => {
     expect(screen.container.textContent).toContain('claims checked: 3');
   });
 });
+
+
+  it('renders non-claimable qec_runs rows with resolved d_circ and DRAT obligation status/download', async () => {
+    installFetch();
+    const screen = await render(<QecDiscoveryStudio sessionId="s1" jobs={[{
+      ...makeJob('job-obligation', 'qec_code_eval', {
+        code_name: 'steane_7_1_3', n: 7, k: 1, d: 3, d_kind: 'proved', fom: 1.29,
+        claimable: false, drat_proof_obligation: {
+          schema: 'kubona-drat-proof-obligation-bundle-v2', proof_status: 'obligation_only', proof_verified: false,
+          proof_sha256: null, dimacs_cnf: 'p cnf 1 1', claim_id: 'steane',
+        },
+      }),
+    }]} onRefresh={async () => {}} />);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 10000 }).toContain('not claimable');
+    expect(screen.container.textContent ?? '').toContain('kubona.qec.claimability/v1');
+    expect(screen.container.textContent ?? '').toContain('[[9, 1, 3]] proved');
+    expect(screen.container.textContent ?? '').toContain('DRAT');
+    expect(screen.container.textContent ?? '').toContain('obligation_only');
+    expect(screen.container.textContent ?? '').toContain('Download DRAT Proof Obligation');
+    expect(screen.container.querySelector('[data-testid="qec-runs"]')).toBeNull();
+  });
 
 describe('QecDiscoveryStudio gate-7 claims', () => {
   it('renders every claim state and promotes a candidate', async () => {

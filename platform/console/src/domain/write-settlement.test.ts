@@ -18,6 +18,8 @@ describe('write settlement', () => {
     expect(writeSettlementLabel(accepted)).toBe('accepted · saving layout');
     expect(writeSettlementLabel(settleWrite('req-1', 'applied', 'revision 4'))).toBe('applied · revision 4');
     expect(newWriteRequestId().length).toBeGreaterThan(8);
+    const ids = new Set(Array.from({ length: 100 }, () => newWriteRequestId()));
+    expect(ids.size).toBe(100);
   });
 
   it('reconciles an unknown write from its server receipt', async () => {

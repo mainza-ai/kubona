@@ -2803,7 +2803,7 @@ func (s *Server) buildManuscriptProvBundle(sessionID string, ms *ledger.Manuscri
 	return bundle
 }
 
-// handleManuscriptExport serves a read-only RO-Crate 1.1 + W3C PROV-JSON +
+// handleManuscriptExport serves a read-only RO-Crate 1.2 + W3C PROV-JSON +
 // CRediT attribution bundle for a stored manuscript over HTTP so the Console
 // and external archival tools have parity with `kubonad manuscript-export`.
 func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, sessionID, id string) {
@@ -2950,17 +2950,18 @@ func (s *Server) handleManuscriptExport(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"manuscript_id":   ms.ID,
-		"session_id":      sessionID,
-		"content_hash":    ms.ContentHash,
-		"artifact_hashes": artifactHashes,
-		"ro_crate":        roCrate,
-		"prov_json":       provJSON,
-		"credit":          credit,
+		"manuscript_id":    ms.ID,
+		"session_id":       sessionID,
+		"content_hash":     ms.ContentHash,
+		"artifact_hashes":  artifactHashes,
+		"ro_crate_profile": ROCRateProfile1_2,
+		"ro_crate":         roCrate,
+		"prov_json":        provJSON,
+		"credit":           credit,
 	})
 }
 
-// handleSessionROCrate serves a session-level RO-Crate 1.1 + W3C PROV-JSON +
+// handleSessionROCrate serves a session-level RO-Crate 1.2 + W3C PROV-JSON +
 // CRediT attribution bundle at GET /api/sessions/{id}/rocrate, covering the
 // session's settled jobs, authoritative qec_runs, claims, hypotheses, plans,
 // and latest manuscript (when present) without requiring a prior draft click.
@@ -3126,14 +3127,15 @@ func (s *Server) handleSessionROCrate(w http.ResponseWriter, r *http.Request, se
 		w.Header().Add("Link", fmt.Sprintf("<urn:kubona:session:%s>; rel=\"cite-as\"", sessionID))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"session_id":     sessionID,
-		"manuscript_id":  bundle.ManuscriptID,
-		"content_hash":   bundle.ContentHash,
-		"jobs_count":     len(bundle.Jobs),
-		"qec_runs_count": len(qecRuns),
-		"ro_crate":       roCrate,
-		"prov_json":      provJSON,
-		"credit":         credit,
+		"session_id":       sessionID,
+		"manuscript_id":    bundle.ManuscriptID,
+		"content_hash":     bundle.ContentHash,
+		"jobs_count":       len(bundle.Jobs),
+		"qec_runs_count":   len(qecRuns),
+		"ro_crate_profile": ROCRateProfile1_2,
+		"ro_crate":         roCrate,
+		"prov_json":        provJSON,
+		"credit":           credit,
 	})
 }
 

@@ -378,6 +378,7 @@ export interface AccessState {
   cloud_llm_enabled?: boolean;
   campaign_create: boolean;
   auth_required: boolean;
+  settings_write_allowed?: boolean;
 }
 
 export interface ExperimentSubmitResult {
@@ -5790,6 +5791,7 @@ export interface ManuscriptExportBundle {
   session_id: string;
   content_hash: string;
   artifact_hashes: Record<string, string>;
+  ro_crate_profile?: string;
   ro_crate: Record<string, unknown>;
   prov_json: Record<string, unknown>;
   credit: { version: string; contributors: Array<Record<string, unknown>> };
@@ -6732,11 +6734,15 @@ export interface QecRunRecord {
   run_id: string;
   session_id?: string;
   campaign_id?: string;
+  kind?: string;
+  code_name?: string;
   code_canonical_hash: string;
   code_family: string;
   n: number;
   k: number;
   d_proved: number;
+  d_kind?: string;
+  d_circ?: number;
   schedule_id: string;
   noise_model: string;
   decoder: string;
@@ -6755,6 +6761,11 @@ export interface QecRunRecord {
   execution_status: string;
   measurement_status: string;
   scientific_outcome: string;
+  claimable?: boolean;
+  claim_policy_version?: string;
+  evidence_class?: string;
+  limitations?: string;
+  quarantine?: string;
   notes?: string;
   experiment_key: string;
   created_at?: string;
@@ -6984,6 +6995,8 @@ export async function lintQecReport(reportMarkdown: string, sessionId?: string):
   claims_checked: number;
   violation_count: number;
   violations: Array<{ line: number; reason: string; text: string }>;
+  warnings: string[];
+  ignored_numeric_lines: number;
   error?: string;
 }> {
   try {
@@ -6998,22 +7011,26 @@ export async function lintQecReport(reportMarkdown: string, sessionId?: string):
     });
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      return { ok: false, claims_checked: 0, violation_count: 0, violations: [], error: String(payload.message ?? `HTTP ${res.status}`) };
+      return { ok: false, claims_checked: 0, violation_count: 0, violations: [], warnings: [], ignored_numeric_lines: 0, error: String(payload.message ?? `HTTP ${res.status}`) };
     }
     const checked = contract('qec.report_lint', payload) as {
       ok: boolean;
       claims_checked: number;
       violation_count: number;
       violations?: Array<{ line: number; reason: string; text: string }>;
+      warnings?: string[];
+      ignored_numeric_lines?: number;
     };
     return {
       ok: checked.ok,
       claims_checked: checked.claims_checked,
       violation_count: checked.violation_count,
       violations: Array.isArray(checked.violations) ? checked.violations : [],
+      warnings: Array.isArray(checked.warnings) ? checked.warnings.map(String) : [],
+      ignored_numeric_lines: typeof checked.ignored_numeric_lines === 'number' ? checked.ignored_numeric_lines : 0,
     };
   } catch (err) {
-    return { ok: false, claims_checked: 0, violation_count: 0, violations: [], error: String(err instanceof Error ? err.message : err) };
+    return { ok: false, claims_checked: 0, violation_count: 0, violations: [], warnings: [], ignored_numeric_lines: 0, error: String(err instanceof Error ? err.message : err) };
   }
 }
 

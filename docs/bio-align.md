@@ -113,6 +113,13 @@ the dedicated linked-view workbench:
   saved-observation selector for completed `bio_align` jobs, and disclosures for
   provenance, limits and raw JSON. The UI independently refuses results that
   overclaim `claimable`, `measured`, `hardware`, `discovery_claim`, or a Z-score.
+  Preview parse/residue errors disable **Run BioAlign** with inline feedback while
+  the server remains the authoritative fail-closed parser. Predicted-model results
+  surface the server-side pLDDT mask counts (`kept/total Cα · masked · method`)
+  inline. The falsifier draft is deliberately ephemeral (in-memory only) and is
+  not written to local/session storage: reload restores the server-persisted
+  observation and discards the unrecorded draft; durable hypotheses are created
+  only through the governed hypothesis/plan rail as `proposed` work.
 
 The generic Experiment Lab (`Cmd/Ctrl+E`) retains a shared BioAlign launcher backed
 by the same governed API and primitives.

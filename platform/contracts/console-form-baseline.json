@@ -1,6 +1,6 @@
 {
   "files": 41,
-  "controls": 194,
+  "controls": 192,
   "entries": {
     "platform/console/src/components/CommandPalette.tsx": 1,
     "platform/console/src/components/CopilotDrawer.tsx": 7,
@@ -8,11 +8,11 @@
     "platform/console/src/components/common/AuthPanel.tsx": 3,
     "platform/console/src/components/common/ClaimHistory.tsx": 1,
     "platform/console/src/components/common/ConfirmDialog.tsx": 1,
-    "platform/console/src/components/common/CreateLabPanel.tsx": 3,
+    "platform/console/src/components/common/CreateLabPanel.tsx": 2,
     "platform/console/src/components/common/DiscoveryProtocolPanel.tsx": 1,
-    "platform/console/src/components/common/ExperimentPanel.tsx": 39,
+    "platform/console/src/components/common/ExperimentPanel.tsx": 40,
     "platform/console/src/components/common/KeyRecoveryPanel.tsx": 6,
-    "platform/console/src/components/common/LabOpsPanel.tsx": 6,
+    "platform/console/src/components/common/LabOpsPanel.tsx": 5,
     "platform/console/src/components/common/RunAllowancePanel.tsx": 1,
     "platform/console/src/components/common/SessionPortability.tsx": 1,
     "platform/console/src/components/common/SystemReadinessPanel.tsx": 3,
@@ -38,10 +38,10 @@
     "platform/console/src/components/surfaces/ResultsStudio.tsx": 1,
     "platform/console/src/components/surfaces/SkillsSettings.tsx": 3,
     "platform/console/src/components/surfaces/SpatialCanvas.tsx": 1,
-    "platform/console/src/components/surfaces/SpatialCanvas3D.tsx": 4,
+    "platform/console/src/components/surfaces/SpatialCanvas3D.tsx": 5,
     "platform/console/src/components/widgets/MolecularActiveSpaceWidget.tsx": 2,
     "platform/console/src/components/workbench/ConfirmCard.tsx": 1,
     "platform/console/src/components/workbench/LoopPartsLane.tsx": 2,
-    "platform/console/src/components/workbench/Workbench.tsx": 5
+    "platform/console/src/components/workbench/Workbench.tsx": 3
   }
 }

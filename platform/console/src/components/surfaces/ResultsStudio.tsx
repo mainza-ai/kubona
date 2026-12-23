@@ -898,7 +898,7 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
               variant="secondary"
               data-testid="export-rocrate-btn"
               onClick={() => void handleExportROCrate()}
-              title="Download RO-Crate 1.1 + W3C PROV-JSON + CRediT provenance bundle for this session"
+              title="Download RO-Crate 1.2 + W3C PROV-JSON + CRediT provenance bundle for this session"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export RO-Crate (PROV-JSON)</span>
@@ -1073,7 +1073,7 @@ Kubona (2026). ${target}. Kubona Scientific Repository. Provenance: ${provenance
             data-testid="export-rocrate-btn"
             disabled={!sessionId}
             onClick={() => void handleExportROCrate()}
-            title="Download RO-Crate 1.1 + W3C PROV-JSON + CRediT provenance bundle for this session"
+            title="Download RO-Crate 1.2 + W3C PROV-JSON + CRediT provenance bundle for this session"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export RO-Crate (PROV-JSON)</span>

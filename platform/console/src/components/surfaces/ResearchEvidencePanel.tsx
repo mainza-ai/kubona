@@ -144,6 +144,8 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
   const [runOutput, setRunOutput] = useState<Record<string, unknown> | null>(null);
   const [formValues, setFormValues] = useState<Record<string, string>>(() => initialFormValues(PRA_PRESETS[0].kind));
   const [claimNotice, setClaimNotice] = useState<string | null>(null);
+  const [runDigest, setRunDigest] = useState<string | null>(null);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,6 +170,8 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
     setFormValues(initialFormValues(kind));
     setClaimNotice(null);
     setRunError(null);
+    setRunDigest(null);
+    setCopyNotice(null);
   };
 
   const handleRun = async () => {
@@ -193,7 +197,21 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
       }
       const res = await runResearchEvidenceOp(selectedKind, parsed);
       if (!res.ok) setRunError(res.error);
-      else setRunOutput(res.data);
+      else {
+        setRunOutput(res.data);
+        setCopyNotice(null);
+        try {
+          const canonical = JSON.stringify(res.data);
+          if (typeof crypto !== 'undefined' && crypto.subtle) {
+            const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+            setRunDigest(Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join(''));
+          } else {
+            setRunDigest(null);
+          }
+        } catch {
+          setRunDigest(null);
+        }
+      }
     } catch (e) {
       setRunError(e instanceof Error ? e.message : 'PRA execution failed');
     } finally {
@@ -336,9 +354,29 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
         {claimNotice && <p role="status" className="text-caption font-code text-label-secondary">{claimNotice}</p>}
         {runError && <p role="alert" className="text-caption font-code text-danger-ink">{runError}</p>}
         {runOutput && (
-          <pre className="rounded-control border border-border bg-page p-2.5 text-caption font-code overflow-x-auto max-h-60" data-testid="research-run-output">
-            {JSON.stringify(runOutput, null, 2)}
-          </pre>
+          <>
+            <pre className="rounded-control border border-border bg-page p-2.5 text-caption font-code overflow-x-auto max-h-60" data-testid="research-run-output">
+              {JSON.stringify(runOutput, null, 2)}
+            </pre>
+            <div className="flex flex-wrap items-center gap-2 text-caption">
+              <Button size="compact" variant="ghost" onClick={() => void (async () => {
+                try {
+                  await navigator.clipboard.writeText(JSON.stringify(runOutput, null, 2));
+                  setCopyNotice('Copied PRA result JSON.');
+                } catch {
+                  setCopyNotice('Clipboard unavailable — select the JSON block manually.');
+                }
+              })()}>
+                Copy result JSON
+              </Button>
+              {runDigest && (
+                <span data-testid="pra-result-digest" className="font-code text-muted break-all">
+                  local result sha256 {runDigest.slice(0, 16)}… · not a ledger receipt (record as claim to persist)
+                </span>
+              )}
+              {copyNotice && <span role="status" className="text-label-secondary">{copyNotice}</span>}
+            </div>
+          </>
         )}
         {numericSeries.length > 0 && (
           <div className="space-y-1" aria-label="Research result series">

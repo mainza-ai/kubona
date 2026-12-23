@@ -202,6 +202,38 @@ type QecRunRecord struct {
 	UpdatedAt            string  `json:"updated_at,omitempty"`
 }
 
+// QecClaimPolicyVersion identifies the policy used to derive qec_runs
+// claimability labels across row, card and API projections.
+const QecClaimPolicyVersion = "kubona.qec.claimability/v1"
+
+// ProjectQecRunClaimability is the single source of truth for whether a
+// persisted qec_runs row may be presented as claimable evidence.
+//
+// Policy v1 (fail-closed): simulator/algebraic QEC run rows are never
+// claimable. They record measured computational evidence (e.g. simulator LER
+// under a declared noise model) but hardware=false, so they must not be
+// promoted as experimental claims. Future hardware-validated projections must
+// introduce an explicit policy version change rather than silently flipping
+// this flag here. The evidence class/limitations remain distinct for non-shot
+// computations, simulated memory runs, and quarantined external imports.
+func ProjectQecRunClaimability(rec QecRunRecord) (claimable bool, evidenceClass, limitations, policyVersion string) {
+	evidenceClass = "qec_run_computation_non_shot"
+	limitations = "Non-shot QEC computation; logical_error_rate/ci are null and claimable=false."
+	if rec.Shots > 0 {
+		evidenceClass = "qec_run_simulated_memory"
+		limitations = "Simulator-measured QEC memory run (hardware=false): LER/CI are conditional on the recorded noise model, decoder, rounds and shots; never claimable."
+	}
+	if rec.ProvenanceTier == "external_unverified" {
+		evidenceClass = "qec_run_external_unverified"
+		limitations = "External unverified QEC row (quarantined): excluded from promotion/RO-Crate/claim validation."
+	}
+	// Policy v1: no QEC row in this ledger carries hardware-validated claim
+	// authority, regardless of shot count or measurement validity.
+	claimable = false
+	policyVersion = QecClaimPolicyVersion
+	return
+}
+
 // MarshalJSON emits null LER/CI for non-shot runs (shots <= 0). The DB stores
 // SQL NULL for those columns; internal float fields remain 0 for callers that
 // expect numeric values, while the wire contract never reports 0 as a measured
@@ -224,27 +256,15 @@ func (rec QecRunRecord) MarshalJSON() ([]byte, error) {
 	if strings.TrimSpace(rec.Kind) == "" {
 		fields["kind"], _ = json.Marshal("qec_run")
 	}
-	// Uniform QEC run projection: claimability is derived ONLY from measured
-	// server-recorded evidence; non-shot/algebraic rows are never claimable.
-	claimable := rec.Shots > 0 && rec.ExecutionStatus == "completed" &&
-		rec.MeasurementStatus == "valid" && rec.ProvenanceTier == "server_measured" &&
-		rec.CodeCanonicalHash != "" && !math.IsNaN(rec.LogicalErrorRate) &&
-		rec.LogicalErrorRate >= 0 && rec.LogicalErrorRate <= 1
-	evidenceClass := "qec_run_computation_non_shot"
-	limitations := "Non-shot QEC computation; logical_error_rate/ci are null and claimable=false."
-	if rec.Shots > 0 {
-		evidenceClass = "qec_run_simulated_memory"
-		limitations = "Simulator-measured QEC memory run (hardware=false): LER/CI are conditional on the recorded noise model, decoder, rounds and shots."
-	}
+	// Uniform QEC run projection comes from one shared policy function.
+	claimable, evidenceClass, limitations, policyVersion := ProjectQecRunClaimability(rec)
 	if rec.ProvenanceTier == "external_unverified" {
-		claimable = false
-		evidenceClass = "qec_run_external_unverified"
-		limitations = "External unverified QEC row (quarantined): excluded from promotion/RO-Crate/claim validation."
 		fields["quarantine"], _ = json.Marshal("external_unverified")
 	}
 	fields["claimable"], _ = json.Marshal(claimable)
 	fields["evidence_class"], _ = json.Marshal(evidenceClass)
 	fields["limitations"], _ = json.Marshal(limitations)
+	fields["claim_policy_version"], _ = json.Marshal(policyVersion)
 	return json.Marshal(fields)
 }
 

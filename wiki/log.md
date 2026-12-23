@@ -1,7 +1,7 @@
 ---
 type: log
 date: 2026-08-16
-updated: 2026-12-14
+updated: 2026-12-22
 tags: [log]
 status: living
 ---
@@ -8529,3 +8529,9 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 - Implemented and real-path tested the remaining plan packages: authoritative MCP Go plane + normalized result/error contract + `kubona://health` (E-01/E-02), RO-Crate 1.2 + FAIR Signposting + opt-in Zenodo deposit validation/state machine + detached dual-signed artifact manifests/verify (E-04/E-05/E-06), guided experiment kind catalog + result envelope projection (E-07), QEC uniform evidence/DRAT obligation/report-lint/cards + schema 37 kind/code_name/d_kind/threshold + external quarantine (E-08/E-11), mission/lab lifecycle contract schemas + stale lease recovery (E-11), hardened scenario scripts + disposable wrapper (E-12), literature offline fixture/cache and dynamic tool discovery (E-13), QIR truthful preview/version refusal (E-14), backup verified-vs-configured + host-process env diagnostics (E-15), a11y theme-axis/mobile/reduced-motion axes (E-16), real browser Chemistry publication/signed-artifact verification (E-17), MCP 2025-11-25/2026-07-28 dual-era compatibility and polling tasks evaluation (E-18), eval CLI reasoning-effort/structured-output/only-missing flags (E-20), and provider health/alias reconciliation in `/api/llm/settings` (E-22).
 - Gates: Go packages/tests passed, targeted Python/MCP/bridge suites passed (including live kubonad↔MCP HTTP cross-surface test), console typecheck/component tests passed, generated OpenAPI/TS/console inventory refreshed, and docs/wiki/skill/counts/CBOM checks run; zero QPU spend and live Compose untouched.
+
+## [2026-12-22] verification | Round-2 browser limit findings F-01…F-06 closed
+
+- Implemented the 2026-12-22 limit implementation plan (WP-01…WP-09): one fail-closed QEC claimability policy (`kubona.qec.claimability/v1`) shared by `qec_runs` rows, `/api/qec/runs` projections/cards and Console labels; `/api/access.settings_write_allowed` plus explicit operator-bearer precedence over ambient cookies on operator-gated routes (multi-lab lab sessions stay read-only, stale saves still 409); QEC report-linter warnings surface as `REVIEW WARNINGS` with `claims_checked=0`; Chemistry Studio shows QPE resolution/accuracy advisor fields and pins publication build/sign to the latest provenanced computational result (exports/projections refuse locally); RO-Crate export notices derive profile from the response (`RO-Crate 1.2`); QEC rows show `d_proved`/`d_circ`, policy version and DRAT obligation verification/download; Chemistry exports/summary expose hashes/download and profile/license/kid/ledger event; Publication artifact hashes and deposit checklist are inline; Browser offline banner/backoff and Literature offline fixture/cache provenance are surfaced; Research pipeline links hypotheses to completed plans/jobs/results and PRA output labels its local digest as not a ledger receipt; concurrent tabs use unique write request IDs.
+- Verification: full Go suite, console unit/browser/lint/build, targeted Python (BioAlign, chemistry claim policy, QEC), generated OpenAPI/contract inventory/CBOM/counts/wiki/skill checks passed; isolated browser limit suite EXP-19…EXP-26 passed all 93/93 checks (previously 87/93 with F-01…F-06) with zero QPU or cloud spend and the live `kubona-prod` Compose stack untouched.
+- Updating docs: `docs/lab-and-qec-discovery.md`, `docs/quantum-chemistry-program.md`, `docs/local-deployment.md`, `docs/bio-align.md`; external blockers unchanged (R2 0.193 mHa, D-05, optional adapters/data, multi-node, PCM/nonadiabatic/nuclear-quantum, manual a11y, external publication/deposit).

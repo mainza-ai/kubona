@@ -25,6 +25,7 @@ import {
 import { createSignedSpendMandateWithCustody } from '@/lib/mandates';
 import { verifySpendMandate } from '@/lib/api';
 import { publishInvalidation, subscribeInvalidation } from '@/domain/invalidation';
+import { newWriteRequestId } from '@/domain/write-settlement';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
@@ -306,12 +307,12 @@ export function HardwareLaunchPanel({
       }
       const opts = qemOptions();
       const launch = sourceKind === 'vqe_run'
-        ? launchVQEHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-vqe-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', loop, effectiveMitigation, opts)
+        ? launchVQEHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-vqe-hw-${newWriteRequestId()}`, jurisdiction.trim() || 'ZM', loop, effectiveMitigation, opts)
         : sourceKind === 'qaoa_run'
           ? launchQAOAHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-qaoa-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', loop, effectiveMitigation)
           : sourceKind === 'vqe_pes'
-            ? launchPESHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-pes-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', effectiveMitigation)
-            : launchSpinChainHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-spin-hw-${Date.now()}`, jurisdiction.trim() || 'ZM', effectiveMitigation);
+            ? launchPESHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-pes-hw-${newWriteRequestId()}`, jurisdiction.trim() || 'ZM', effectiveMitigation)
+            : launchSpinChainHardware(sessionId, sourceJob.id, verified.receipt, backend.trim(), Number(shots), maxBudget, `ui-spin-hw-${newWriteRequestId()}`, jurisdiction.trim() || 'ZM', effectiveMitigation);
       const job = await launch;
       if (!job) throw new Error('launch returned no job');
       if (mountedRef.current) setLaunched(job);

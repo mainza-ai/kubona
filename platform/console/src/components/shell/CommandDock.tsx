@@ -284,7 +284,7 @@ export const CommandDock = React.memo(function CommandDock({
   const switchQuickModel = async (modelId: string, providerOverride?: string, sampling?: PickerRoleSampling) => {
     if (savingModel) return;
     if (!canWriteSettings) {
-      setModelStatus('Sign in to change models — model settings writes require an operator token or lab session. Nothing changed.');
+      setModelStatus('Model settings are read-only in this session — writes require operator authority (operator bearer, or default lab admin in single-lab local mode). Nothing changed.');
       onRequestSignIn?.();
       return;
     }

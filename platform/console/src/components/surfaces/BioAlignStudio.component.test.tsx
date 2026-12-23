@@ -261,4 +261,31 @@ describe('BioAlignStudio in a real browser', () => {
     expect(text).not.toContain('0.7900');
     expect(screen.container.querySelector('[data-testid="bio-lead-target"]')).toBeNull();
   });
+
+  it('disables Run on known short/invalid previews and surfaces server pLDDT mask counts inline', async () => {
+    const masked = makeResult({
+      query: {
+        id: 'query', format: 'pdb', chain: 'A', residues_total: 60, residues_considered: 45,
+        predicted_model: true, source_sha256: 'q-sha', warnings: [],
+        confidence_mask: { applied: true, masked: 15, method: 'viterbi_two_state', threshold: 62 },
+      },
+    });
+    const saved: Job = {
+      ...makeJob('job-bio-masked-1', 'JOB_STATUS_COMPLETED', masked),
+      params_json: {
+        kind: 'bio_align', mode: 'align', mask_low_confidence: true, include_pairs: true,
+        query: { id: 'query', format: 'pdb', data: sampleBioPdb('A', 0, 60), chain: 'A' },
+        target: { id: 'target-1', format: 'pdb', data: sampleBioPdb('B', 0, 60, 3), chain: 'B' },
+      },
+    };
+    const screen = await render(<BioAlignStudio sessionId="s1" jobs={[saved]} />);
+    await expect.poll(() => screen.container.querySelector('[data-testid="bio-mask-summary"]')?.textContent ?? '', { timeout: 10000 })
+      .toContain('Query: 45/60 Cα kept · 15 masked (viterbi_two_state)');
+
+    await screen.getByRole('button', { name: 'Clear', exact: true }).click();
+    const queryArea = screen.getByLabelText('Query structure (PDB or mmCIF)') as unknown as { fill: (value: string) => Promise<void> };
+    await queryArea.fill(sampleBioPdb('A', 0, 3));
+    await expect.poll(() => screen.container.textContent ?? '').toContain('at least 10');
+    expect((screen.getByRole('button', { name: /Run BioAlign/ }).element() as HTMLButtonElement).disabled).toBe(true);
+  });
 });

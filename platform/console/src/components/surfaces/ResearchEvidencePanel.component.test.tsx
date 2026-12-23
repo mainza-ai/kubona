@@ -26,4 +26,28 @@ describe('ResearchEvidencePanel in a real browser (H-03)', () => {
     expect((xs.element() as HTMLInputElement).value.split(',').length).toBe(10);
     expect(screen.container.textContent ?? '').not.toContain('undefined');
   });
+
+  it('executes PRA-01, labels the local digest as not a ledger receipt, and offers copy/claim persistence', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' && path.endsWith('/api/research/capabilities')) {
+        return { ok: true, status: 200, json: async () => ({ go: [], python: [] }), text: async () => '{}' };
+      }
+      if (method === 'POST' && path.endsWith('/api/research/run')) {
+        return { ok: true, status: 200, json: async () => ({ quantile: 0.5, interval: [0.1, 0.2] }), text: async () => '{}' };
+      }
+      return { ok: false, status: 404, json: async () => ({ message: 'not found' }), text: async () => '{}' };
+    });
+    const screen = await render(<ResearchEvidencePanel sessionId="s1" />);
+    const runner = screen.container.querySelector('[data-testid="research-runner"]') as HTMLElement;
+    await expect.poll(() => runner.textContent ?? '').toContain('Run PRA Operation');
+    await screen.getByRole('button', { name: 'Run PRA Operation' }).click();
+    await expect.poll(() => runner.querySelector('[data-testid="research-run-output"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('"quantile": 0.5');
+    const digest = runner.querySelector('[data-testid="pra-result-digest"]')?.textContent ?? '';
+    expect(digest).toMatch(/local result sha256 [0-9a-f]{16}… · not a ledger receipt/);
+    expect(screen.getByRole('button', { name: 'Copy result JSON' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Record as claim' })).toBeTruthy();
+  });
 });

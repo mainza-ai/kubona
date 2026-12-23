@@ -97,6 +97,9 @@ describe('ExperimentPanel in a real browser', () => {
 
     await expect.poll(() => polls(calls).length, { timeout: 15000 }).toBeGreaterThanOrEqual(1);
     const spec = submittedSpec(calls);
+    const submitBody = calls.find((c) => c.method === 'POST' && c.path === '/api/experiments')?.body as { request_id?: string };
+    expect(String(submitBody.request_id)).toMatch(/^ui-experiment-/);
+    expect(String(submitBody.request_id)).not.toMatch(/^ui-experiment-\d+$/);
     expect(spec.kind).toBe('spin_chain');
     expect(spec.model).toBe('tfim');
     expect(spec.n_sites).toBe(4);
