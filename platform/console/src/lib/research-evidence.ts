@@ -43,6 +43,11 @@ export async function runResearchEvidenceOp(
   return runResearchOperation(kind, payload);
 }
 
+/** Resolve a backend API path for links (keeps components off direct API imports). */
+export function researchApiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
 /** Run and seal a deterministic PRA computation with replay verification. */
 export async function sealResearchEvidenceReceipt(
   kind: string,

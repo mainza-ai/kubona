@@ -12,9 +12,9 @@ import {
   fetchAllResearchCapabilities,
   runResearchEvidenceOp,
   sealResearchEvidenceReceipt,
+  researchApiUrl,
   type ResearchCapability,
 } from '@/lib/research-evidence';
-import { API_BASE } from '@/lib/api';
 import { fetchJobs } from '@/domain/jobs';
 import { recordLabClaim } from '@/domain/research';
 import { newWriteRequestId } from '@/domain/write-settlement';
@@ -446,7 +446,7 @@ export function ResearchEvidencePanel({ sessionId }: { sessionId?: string } = {}
                   </div>
                   <div>{str('limitations')}</div>
                   {receiptUrl && (
-                    <a className="underline font-medium" href={`${API_BASE}${receiptUrl}`} target="_blank" rel="noreferrer" data-testid="pra-receipt-link">
+                    <a className="underline font-medium" href={researchApiUrl(receiptUrl)} target="_blank" rel="noreferrer" data-testid="pra-receipt-link">
                       Open sealed receipt JSON
                     </a>
                   )}
