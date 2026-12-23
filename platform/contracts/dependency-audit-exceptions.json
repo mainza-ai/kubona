@@ -34,6 +34,13 @@
       "owner": "mainza-ai",
       "expires": "2027-03-15",
       "reason": "orjson 3.13.0 is the latest PyPI release (no patched release exists) and is only a transitive dependency of langgraph-sdk/langsmith/qiskit-ibm-runtime; Kubona never imports or calls orjson directly. Re-check on next orjson release; tracked in wiki/concepts/risks.md."
+    },
+    {
+      "id": "GHSA-rr9w-vmjp-9cg9",
+      "ecosystem": "python",
+      "owner": "mainza-ai",
+      "expires": "2027-03-15",
+      "reason": "Pillow 13.0.0 is the latest PyPI release (no patched version exists) and is pulled transitively by matplotlib 3.11.2 for generated manuscript figures; Kubona only processes its own generated schematic/figure inputs, not untrusted images. Re-check when a fixed Pillow release lands; tracked in wiki/concepts/risks.md."
     }
   ]
 }
