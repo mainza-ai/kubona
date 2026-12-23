@@ -37,9 +37,10 @@ type TextAreaProps = Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'id
   hint?: string;
   error?: string;
   hideLabel?: boolean;
+  textareaRef?: React.Ref<HTMLTextAreaElement>;
 };
 
-export function TextArea({ label, hint, error, hideLabel = false, className = '', ...props }: TextAreaProps) {
+export function TextArea({ label, hint, error, hideLabel = false, textareaRef, className = '', ...props }: TextAreaProps) {
   const id = useId();
   const description = error || hint;
   return (
@@ -47,6 +48,7 @@ export function TextArea({ label, hint, error, hideLabel = false, className = ''
       <label className={`k-field-label${hideLabel ? ' sr-only' : ''}`} htmlFor={id}>{label}</label>
       <textarea
         {...props}
+        ref={textareaRef}
         id={id}
         className="k-field-input k-field-textarea"
         aria-invalid={error ? true : undefined}
@@ -59,6 +61,14 @@ export function TextArea({ label, hint, error, hideLabel = false, className = ''
       )}
     </div>
   );
+}
+
+type FileInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> & {
+  inputRef?: React.Ref<HTMLInputElement>;
+};
+
+export function FileInput({ inputRef, ...props }: FileInputProps) {
+  return <input {...props} ref={inputRef} type="file" />;
 }
 
 export function SearchField(props: Omit<FieldProps, 'type'>) {

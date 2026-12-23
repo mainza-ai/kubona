@@ -27,7 +27,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { IconButton, SegmentedControl } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Checkbox, Field, Select, TextArea } from '@/components/ui/Forms';
+import { Checkbox, Field, FileInput, Select, TextArea } from '@/components/ui/Forms';
 import { Disclosure } from '@/components/ui/Structure';
 import { asRecord } from '@/lib/guards';
 import { formatDecimal, formatPercent } from '@/lib/format-science';
@@ -633,10 +633,13 @@ const FastStructureInput = React.memo(function FastStructureInput({
   return (
     <div className="k-field min-w-0 space-y-1">
       <div className="flex items-center justify-between gap-2">
-        <label className="k-field-label" htmlFor={id}>{label}</label>
-        <input
-          ref={fileRef}
-          type="file"
+        {isLarge ? (
+          <label className="k-field-label" htmlFor={id}>{label}</label>
+        ) : (
+          <span className="sr-only">{label}</span>
+        )}
+        <FileInput
+          inputRef={fileRef}
           data-testid={uploadTestId}
           accept=".pdb,.ent,.cif,.mmcif,.gz"
           className="sr-only"
@@ -656,26 +659,31 @@ const FastStructureInput = React.memo(function FastStructureInput({
         </Button>
       </div>
       {isLarge ? (
-        <div
-          id={id}
-          data-testid={uploadTestId ? `${uploadTestId}-loaded` : undefined}
-          className="flex items-center justify-between gap-2 rounded-inset border border-info-edge bg-info-wash px-2.5 py-2 text-caption text-info-ink"
-        >
-          <span className="truncate font-code">
-            Loaded in memory ({roundTripBytesLabel(utf8Bytes(value))})
-          </span>
-          <Button
-            variant="ghost"
-            size="compact"
-            onClick={() => onChange('')}
+        <>
+          <div
+            id={id}
+            data-testid={uploadTestId ? `${uploadTestId}-loaded` : undefined}
+            className="flex items-center justify-between gap-2 rounded-inset border border-info-edge bg-info-wash px-2.5 py-2 text-caption text-info-ink"
           >
-            Remove
-          </Button>
-        </div>
+            <span className="truncate font-code">
+              Loaded in memory ({roundTripBytesLabel(utf8Bytes(value))})
+            </span>
+            <Button
+              variant="ghost"
+              size="compact"
+              onClick={() => onChange('')}
+            >
+              Remove
+            </Button>
+          </div>
+          <span id={`${id}-description`} className={uploadError ? 'k-field-error' : 'k-field-hint'}>
+            {uploadError || hint}
+          </span>
+        </>
       ) : (
-        <textarea
-          ref={textareaRef}
-          id={id}
+        <TextArea
+          label={label}
+          textareaRef={textareaRef}
           defaultValue={value}
           onChange={(event) => onChange(event.target.value)}
           rows={rows}
@@ -683,13 +691,10 @@ const FastStructureInput = React.memo(function FastStructureInput({
           spellCheck={false}
           placeholder={placeholder}
           style={{ whiteSpace: 'pre', overflowWrap: 'normal' }}
-          className="k-field-input k-field-textarea"
-          aria-describedby={`${id}-description`}
+          error={uploadError ?? undefined}
+          hint={hint}
         />
       )}
-      <span id={`${id}-description`} className={uploadError ? 'k-field-error' : 'k-field-hint'}>
-        {uploadError || hint}
-      </span>
     </div>
   );
 });
@@ -1517,14 +1522,14 @@ export function BioAlignStudio({
             <div className="flex items-center gap-1.5 font-code text-caption uppercase tracking-wider text-muted">
               <Globe className="h-3 w-3" aria-hidden="true" /> Opt-in PDB / AlphaFold fetch
             </div>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
+            <div className="flex gap-1.5 items-center">
+              <Field
+                label="PDB or AlphaFold accession"
+                hideLabel
                 value={fetchAccession}
                 onChange={(event) => setFetchAccession(event.target.value)}
                 placeholder="1MBO or P04637"
-                aria-label="PDB or AlphaFold accession"
-                className="k-field-input min-w-0 flex-1 text-caption"
+                className="min-w-0 flex-1"
               />
               <Button variant="secondary" size="compact" disabled={fetchBusy || !fetchAccession.trim()} onClick={() => void handleOptInFetch('query')}>
                 Query
@@ -1571,8 +1576,7 @@ export function BioAlignStudio({
               <label className="inline-flex cursor-pointer items-center gap-1 rounded-inset border border-border bg-surface px-2 py-1 text-caption text-muted hover:text-text">
                 <Upload className="h-3 w-3" aria-hidden="true" />
                 {queryPaeJson ? `PAE loaded (${roundTripBytesLabel(utf8Bytes(queryPaeJson))})` : 'Attach PAE .json'}
-                <input
-                  type="file"
+                <FileInput
                   accept=".json"
                   className="sr-only"
                   aria-label="Upload query PAE JSON"

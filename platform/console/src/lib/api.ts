@@ -8323,25 +8323,33 @@ export interface BioConjectureRecord {
   history: BioConjectureTransitionRecord[];
 }
 
-export async function fetchBioStructures(
-  sessionId?: string,
-): Promise<{ ok: true; structures: BioCASStructureRecord[] } | { ok: false; error: string }> {
+async function bioJsonCall(
+  url: string,
+  init: { method: 'GET' | 'POST' | 'PATCH'; body?: unknown },
+): Promise<{ ok: true; data: Record<string, unknown> } | { ok: false; error: string }> {
   try {
-    const url = sessionId
-      ? `${API_BASE}/api/bio/structures?session_id=${encodeURIComponent(sessionId)}`
-      : `${API_BASE}/api/bio/structures`;
     const res = await apiFetch(url, {
-      method: 'GET',
+      method: init.method,
       cache: 'no-store',
-      headers: authHeaders(),
+      headers: init.body === undefined ? authHeaders() : authHeaders({ 'Content-Type': 'application/json' }),
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
     });
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const checked = contract('bio.structures.list', payload) as { structures: BioCASStructureRecord[] };
-    return { ok: true, structures: Array.isArray(checked.structures) ? checked.structures : [] };
+    return { ok: true, data: payload };
   } catch (err) {
     return { ok: false, error: String(err instanceof Error ? err.message : err) };
   }
+}
+
+export async function fetchBioStructures(
+  sessionId?: string,
+): Promise<{ ok: true; structures: BioCASStructureRecord[] } | { ok: false; error: string }> {
+  const url = sessionId ? `${API_BASE}/api/bio/structures?session_id=${encodeURIComponent(sessionId)}` : `${API_BASE}/api/bio/structures`;
+  const r = await bioJsonCall(url, { method: 'GET' });
+  if (!r.ok) return r;
+  const checked = contract('bio.structures.list', r.data) as { structures?: BioCASStructureRecord[] };
+  return { ok: true, structures: Array.isArray(checked.structures) ? checked.structures : [] };
 }
 
 export async function uploadBioStructure(body: {
@@ -8353,47 +8361,22 @@ export async function uploadBioStructure(body: {
   data?: string;
   gzip_b64?: string;
 }): Promise<{ ok: true; structure: BioCASStructureRecord; deduplicated: boolean } | { ok: false; error: string }> {
-  try {
-    const res = await apiFetch(`${API_BASE}/api/bio/structures`, {
-      method: 'POST',
-      cache: 'no-store',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const checked = contract('bio.structures.create', payload) as {
-      structure: BioCASStructureRecord;
-      deduplicated: boolean;
-    };
-    return { ok: true, structure: checked.structure, deduplicated: Boolean(checked.deduplicated) };
-  } catch (err) {
-    return { ok: false, error: String(err instanceof Error ? err.message : err) };
-  }
+  const r = await bioJsonCall(`${API_BASE}/api/bio/structures`, { method: 'POST', body });
+  if (!r.ok) return r;
+  const checked = contract('bio.structures.create', r.data) as { structure: BioCASStructureRecord; deduplicated: boolean };
+  return { ok: true, structure: checked.structure, deduplicated: Boolean(checked.deduplicated) };
 }
 
 export async function fetchBioStructureBySha(
   sha256: string,
   sessionId?: string,
 ): Promise<{ ok: true; structure: BioCASStructureRecord; data: string } | { ok: false; error: string }> {
-  try {
-    const base = `${API_BASE}/api/bio/structures/${encodeURIComponent(sha256)}`;
-    const url = sessionId ? `${base}?session_id=${encodeURIComponent(sessionId)}` : base;
-    const res = await apiFetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: authHeaders(),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const checked = contract('bio.structures.get', payload) as {
-      structure: BioCASStructureRecord;
-      data: string;
-    };
-    return { ok: true, structure: checked.structure, data: checked.data };
-  } catch (err) {
-    return { ok: false, error: String(err instanceof Error ? err.message : err) };
-  }
+  const base = `${API_BASE}/api/bio/structures/${encodeURIComponent(sha256)}`;
+  const url = sessionId ? `${base}?session_id=${encodeURIComponent(sessionId)}` : base;
+  const r = await bioJsonCall(url, { method: 'GET' });
+  if (!r.ok) return r;
+  const checked = contract('bio.structures.get', r.data) as { structure: BioCASStructureRecord; data: string };
+  return { ok: true, structure: checked.structure, data: checked.data };
 }
 
 export async function fetchExternalBioStructure(body: {
@@ -8402,77 +8385,33 @@ export async function fetchExternalBioStructure(body: {
   accession: string;
   format?: string;
   include_pae?: boolean;
-}): Promise<
-  | { ok: true; structure: BioCASStructureRecord; data: string; pae_json?: string; resolved_url: string }
-  | { ok: false; error: string }
-> {
-  try {
-    const res = await apiFetch(`${API_BASE}/api/bio/fetch`, {
-      method: 'POST',
-      cache: 'no-store',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const checked = contract('bio.fetch', payload) as {
-      structure: BioCASStructureRecord;
-      data: string;
-      pae_json?: string;
-      resolved_url?: string;
-    };
-    return {
-      ok: true,
-      structure: checked.structure,
-      data: checked.data,
-      pae_json: checked.pae_json,
-      resolved_url: checked.resolved_url ?? '',
-    };
-  } catch (err) {
-    return { ok: false, error: String(err instanceof Error ? err.message : err) };
-  }
+}): Promise<{ ok: true; structure: BioCASStructureRecord; data: string; pae_json?: string; resolved_url: string } | { ok: false; error: string }> {
+  const r = await bioJsonCall(`${API_BASE}/api/bio/fetch`, { method: 'POST', body });
+  if (!r.ok) return r;
+  const checked = contract('bio.fetch', r.data) as { structure: BioCASStructureRecord; data: string; pae_json?: string; resolved_url?: string };
+  return { ok: true, structure: checked.structure, data: checked.data, pae_json: checked.pae_json, resolved_url: checked.resolved_url ?? '' };
 }
 
 export async function fetchBioConjectures(
   sessionId?: string,
 ): Promise<{ ok: true; conjectures: BioConjectureRecord[] } | { ok: false; error: string }> {
-  try {
-    const url = sessionId
-      ? `${API_BASE}/api/bio/conjectures?session_id=${encodeURIComponent(sessionId)}`
-      : `${API_BASE}/api/bio/conjectures`;
-    const res = await apiFetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: authHeaders(),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const checked = contract('bio.conjectures.list', payload) as { conjectures: BioConjectureRecord[] };
-    return { ok: true, conjectures: Array.isArray(checked.conjectures) ? checked.conjectures : [] };
-  } catch (err) {
-    return { ok: false, error: String(err instanceof Error ? err.message : err) };
-  }
+  const url = sessionId ? `${API_BASE}/api/bio/conjectures?session_id=${encodeURIComponent(sessionId)}` : `${API_BASE}/api/bio/conjectures`;
+  const r = await bioJsonCall(url, { method: 'GET' });
+  if (!r.ok) return r;
+  const checked = contract('bio.conjectures.list', r.data) as { conjectures?: BioConjectureRecord[] };
+  return { ok: true, conjectures: Array.isArray(checked.conjectures) ? checked.conjectures : [] };
 }
 
 export async function fetchBioConjectureById(
   conjectureId: string,
   sessionId?: string,
 ): Promise<{ ok: true; conjecture: BioConjectureRecord } | { ok: false; error: string }> {
-  try {
-    const base = `${API_BASE}/api/bio/conjectures/${encodeURIComponent(conjectureId)}`;
-    const url = sessionId ? `${base}?session_id=${encodeURIComponent(sessionId)}` : base;
-    const res = await apiFetch(url, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: authHeaders(),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const checked = contract('bio.conjectures.item', payload) as { conjecture: BioConjectureRecord };
-    return { ok: true, conjecture: checked.conjecture };
-  } catch (err) {
-    return { ok: false, error: String(err instanceof Error ? err.message : err) };
-  }
+  const base = `${API_BASE}/api/bio/conjectures/${encodeURIComponent(conjectureId)}`;
+  const url = sessionId ? `${base}?session_id=${encodeURIComponent(sessionId)}` : base;
+  const r = await bioJsonCall(url, { method: 'GET' });
+  if (!r.ok) return r;
+  const checked = contract('bio.conjectures.item', r.data) as { conjecture: BioConjectureRecord };
+  return { ok: true, conjecture: checked.conjecture };
 }
 
 export async function createBioConjecture(body: {
@@ -8487,20 +8426,10 @@ export async function createBioConjecture(body: {
   designed_sequence?: string;
   protocol?: string;
 }): Promise<{ ok: true; conjecture: BioConjectureRecord } | { ok: false; error: string }> {
-  try {
-    const res = await apiFetch(`${API_BASE}/api/bio/conjectures`, {
-      method: 'POST',
-      cache: 'no-store',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const checked = contract('bio.conjectures.item', payload) as { conjecture: BioConjectureRecord };
-    return { ok: true, conjecture: checked.conjecture };
-  } catch (err) {
-    return { ok: false, error: String(err instanceof Error ? err.message : err) };
-  }
+  const r = await bioJsonCall(`${API_BASE}/api/bio/conjectures`, { method: 'POST', body });
+  if (!r.ok) return r;
+  const checked = contract('bio.conjectures.item', r.data) as { conjecture: BioConjectureRecord };
+  return { ok: true, conjecture: checked.conjecture };
 }
 
 export async function transitionBioConjecture(
@@ -8514,18 +8443,8 @@ export async function transitionBioConjecture(
     operator_attestation?: string;
   },
 ): Promise<{ ok: true; conjecture: BioConjectureRecord } | { ok: false; error: string }> {
-  try {
-    const res = await apiFetch(`${API_BASE}/api/bio/conjectures/${encodeURIComponent(conjectureId)}`, {
-      method: 'PATCH',
-      cache: 'no-store',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
-    const checked = contract('bio.conjectures.item', payload) as { conjecture: BioConjectureRecord };
-    return { ok: true, conjecture: checked.conjecture };
-  } catch (err) {
-    return { ok: false, error: String(err instanceof Error ? err.message : err) };
-  }
+  const r = await bioJsonCall(`${API_BASE}/api/bio/conjectures/${encodeURIComponent(conjectureId)}`, { method: 'PATCH', body });
+  if (!r.ok) return r;
+  const checked = contract('bio.conjectures.item', r.data) as { conjecture: BioConjectureRecord };
+  return { ok: true, conjecture: checked.conjecture };
 }
