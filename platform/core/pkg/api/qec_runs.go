@@ -587,7 +587,7 @@ func (s *Server) handleQecReportLint(w http.ResponseWriter, r *http.Request) {
 	var warnings []string
 	checked := 0
 	ignoredNumeric := 0
-	claimTermRE := regexp.MustCompile(`(?i)\b(?:ler|logical_error_rate|threshold|distance|ci_low|ci_high)\b`)
+	claimTermRE := regexp.MustCompile(`(?i)\b(?:ler|logical[\s_]+error[\s_]+rate|threshold|distance|ci_low|ci_high)\b`)
 	for idx, line := range strings.Split(req.ReportMarkdown, "\n") {
 		numMatch := reportNumericClaimRE.FindStringSubmatch(line)
 		codeMatch := reportCodeParamRE.FindStringSubmatch(line)

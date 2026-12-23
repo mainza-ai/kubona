@@ -203,6 +203,16 @@ func TestQecRunsNotebookClaimsAndReportLintHandlers(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &lint); err != nil || len(lint.Suggestions) != 1 || !strings.Contains(lint.Suggestions[0].Suggested, "LER = 0.0195") || !strings.Contains(lint.Suggestions[0].Suggested, "run_id") {
 		t.Fatalf("lint suggestions = %s (err %v)", w.Body.String(), err)
 	}
+	// Space-separated English prose ("logical error rate") must also be caught.
+	w = doJSON(t, srv, http.MethodPost, "/api/qec/report-lint", "", map[string]any{
+		"report_markdown": "We observed logical error rate around 0.0117 across runs.",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("natural-prose report lint = %d: %s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &lint); err != nil || len(lint.Suggestions) != 1 || !strings.Contains(lint.Suggestions[0].Suggested, "LER = 0.0117") {
+		t.Fatalf("natural-prose lint suggestions = %s (err %v)", w.Body.String(), err)
+	}
 
 	// Signed benchmark card endpoint: real Ed25519 signature over the card
 	// digest, policy version, and proof metadata from the settled job result.
