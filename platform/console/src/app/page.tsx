@@ -322,21 +322,37 @@ export default function Home() {
   useEffect(() => {
     const previous = prevAuthPhase.current;
     prevAuthPhase.current = authPhase;
+    // BG-11: Clear active session on logout so stale cross-tenant polls never fire.
+    if (authPhase === 'anonymous' && previous === 'authenticated') {
+      setCurrentSessionId('');
+      setSessions([]);
+      setEvents([]);
+      return;
+    }
     if (authPhase === 'authenticated' && previous !== 'authenticated') {
       loopsAuthHaltedRef.current = false;
       void (async () => {
-        await refreshData();
-        if (currentSessionId) {
-          await reloadCampaign();
+        const result = await fetchSessionsResult();
+        if (result.ok) {
+          setSessionListError(null);
+          setSessions(result.sessions);
+          const stillVisible = Boolean(
+            currentSessionId && result.sessions.some((s) => s.id === currentSessionId),
+          );
+          if (stillVisible) {
+            await refreshData();
+            await reloadCampaign();
+            return;
+          }
+          // Current session belonged to another lab or was empty: switch cleanly.
+          const nextId = result.sessions[0]?.id ?? '';
+          switchSession(nextId);
           return;
         }
-        // A signed-in user with campaigns but no current selection should not
-        // sit on the "sign in" empty state. Select the first visible campaign.
-        const result = await fetchSessionsResult();
-        if (result.ok && result.sessions[0]) switchSession(result.sessions[0].id);
+        await refreshData();
       })();
     }
-  }, [authPhase, currentSessionId, refreshData, reloadCampaign, switchSession]);
+  }, [authPhase, currentSessionId, refreshData, reloadCampaign, switchSession, setSessions]);
 
   // U2-a: an imported (or replayed) session becomes current — switch to
   // it and load its campaign, same as a fresh creation.

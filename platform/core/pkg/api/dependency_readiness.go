@@ -221,6 +221,53 @@ func (s *Server) dependencyReadiness() map[string]any {
 	add("lean_prover", "toolchain", leanOK, statusWord(leanOK), leanDetail, leanRem,
 		map[string]any{"env": "KUBONA_LEAN_IMAGE", "configured": leanOK})
 
+	// BioAlign accelerated Rust core & opt-in sandboxed external engine adapters.
+	bioRustBin := strings.TrimSpace(os.Getenv("KUBONA_BIOALIGN_RUST_BIN"))
+	bioRustOK := false
+	if bioRustBin != "" {
+		if st, err := os.Stat(bioRustBin); err == nil && !st.IsDir() {
+			bioRustOK = true
+		}
+	} else {
+		for _, cand := range []string{
+			"platform/crates/bioalign-core/target/release/bioalign-core",
+			"../crates/bioalign-core/target/release/bioalign-core",
+			"crates/bioalign-core/target/release/bioalign-core",
+		} {
+			if st, err := os.Stat(cand); err == nil && !st.IsDir() {
+				bioRustBin = cand
+				bioRustOK = true
+				break
+			}
+		}
+		if !bioRustOK {
+			if p, err := exec.LookPath("bioalign-core"); err == nil {
+				bioRustBin = p
+				bioRustOK = true
+			}
+		}
+	}
+	bioRustDetail := "bioalign-core Rust accelerator not built (Python deterministic fallback active)"
+	bioRustRem := "Build platform/crates/bioalign-core with cargo build --release or set KUBONA_BIOALIGN_RUST_BIN"
+	if bioRustOK {
+		bioRustDetail = "bioalign-core Rust release binary available (" + filepath.Base(bioRustBin) + ")"
+		bioRustRem = ""
+	}
+	add("bioalign_rust_core", "toolchain", bioRustOK, statusWord(bioRustOK), bioRustDetail, bioRustRem,
+		map[string]any{"env": "KUBONA_BIOALIGN_RUST_BIN", "configured": bioRustOK})
+
+	viaSandbox := envTruthyValue(os.Getenv("KUBONA_BIOALIGN_ENABLE_VIA_ALIGN"))
+	add("bioalign_via_align_sandbox", "sandbox", viaSandbox, statusWord(viaSandbox),
+		map[bool]string{true: "opt-in via-align gVisor sandbox adapter enabled", false: "opt-in via-align sandbox disabled by default (Apache-2.0 unmaintained binary requires gVisor isolation)"}[viaSandbox],
+		map[bool]string{true: "", false: "Build Dockerfile.bioalign-engines and set KUBONA_BIOALIGN_ENABLE_VIA_ALIGN=1 to enable"}[viaSandbox],
+		map[string]any{"env": "KUBONA_BIOALIGN_ENABLE_VIA_ALIGN", "opt_in": true})
+
+	foldseekSandbox := envTruthyValue(os.Getenv("KUBONA_BIOALIGN_ENABLE_FOLDSEEK"))
+	add("bioalign_foldseek_sandbox", "sandbox", foldseekSandbox, statusWord(foldseekSandbox),
+		map[bool]string{true: "opt-in Foldseek isolated container adapter enabled (GPL-3.0 boundary respected)", false: "opt-in Foldseek sandbox disabled by default (GPL-3.0 licence isolation)"}[foldseekSandbox],
+		map[bool]string{true: "", false: "Build Dockerfile.bioalign-engines and set KUBONA_BIOALIGN_ENABLE_FOLDSEEK=1 to enable"}[foldseekSandbox],
+		map[string]any{"env": "KUBONA_BIOALIGN_ENABLE_FOLDSEEK", "opt_in": true, "licence": "GPL-3.0-isolated"})
+
 	// Reviewed MCP servers exposed by the gateway, each mapped to the real
 	// server-local dependency it needs (contracts, ledger, bridge, literature).
 	// Never probes external networks or exposes credentials.

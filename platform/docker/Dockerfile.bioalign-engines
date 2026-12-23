@@ -1,0 +1,41 @@
+# Kubona Opt-In Sandboxed BioAlign External Engines Image (WP-B11).
+#
+# STRICTLY OPT-IN & ISOLATED — NOT built or enabled by default in compose.prod.yml.
+#
+# Governance & Licence Boundary:
+#   - Kubona core (Go/Python/Rust bioalign-core) is Apache-2.0 with zero GPL deps.
+#   - Optional external adapters run strictly out-of-process inside this isolated
+#     container (gVisor runsc recommended, read_only, network_mode: none,
+#     cap_drop: ALL, nonroot UID 1000) so:
+#       1) Foldseek (GPL-3.0) remains strictly separated across a container/CLI
+#          boundary and is never linked into Kubona core.
+#       2) via-align (Apache-2.0, unmaintained C/Perl binary without PIE/stack
+#          protector) is isolated from host memory and filesystem when explicitly
+#          opted in by an operator via KUBONA_BIOALIGN_ENABLE_VIA_ALIGN=1.
+#
+# Build (operator opt-in):
+#   docker build -f platform/docker/Dockerfile.bioalign-engines -t kubona/bioalign-engines:opt-in platform/docker
+
+FROM debian:bookworm-slim@sha256:4724b8cc51e33e398f0e2e15e18d5ec2851ff0c2280647e1310bc1642182655d
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates dssp perl procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 1000 kubona && useradd -u 1000 -g kubona -m -s /bin/sh kubona
+
+WORKDIR /opt/bioalign-engines
+RUN mkdir -p /opt/bioalign-engines/bin /tmp/work \
+    && chown -R kubona:kubona /opt/bioalign-engines /tmp/work
+
+# Operator supplies pinned vendor tarballs/binaries at build time via build args
+# or read-only bind mounts when enabling external engines; nothing is fetched
+# unverified at runtime.
+LABEL org.opencontainers.image.title="kubona-bioalign-engines" \
+      org.opencontainers.image.description="Opt-in isolated sandbox for external BioAlign engines (dssp, optional via-align, optional GPL-3.0 Foldseek)" \
+      org.opencontainers.image.licenses="Apache-2.0 AND GPL-3.0-only (isolated container boundary)"
+
+USER kubona
+ENTRYPOINT ["/bin/sh", "-c", "echo 'kubona-bioalign-engines sandbox ready (opt-in CLI container)'"]

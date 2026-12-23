@@ -1820,6 +1820,32 @@ export const RESPONSE_SCHEMAS = {
     ledger_receipt: str,
     error: str,
   }, ['ok']),
+  'bio.structures.list': obj({
+    count: num,
+    structures: arr(any),
+  }, ['count', 'structures']),
+  'bio.structures.create': obj({
+    structure: any,
+    deduplicated: bool,
+  }, ['structure', 'deduplicated']),
+  'bio.structures.get': obj({
+    structure: any,
+    data: str,
+  }, ['structure', 'data']),
+  'bio.fetch': obj({
+    structure: any,
+    deduplicated: bool,
+    resolved_url: str,
+    data: str,
+    pae_json: str,
+  }, ['structure', 'data']),
+  'bio.conjectures.list': obj({
+    count: num,
+    conjectures: arr(any),
+  }, ['count', 'conjectures']),
+  'bio.conjectures.item': obj({
+    conjecture: any,
+  }, ['conjecture']),
 } satisfies Record<string, ResponseSchema>;
 
 export type ContractName = keyof typeof RESPONSE_SCHEMAS;

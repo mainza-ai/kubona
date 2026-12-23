@@ -122,17 +122,28 @@ def extract_anchor_energy(row: Dict[str, Any]) -> Optional[float]:
 
 def infer_target_system(req: Dict[str, Any], campaign: Dict[str, Any], rows: List[Dict[str, Any]]) -> str:
     explicit = str(req.get("target_system") or "").strip()
-    if explicit:
-        return explicit
     camp_target = str(campaign.get("target_system") or "").strip()
-    # If campaign has a stale default ("Hydrogen Molecule (H2)") while jobs ran
-    # on other molecules/models (e.g., H3+, H4, H2O, TFIM-2D, QAOA), derive from jobs.
+    # If req/campaign carries a stale default ("Hydrogen Molecule (H2)") while jobs
+    # ran on other molecules/models or BioAlign proteins, derive from jobs instead.
     observed: List[str] = []
     for r in rows:
         mol = str(r.get("molecule") or "").strip()
         mod = str(r.get("model") or "").strip()
         kind = str(r.get("kind") or "").strip().lower()
-        if mol and mol.lower() != "custom" and mol not in observed:
+        if kind == "bio_align":
+            q_obj = r.get("query") if isinstance(r.get("query"), dict) else {}
+            best = r.get("best") if isinstance(r.get("best"), dict) else {}
+            q_id = str(q_obj.get("id") or r.get("query_id") or "").strip()
+            t_id = str(best.get("target_id") or r.get("best_target") or mod or "").strip()
+            if q_id and t_id:
+                lbl = f"Protein Structural Alignment ({q_id} vs {t_id})"
+            elif t_id:
+                lbl = f"Protein Structural Alignment ({t_id})"
+            else:
+                lbl = "Protein Structural Alignment"
+            if lbl not in observed:
+                observed.append(lbl)
+        elif mol and mol.lower() != "custom" and mol not in observed:
             observed.append(mol)
         elif mod and mod not in observed:
             observed.append(mod)
@@ -143,14 +154,21 @@ def infer_target_system(req: Dict[str, Any], campaign: Dict[str, Any], rows: Lis
             lbl = f"Charged System (charge={chg:+d})"
             if lbl not in observed:
                 observed.append(lbl)
+    if explicit and explicit != "Hydrogen Molecule (H2)":
+        return explicit
     if observed and (not camp_target or (camp_target == "Hydrogen Molecule (H2)" and "H2" not in observed)):
         return ", ".join(observed[:4])
+    if explicit:
+        return explicit
     return camp_target or "an unrecorded target"
 
 
 def build_keywords(target: str, rows: List[Dict[str, Any]], doc_type: str) -> List[str]:
-    kws: List[str] = ["Quantum Computing"]
     kinds = {str(r.get("kind") or "").lower() for r in rows}
+    bio_only = bool(kinds) and kinds == {"bio_align"}
+    kws: List[str] = ["Structural Biology", "Protein Structure Alignment"] if bio_only else ["Quantum Computing"]
+    if "bio_align" in kinds and not bio_only:
+        kws.append("Protein Structure Alignment")
     if any(k.startswith("qec_") for k in kinds):
         kws.append("Quantum Error Correction")
         if any("magic_state" in k for k in kinds):
@@ -181,8 +199,17 @@ def build_keywords(target: str, rows: List[Dict[str, Any]], doc_type: str) -> Li
     return kws[:6]
 
 
-def build_related_work_section(citations: List[Dict[str, Any]]) -> str:
+def build_related_work_section(citations: List[Dict[str, Any]], rows: Optional[List[Dict[str, Any]]] = None) -> str:
+    kinds = {str(r.get("kind") or "").lower() for r in (rows or [])}
     if not citations:
+        if kinds == {"bio_align"}:
+            return (
+                "No external literature citations were attached to this draft. "
+                "All structural alignment observations below are anchored exclusively to "
+                "deterministic C-alpha alignment records, confidence-mask metadata, and "
+                "input SHA-256 digests recorded in the Kubona ledger; experimental validation "
+                "is not assessed and no evolutionary homology or discovery is claimed."
+            )
         return (
             "No external literature citations were attached to this draft. "
             "All quantitative claims below are anchored exclusively to exact classical "
@@ -299,6 +326,7 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
     qec_rows = [r for r in rows if str(r.get("kind") or "").lower().startswith("qec_")]
     qaoa_rows = [r for r in rows if "qaoa" in str(r.get("kind") or "").lower()]
     mb_rows = [r for r in rows if str(r.get("kind") or "").lower() in ("spin_chain", "lattice_dynamics", "thermodynamic_limit")]
+    bio_rows = [r for r in rows if str(r.get("kind") or "").lower() == "bio_align"]
 
     bases = sorted({
         str(r["basis"]) for r in chem_rows
@@ -336,6 +364,15 @@ def build_methods_section(campaign: Dict[str, Any], rows: List[Dict[str, Any]], 
         proto_items.append(r"\item \textbf{Many-Body \& Spin Models:} Transverse-field Ising (TFIM) ground-state, Krylov non-equilibrium quench dynamics, and MPS/DMRG finite-size thermodynamic-limit extrapolation.")
     if qaoa_rows:
         proto_items.append(r"\item \textbf{Combinatorial Optimization (QAOA):} MaxCut expectation values evaluated against exact classical cuts with count-derived 95\% confidence intervals when histograms are retained.")
+    if bio_rows:
+        bio_modes = sorted({str((r.get("best") or {}).get("alignment_mode_used") or r.get("alignment_mode") or r.get("mode") or "rigid") for r in bio_rows})
+        proto_items.append(
+            r"\item \textbf{Computational Protein Structural Alignment (BioAlign):} "
+            f"Deterministic C$\\alpha$ structural superposition ({latex_escape(', '.join(bio_modes))}) "
+            "using proper-rotation Kabsch optimization ($\\det R = +1$), TM-score, lDDT-C$\\alpha$, "
+            "and Dali contact scoring. All rows remain explicitly marked \\texttt{claimable=false} "
+            "and \\texttt{experimental\\_validation=not\\_assessed} until independent wet-lab confirmation."
+        )
     if layers_set:
         ans_s = latex_escape(", ".join(ansatzes)) if ansatzes else "Parameterized circuit"
         opt_s = f" optimized via {latex_escape(', '.join(optimizers))}" if optimizers else ""

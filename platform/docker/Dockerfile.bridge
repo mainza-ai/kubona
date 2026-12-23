@@ -14,7 +14,9 @@
 FROM rust:1-slim-bookworm@sha256:bb875b0f8ce726053e259034848c471840e96bfe591fd52556178ae9a05e6126 AS qirbuild
 WORKDIR /qir
 COPY crates/qir-core ./crates/qir-core
-RUN cargo build --release --locked --manifest-path crates/qir-core/Cargo.toml
+COPY crates/bioalign-core ./crates/bioalign-core
+RUN cargo build --release --locked --manifest-path crates/qir-core/Cargo.toml \
+ && cargo build --release --locked --manifest-path crates/bioalign-core/Cargo.toml
 
 FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
@@ -91,8 +93,10 @@ RUN chown -R kubona:kubona /app
 RUN mkdir -p /run/kubona /home/kubona/.kubona \
     && chown -R kubona:kubona /run/kubona /home/kubona/.kubona
 COPY --from=qirbuild /qir/crates/qir-core/target/release/qir-core /usr/local/bin/qir-core
+COPY --from=qirbuild /qir/crates/bioalign-core/target/release/bioalign-core /usr/local/bin/bioalign-core
 COPY docker/bridge-entrypoint.sh /usr/local/bin/bridge-entrypoint.sh
 ENV KUBONA_QIR_CORE=/usr/local/bin/qir-core \
+    KUBONA_BIOALIGN_RUST_BIN=/usr/local/bin/bioalign-core \
     KUBONA_QIR_ALLOWED_DIRS=/usr/local/bin
 RUN chmod 0755 /usr/local/bin/bridge-entrypoint.sh
 

@@ -122,6 +122,8 @@ jobs:
           cache: true
       - name: Build Rust qir-core (production compiler core)
         run: cargo build --release --manifest-path crates/qir-core/Cargo.toml
+      - name: Build Rust bioalign-core (BioAlign v2 accelerator)
+        run: cargo build --release --manifest-path crates/bioalign-core/Cargo.toml
       - name: QIR full-path benchmark (structured receipt)
         run: python ../scripts/qir-bench-full.py --iterations 10
       # W2.4: install the suite-verified set — qiskit/chemistry extras pinned
@@ -141,9 +143,10 @@ jobs:
       # rises — raise --cov-fail-under after a sustained green run higher.
       # bridge/ is exercised by its own suite below but excluded from the
       # floor (unify the coverage invocations as follow-up).
-      - name: Full python suite, fast lane (KUBONA_QIR_CORE wired)
+      - name: Full python suite, fast lane (KUBONA_QIR_CORE + KUBONA_BIOALIGN_RUST_BIN wired)
         env:
           KUBONA_QIR_CORE: ${{ github.workspace }}/platform/crates/qir-core/target/release/qir-core
+          KUBONA_BIOALIGN_RUST_BIN: ${{ github.workspace }}/platform/crates/bioalign-core/target/release/bioalign-core
         run: KUBONA_STATE_DIR="$(mktemp -d)" .venv/bin/python -m pytest -q -rs --ignore-glob='*/test_codesign_slice*.py' --durations=20 --cov=kubona --cov-report=term-missing --cov-fail-under=55
       # Bridge contract suite lives outside testpaths (bridge/test_bridge.py)
       # so the default run skips it — a red bridge test went unnoticed.
@@ -420,7 +423,7 @@ jobs:
         run: bash scripts/gvisor-host-smoke.sh
 
   rust-tests:
-    name: Rust crates (qir-core + ifc-core)
+    name: Rust crates (qir-core + ifc-core + bioalign-core)
     runs-on: ubuntu-latest
     needs: [wiki-lint, secret-scan]
     steps:
@@ -433,6 +436,9 @@ jobs:
         run: cargo test --lib
       - name: Test ifc-core
         working-directory: platform/crates/ifc-core
+        run: cargo test --lib
+      - name: Test bioalign-core
+        working-directory: platform/crates/bioalign-core
         run: cargo test --lib
 
   # D1: the production stack must be deployable on every commit — images
@@ -930,6 +936,9 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Clippy ifc-core (deny warnings)
         working-directory: platform/crates/ifc-core
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Clippy bioalign-core (deny warnings)
+        working-directory: platform/crates/bioalign-core
         run: cargo clippy --all-targets -- -D warnings
 
   sast:

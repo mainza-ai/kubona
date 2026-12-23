@@ -2554,6 +2554,38 @@ export type GrantsRevoke = {
   "error"?: string;
 };
 
+export type BioStructuresList = {
+  "count": number;
+  "structures": unknown[];
+};
+
+export type BioStructuresCreate = {
+  "structure": unknown;
+  "deduplicated": boolean;
+};
+
+export type BioStructuresGet = {
+  "structure": unknown;
+  "data": string;
+};
+
+export type BioFetch = {
+  "structure": unknown;
+  "deduplicated"?: boolean;
+  "resolved_url"?: string;
+  "data": string;
+  "pae_json"?: string;
+};
+
+export type BioConjecturesList = {
+  "count": number;
+  "conjectures": unknown[];
+};
+
+export type BioConjecturesItem = {
+  "conjecture": unknown;
+};
+
 export type ApiOperationResponse = {
   appendLedgerEvent: LedgerAppend;
   applyMetasearchProposal: MetasearchChange;

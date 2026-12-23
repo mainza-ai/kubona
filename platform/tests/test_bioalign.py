@@ -363,7 +363,7 @@ def test_pipeline_masks_predicted_confidence_in_result():
     ({"query": {"data": make_pdb(_helix_coords(12)), "format": "pdb"}, "target": {"data": make_cif(_helix_coords(12)), "format": "pdb"}}, "format 'pdb'"),
     ({"query": {"data": make_pdb(_helix_coords(12))}, "target": {"data": make_pdb(_helix_coords(12))}, "top_k": 0}, "top_k"),
     ({"query": {"data": make_pdb(_helix_coords(12))}, "target": {"data": make_pdb(_helix_coords(12))}, "mask_low_confidence": "yes"}, "mask_low_confidence"),
-    ({"mode": "search", "query": {"id": "q", "data": make_pdb(_helix_coords(12))}, "targets": [{"id": f"t{i}", "data": make_pdb(_helix_coords(12))} for i in range(9)]}, "at most 8"),
+    ({"mode": "search", "query": {"id": "q", "data": make_pdb(_helix_coords(12))}, "targets": [{"id": f"t{i}", "data": make_pdb(_helix_coords(12))} for i in range(65)]}, "at most 64"),
 ])
 def test_pipeline_validation_fail_closed(spec, match):
     spec = dict(spec)
@@ -373,9 +373,10 @@ def test_pipeline_validation_fail_closed(spec, match):
 
 
 def test_parse_rejects_oversize_malformed_and_non_protein():
+    from kubona.bioalign import MAX_STRUCTURE_BYTES
     with pytest.raises(BioAlignError, match="empty"):
         parse_structure("   ")
-    huge = "TITLE " + ("x" * (512 * 1024 + 10))
+    huge = "TITLE " + ("x" * (MAX_STRUCTURE_BYTES + 10))
     with pytest.raises(BioAlignError, match="limit"):
         parse_structure(huge, "pdb")
     with pytest.raises(BioAlignError, match="no usable"):
@@ -454,3 +455,103 @@ def test_via_align_cc0_fixture_benchmark_1mbo_1ash():
     assert res["best"]["target_id"] == "1ash"
     again = run_bio_align(spec)
     assert again["hits"] == res["hits"]
+    # v2 metrics & calibration fields
+    assert hit["lddt_ca"] > 0.70
+    assert hit["dali_contact_score"] > 500.0
+    assert hit["empirical_z"] > 8.0
+    assert hit["calibration_basis"] == "empirical_nonredundant_pdb_v1"
+    assert hit["query_diagnostics"]["chirality_status"] == "l_protein_normal"
+
+
+def test_bioalign_v2_circular_perm_flexible_pae_multimer_motif_msta_and_exports():
+    """Wave B/C coverage: cyclic DP, flexible hinge, PAE segmentation, multimer,
+    local motif, MSTA, superposed PDB export, NW sequence alignment, chirality, and 3Di."""
+    import numpy as np
+    from kubona.bioalign import parse_pae_json, segment_domains_from_pae, tokenize_3di_style
+
+    # 1. Circular permutation recovery on a 2-segment asymmetric fold
+    # Proper rotation (det = +1) for seg2 so both segments stay right-handed L-helices
+    seg1 = _helix_coords(30)
+    seg2 = _helix_coords(30)
+    seg2 = np.column_stack([-seg2[:, 2] + 15.0, seg2[:, 1] + 8.0, seg2[:, 0]])
+    q_coords = np.vstack([seg1, seg2])
+    cp_coords = np.vstack([seg2, seg1])
+    res_cp = run_bio_align({
+        "mode": "align",
+        "alignment_mode": "circular_permutation",
+        "query": {"id": "fold", "data": make_pdb(q_coords), "format": "pdb"},
+        "target": {"id": "fold_cp", "data": make_pdb(cp_coords), "format": "pdb"},
+        "include_superposed_pdb": True,
+        "include_sequence_alignment": True,
+    })
+    assert res_cp["best"]["tm_score"] > 0.95
+    assert res_cp["best"]["alignment_mode_used"] == "circular_permutation"
+    assert res_cp["best"]["permutation_cut_point"] is not None
+    assert "REMARK   1 KUBONA BIOALIGN SUPERPOSED" in res_cp["best"]["superposed_pdb"]
+    assert res_cp["best"]["orthogonal_sequence_alignment"]["method"] == "needleman_wunsch_orthogonal_v1"
+
+    # 2. PAE block-diagonal domain segmentation (2 rigid 30-aa domains separated by high PAE)
+    n_pae = 70
+    pae_mat = np.full((n_pae, n_pae), 26.0)
+    pae_mat[0:30, 0:30] = 2.5
+    pae_mat[40:70, 40:70] = 2.8
+    plddts = [92.0] * 30 + [40.0] * 10 + [90.0] * 30
+    parsed = parse_pae_json({"predicted_aligned_error": pae_mat.tolist()}, expected_length=n_pae)
+    seg = segment_domains_from_pae(parsed, plddts)
+    assert seg["domain_count"] == 2
+    assert seg["domains"][0]["length"] == 30
+    assert seg["domains"][1]["length"] == 30
+    assert seg["inter_domain_pae"][0]["rigidly_coupled"] is False
+
+    # 3. Mirror chirality detection (D-enantiomer)
+    d_coords = q_coords.copy()
+    d_coords[:, 0] = -d_coords[:, 0]
+    res_mir = run_bio_align({
+        "mode": "align",
+        "query": {"id": "l_prot", "data": make_pdb(q_coords), "format": "pdb"},
+        "target": {"id": "d_prot", "data": make_pdb(d_coords), "format": "pdb"},
+    })
+    assert res_mir["best"]["target_diagnostics"]["chirality_status"] == "d_mirror_suspected"
+    assert res_mir["best"]["target_diagnostics"]["chirality_warning"] is not None
+
+    # 4. Multimer alignment (2-chain complex)
+    two_chain_pdb = make_pdb(seg1, chain="A").replace("END\n", "") + make_pdb(seg2, chain="B")
+    res_mm = run_bio_align({
+        "mode": "multimer",
+        "query": {"id": "c1", "data": two_chain_pdb, "format": "pdb"},
+        "target": {"id": "c2", "data": two_chain_pdb, "format": "pdb"},
+    })
+    assert res_mm["multimer"]["matched_chain_count"] == 2
+    assert res_mm["multimer"]["mm_tm_score_query"] >= 0.99
+
+    # 5. MSTA across 3 structures
+    res_msta = run_bio_align({
+        "mode": "msta",
+        "query": {"id": "s1", "data": make_pdb(seg1), "format": "pdb"},
+        "targets": [
+            {"id": "s2", "data": make_pdb(seg1), "format": "pdb"},
+            {"id": "s3", "data": make_pdb(seg1 + 5.0), "format": "pdb"},
+        ],
+    })
+    assert res_msta["msta"]["structure_count"] == 3
+    assert ">s1" in res_msta["msta"]["aligned_fasta"]
+
+    # 6. 3Di-style geometric alphabet tokenization
+    tok = tokenize_3di_style(q_coords)
+    assert len(tok) == len(q_coords)
+
+    # 7. External sandboxed engines fail closed by default
+    with pytest.raises(BioAlignError, match="via-align"):
+        run_bio_align({
+            "mode": "align",
+            "engine": "via-align",
+            "query": {"id": "q", "data": make_pdb(seg1), "format": "pdb"},
+            "target": {"id": "t", "data": make_pdb(seg1), "format": "pdb"},
+        })
+    with pytest.raises(BioAlignError, match="foldseek"):
+        run_bio_align({
+            "mode": "align",
+            "engine": "foldseek",
+            "query": {"id": "q", "data": make_pdb(seg1), "format": "pdb"},
+            "target": {"id": "t", "data": make_pdb(seg1), "format": "pdb"},
+        })

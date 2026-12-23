@@ -560,8 +560,10 @@ func validateVariant(kind string, r *Result) error {
 			return fmt.Errorf("sqd_offline must set hardware=false")
 		}
 	case "bio_align":
-		if r.Mode != "align" && r.Mode != "search" {
-			return fmt.Errorf("experiment result kind %q requires mode 'align' or 'search'", kind)
+		switch r.Mode {
+		case "align", "search", "multimer", "local_motif", "msta":
+		default:
+			return fmt.Errorf("experiment result kind %q requires mode align, search, multimer, local_motif, or msta", kind)
 		}
 		if r.Claimable == nil || *r.Claimable {
 			return fmt.Errorf("experiment result kind %q must set claimable=false (computational structural similarity is not an experimental claim)", kind)
@@ -584,11 +586,11 @@ func validateVariant(kind string, r *Result) error {
 		if len(r.Hits) == 0 {
 			return fmt.Errorf("experiment result kind %q requires a non-empty hits array", kind)
 		}
-		if len(r.Hits) > 50 {
-			return fmt.Errorf("experiment result kind %q reports %d hits; maximum is 50", kind, len(r.Hits))
+		if len(r.Hits) > 64 {
+			return fmt.Errorf("experiment result kind %q reports %d hits; maximum is 64", kind, len(r.Hits))
 		}
-		if r.Mode == "align" && len(r.Hits) != 1 {
-			return fmt.Errorf("experiment result kind %q in align mode requires exactly one hit", kind)
+		if (r.Mode == "align" || r.Mode == "multimer" || r.Mode == "local_motif") && len(r.Hits) != 1 {
+			return fmt.Errorf("experiment result kind %q in %s mode requires exactly one hit", kind, r.Mode)
 		}
 		for i, hit := range r.Hits {
 			tm, ok := hit["tm_score"].(float64)

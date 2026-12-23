@@ -915,3 +915,52 @@ def test_built_pdf_embeds_title_author_subject_metadata(tmp_path):
         assert "Title:" in proc.stdout and "Audit Metadata & PDF Title" in proc.stdout, proc.stdout
         assert "Author:" in proc.stdout and "Kubona Operator" in proc.stdout, proc.stdout
         assert "Subject:" in proc.stdout and "ms_test" in proc.stdout, proc.stdout
+
+
+def test_bio_align_only_campaign_uses_structural_biology_copy_and_table_d():
+    campaign = {
+        "session_id": "sess-bio-1",
+        "research_goal": "Compare Sperm Whale Myoglobin against Ascaris Hemoglobin",
+        "experiments": [{
+            "job_id": "job-bio-1",
+            "kind": "bio_align",
+            "mode": "align",
+            "alignment_mode": "rigid",
+            "engine": "kubona_bioalign_rust_v2",
+            "measured": False,
+            "claimable": False,
+            "query": {"id": "1mbo", "chain": "A", "length": 153},
+            "best": {
+                "target_id": "1ash",
+                "alignment_mode_used": "rigid",
+                "tm_score": 0.7901,
+                "tm_score_query": 0.7901,
+                "tm_score_target": 0.8184,
+                "lddt_ca": 0.756,
+                "rmsd": 1.980,
+                "aligned_residues": 139,
+                "sequence_identity": 0.1511,
+            },
+        }],
+    }
+    resp = manuscript_ops.run({
+        "manuscript_id": "ms_bio_test",
+        "authors": ["Kubona Operator"],
+        "campaign": campaign,
+        "evidence": {"resolved_receipts": ["job-bio-1"], "unresolved_receipts": []},
+    })
+    assert resp["ok"], resp
+    assert "Hydrogen Molecule" not in resp["title"]
+    assert "1mbo" in resp["title"]
+    assert "computational protein structural alignment" in resp["abstract"].lower()
+    results_tex = next(s for s in resp["sections"] if s["slug"] == "results")["latex"]
+    assert "tab:results-bioalign" in results_tex
+    assert "claimable=false" in results_tex
+    assert "0.7901" in results_tex
+    related_tex = next(s for s in resp["sections"] if s["slug"] == "related_work")["latex"]
+    assert "PySCF" not in related_tex
+    assert "structural alignment" in related_tex.lower()
+    methods_tex = next(s for s in resp["sections"] if s["slug"] == "methods")["latex"]
+    assert "qiskit-aer-simulator" not in methods_tex
+    assert "BioAlign" in methods_tex
+

@@ -7,7 +7,9 @@ import {
   Check,
   Copy,
   Dna,
+  Download,
   FlaskConical,
+  Globe,
   Info,
   Layers,
   Play,
@@ -17,6 +19,7 @@ import {
   Search,
   ShieldAlert,
   Trash2,
+  Upload,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -28,7 +31,15 @@ import { Checkbox, Field, Select, TextArea } from '@/components/ui/Forms';
 import { Disclosure } from '@/components/ui/Structure';
 import { asRecord } from '@/lib/guards';
 import { formatDecimal, formatPercent } from '@/lib/format-science';
-import { fetchJob, generateHypotheses, runExperiment } from '@/domain/research';
+import {
+  createBioConjecture,
+  fetchBioConjectures,
+  fetchExternalBioStructure,
+  fetchJob,
+  generateHypotheses,
+  runExperiment,
+  type BioConjectureRecord,
+} from '@/domain/research';
 import { isTerminalJobStatus, jobStatusLabel } from '@/lib/job-status';
 import type { Job } from '@/types';
 import {
@@ -37,7 +48,9 @@ import {
   BIO_MAX_TARGETS,
   BIO_MAX_TOTAL_BYTES,
   BIO_MIN_CHAIN_RESIDUES,
+  buildAlignedFasta,
   buildBioAlignSpec,
+  buildBioRoCrateJson,
   buildBioValidationBrief,
   confidenceLevel,
   decodeBioAlignResult,
@@ -46,6 +59,7 @@ import {
   mapBioAlignment,
   parseBioStructurePreview,
   projectBioCloud,
+  readBioStructureFile,
   resolvePreviewChain,
   roundTripBytesLabel,
   sampleBioPdb,
@@ -53,6 +67,7 @@ import {
   transformBioPoint,
   utf8Bytes,
   type BioAlignResult,
+  type BioAlignmentMode,
   type BioChain,
   type BioDraftTarget,
   type BioMappedBlock,
@@ -546,6 +561,138 @@ function MetricTile({ label, value, sublabel }: { label: string; value: string; 
   );
 }
 
+function downloadBlobText(filename: string, content: string, mime: string) {
+  if (typeof window === 'undefined') return;
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const LARGE_TEXTAREA_THRESHOLD = 32 * 1024;
+
+/**
+ * High-performance memoized structure textarea + file/gzip uploader (WP-B01).
+ * Uses a ref-synced uncontrolled textarea for <= 32 KiB drafts and collapses
+ * > 32 KiB structures into an in-memory Specimen File Card so Blink never
+ * stalls laying out megabytes of PDB/mmCIF coordinates in DOM textareas.
+ */
+const FastStructureInput = React.memo(function FastStructureInput({
+  label,
+  value,
+  onChange,
+  rows = 3,
+  placeholder,
+  hint,
+  onUploadFilename,
+  uploadTestId,
+}: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  rows?: number;
+  placeholder: string;
+  hint: string;
+  onUploadFilename?: (stem: string) => void;
+  uploadTestId?: string;
+}) {
+  const id = useId();
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const isLarge = value.length > LARGE_TEXTAREA_THRESHOLD;
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (el && !isLarge && el.value !== value) {
+      el.value = value;
+    }
+  }, [value, isLarge]);
+
+  const handleFile = async (file: File | null) => {
+    if (!file) return;
+    setUploadError(null);
+    try {
+      const text = await readBioStructureFile(file);
+      onChange(text);
+      if (onUploadFilename) {
+        const stem = file.name.replace(/\.(pdb|ent|cif|mmcif)(\.gz)?$/i, '').slice(0, 64);
+        if (stem) onUploadFilename(stem);
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to read structure file');
+    }
+  };
+
+  return (
+    <div className="k-field min-w-0 space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <label className="k-field-label" htmlFor={id}>{label}</label>
+        <input
+          ref={fileRef}
+          type="file"
+          data-testid={uploadTestId}
+          accept=".pdb,.ent,.cif,.mmcif,.gz"
+          className="sr-only"
+          aria-label="Upload structure file"
+          onChange={(event) => {
+            const f = event.target.files?.[0] ?? null;
+            void handleFile(f);
+            event.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          className="inline-flex items-center gap-1 rounded-inset border border-border bg-surface px-1.5 py-0.5 text-caption text-muted hover:text-text"
+          onClick={() => fileRef.current?.click()}
+        >
+          <Upload className="h-3 w-3" aria-hidden="true" /> File/.gz
+        </button>
+      </div>
+      {isLarge ? (
+        <div
+          id={id}
+          data-testid={uploadTestId ? `${uploadTestId}-loaded` : undefined}
+          className="flex items-center justify-between gap-2 rounded-inset border border-info-edge bg-info-wash px-2.5 py-2 text-caption text-info-ink"
+        >
+          <span className="truncate font-code">
+            Loaded in memory ({roundTripBytesLabel(utf8Bytes(value))})
+          </span>
+          <button
+            type="button"
+            className="shrink-0 rounded border border-info-edge bg-surface px-1.5 py-0.5 text-caption text-text hover:bg-card"
+            onClick={() => onChange('')}
+          >
+            Remove
+          </button>
+        </div>
+      ) : (
+        <textarea
+          ref={textareaRef}
+          id={id}
+          defaultValue={value}
+          onChange={(event) => onChange(event.target.value)}
+          rows={rows}
+          wrap="off"
+          spellCheck={false}
+          placeholder={placeholder}
+          style={{ whiteSpace: 'pre', overflowWrap: 'normal' }}
+          className="k-field-input k-field-textarea"
+          aria-describedby={`${id}-description`}
+        />
+      )}
+      <span id={`${id}-description`} className={uploadError ? 'k-field-error' : 'k-field-hint'}>
+        {uploadError || hint}
+      </span>
+    </div>
+  );
+});
+
 export function BioAlignStudio({
   sessionId,
   jobs = [],
@@ -556,10 +703,21 @@ export function BioAlignStudio({
   onRefreshJobs?: () => void | Promise<void>;
 }) {
   const [mode, setMode] = useState<BioMode>('align');
+  const [alignmentMode, setAlignmentMode] = useState<BioAlignmentMode>('rigid');
   const [queryText, setQueryText] = useState('');
   const [queryChainId, setQueryChainId] = useState('');
+  const [queryPaeJson, setQueryPaeJson] = useState('');
+  const [queryDomainIndex, setQueryDomainIndex] = useState<number | null>(null);
   const [targets, setTargets] = useState<BioDraftTarget[]>([{ id: 'target-1', text: '' }]);
   const [maskLowConfidence, setMaskLowConfidence] = useState(true);
+  const [includeSuperposedPdb, setIncludeSuperposedPdb] = useState(true);
+  const [includeSequenceAlignment, setIncludeSequenceAlignment] = useState(true);
+  const [fetchAccession, setFetchAccession] = useState('');
+  const [fetchBusy, setFetchBusy] = useState(false);
+  const [fetchStatus, setFetchStatus] = useState<string | null>(null);
+  const [conjectures, setConjectures] = useState<BioConjectureRecord[]>([]);
+  const [conjectureBusy, setConjectureBusy] = useState(false);
+  const [conjectureStatus, setConjectureStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [activeJob, setActiveJob] = useState<Job | null>(null);
   const [result, setResult] = useState<BioAlignResult | null>(null);
@@ -611,6 +769,9 @@ export function BioAlignStudio({
   }, []);
 
   const markDraftEdited = useCallback(() => {
+    // Once the user edits or clears the draft, never auto-rehydrate a prior
+    // completed job back over their form.
+    autoHydratedRef.current = true;
     resetObservation();
     setViewMode('query');
     setYaw(-0.45);
@@ -623,14 +784,14 @@ export function BioAlignStudio({
     [queryText],
   );
   const activeQueryChain = useMemo(
-    () => (queryPreview ? resolvePreviewChain(queryPreview, queryChainId) : null),
+    () => (queryPreview ? resolvePreviewChain(queryPreview, queryChainId === '__ALL__' ? '' : queryChainId) : null),
     [queryPreview, queryChainId],
   );
 
   const targetModels = useMemo(
     () => targets.map((target) => {
       const preview = target.text.trim() ? parseBioStructurePreview(target.text) : null;
-      const resolvedChain = preview ? resolvePreviewChain(preview, target.chain ?? '') : null;
+      const resolvedChain = preview ? resolvePreviewChain(preview, target.chain === '__ALL__' ? '' : (target.chain ?? '')) : null;
       return { ...target, preview, resolvedChain };
     }),
     [targets],
@@ -640,18 +801,51 @@ export function BioAlignStudio({
     () => targetModels.map((target) => ({
       id: target.id,
       text: target.text,
-      chain: target.resolvedChain?.id,
+      chain: target.chain === '__ALL__' ? undefined : target.resolvedChain?.id,
+      chains:
+        target.chain === '__ALL__' && target.preview?.ok && target.preview.chains.length > 1
+          ? target.preview.chains.map((c) => c.id)
+          : undefined,
     })),
     [targetModels],
   );
 
+  const queryChainsSelected = useMemo(
+    () =>
+      queryChainId === '__ALL__' && queryPreview?.ok && queryPreview.chains.length > 1
+        ? queryPreview.chains.map((c) => c.id)
+        : undefined,
+    [queryChainId, queryPreview],
+  );
+
+  const singleTargetMode = mode === 'align' || mode === 'multimer' || mode === 'local_motif';
   const specDraft = useMemo(() => buildBioAlignSpec({
     mode,
+    alignmentMode,
     queryText,
-    queryChain: activeQueryChain?.id,
-    targets: mode === 'align' ? draftTargets.slice(0, 1) : draftTargets,
+    queryChain: queryChainId === '__ALL__' ? undefined : activeQueryChain?.id,
+    queryChains: queryChainsSelected,
+    queryPaeJson: queryPaeJson || undefined,
+    queryDomainIndex,
+    targets: singleTargetMode ? draftTargets.slice(0, 1) : draftTargets,
     maskLowConfidence,
-  }), [mode, queryText, activeQueryChain?.id, draftTargets, maskLowConfidence]);
+    includeSuperposedPdb,
+    includeSequenceAlignment,
+  }), [
+    mode,
+    alignmentMode,
+    queryText,
+    queryChainId,
+    activeQueryChain?.id,
+    queryChainsSelected,
+    queryPaeJson,
+    queryDomainIndex,
+    singleTargetMode,
+    draftTargets,
+    maskLowConfidence,
+    includeSuperposedPdb,
+    includeSequenceAlignment,
+  ]);
 
   const hasDraftContent = queryText.trim().length > 0 || targets.some((target) => target.text.trim().length > 0);
   const draftError = hasDraftContent && !specDraft.ok ? specDraft.error : null;
@@ -920,16 +1114,21 @@ export function BioAlignStudio({
   const handleModeChange = (next: BioMode) => {
     markDraftEdited();
     setMode(next);
-    if (next === 'align' && targets.length === 0) {
+    if ((next === 'align' || next === 'multimer' || next === 'local_motif') && targets.length === 0) {
       setTargets([{ id: 'target-1', text: '' }]);
+    } else if (next === 'msta' && targets.length < 2) {
+      setTargets((curr) => (curr.length >= 2 ? curr : [...curr, { id: `target-${curr.length + 1}`, text: '' }]));
     }
   };
 
   const handleLoadDemo = () => {
     markDraftEdited();
     setMode('align');
+    setAlignmentMode('rigid');
     setQueryText(SAMPLE_QUERY);
     setQueryChainId('A');
+    setQueryPaeJson('');
+    setQueryDomainIndex(null);
     setTargets([{ id: 'target-1', text: SAMPLE_TARGET, chain: 'B' }]);
     setMaskLowConfidence(true);
     setNotice('Loaded the synthetic 18-residue helix demo (not real protein data). Replace it with a real PDB/mmCIF structure.');
@@ -938,22 +1137,87 @@ export function BioAlignStudio({
   const handleClear = () => {
     markDraftEdited();
     setMode('align');
+    setAlignmentMode('rigid');
     setQueryText('');
     setQueryChainId('');
+    setQueryPaeJson('');
+    setQueryDomainIndex(null);
     setTargets([{ id: 'target-1', text: '' }]);
     setMaskLowConfidence(true);
   };
 
-  const handleQueryChange = (value: string) => {
+  const handleQueryChange = useCallback((value: string) => {
     markDraftEdited();
     setQueryText(value);
-  };
+  }, [markDraftEdited]);
 
-  const updateTarget = (index: number, patch: Partial<BioDraftTarget>) => {
+  const updateTarget = useCallback((index: number, patch: Partial<BioDraftTarget>) => {
     markDraftEdited();
     setTargets((current) => current.map((target, targetIndex) => (
       targetIndex === index ? { ...target, ...patch } : target
     )));
+  }, [markDraftEdited]);
+
+  const handleOptInFetch = async (slot: 'query' | 'target') => {
+    const acc = fetchAccession.trim();
+    if (!acc) return;
+    setFetchBusy(true);
+    setFetchStatus(null);
+    const res = await fetchExternalBioStructure({
+      session_id: sessionId || undefined,
+      accession: acc,
+      include_pae: slot === 'query',
+    });
+    setFetchBusy(false);
+    if (!res.ok) {
+      setFetchStatus(`Fetch refused: ${res.error}`);
+      return;
+    }
+    if (slot === 'query') {
+      markDraftEdited();
+      setQueryText(res.data);
+      if (res.pae_json) setQueryPaeJson(res.pae_json);
+    } else {
+      updateTarget(0, { id: res.structure.id || acc, text: res.data });
+    }
+    setFetchStatus(`Loaded ${res.structure.id} (${roundTripBytesLabel(res.structure.bytes)}) into ${slot}.`);
+  };
+
+  useEffect(() => {
+    if (!sessionId) return;
+    let alive = true;
+    void fetchBioConjectures(sessionId).then((res) => {
+      if (alive && res.ok) setConjectures(res.conjectures);
+    });
+    return () => { alive = false; };
+  }, [sessionId]);
+  const visibleConjectures = useMemo(
+    () => (sessionId ? conjectures.filter((c) => c.session_id === sessionId) : []),
+    [sessionId, conjectures],
+  );
+
+  const handleRegisterConjecture = async () => {
+    if (!sessionId || !result || !activeHit) return;
+    setConjectureBusy(true);
+    setConjectureStatus(null);
+    const qId = result.query?.id || activeHit.query_id || 'query';
+    const res = await createBioConjecture({
+      session_id: sessionId,
+      bio_align_job_id: activeJob?.id,
+      title: `Structural lead: ${qId} vs ${activeHit.target_id}`,
+      hypothesis: falsifier.trim() || defaultBioFalsifier(result, activeHit),
+      query_id: qId,
+      target_id: activeHit.target_id,
+      tm_score: activeHit.tm_score,
+      lddt_ca: activeHit.lddt_ca ?? undefined,
+    });
+    setConjectureBusy(false);
+    if (!res.ok) {
+      setConjectureStatus(`Conjecture refused: ${res.error}`);
+      return;
+    }
+    setConjectures((prev) => [res.conjecture, ...prev]);
+    setConjectureStatus(`Registered typed biological conjecture ${res.conjecture.id} (status=untested, claimable=false).`);
   };
 
   const addTarget = () => {
@@ -1224,47 +1488,132 @@ export function BioAlignStudio({
             segments={[
               { value: 'align', label: 'Align pair' },
               { value: 'search', label: `Search (≤${BIO_MAX_TARGETS})` },
+              { value: 'multimer', label: 'Multimer' },
+              { value: 'local_motif', label: 'Motif' },
+              { value: 'msta', label: 'MSTA' },
             ]}
           />
+
+          {(mode === 'align' || mode === 'search') && (
+            <Select
+              label="Alignment geometry mode"
+              value={alignmentMode}
+              onChange={(event) => {
+                markDraftEdited();
+                setAlignmentMode(event.target.value as BioAlignmentMode);
+              }}
+              options={[
+                { value: 'rigid', label: 'Rigid Cα (TM-align style)' },
+                { value: 'flexible', label: 'Flexible hinge / multi-domain' },
+                { value: 'circular_permutation', label: 'Circular permutation (2M cyclic)' },
+                { value: 'auto', label: 'Auto (best of rigid / flex / CP)' },
+              ]}
+            />
+          )}
+
+          <div className="space-y-1.5 rounded-card border border-border bg-card p-2.5">
+            <div className="flex items-center gap-1.5 font-code text-caption uppercase tracking-wider text-muted">
+              <Globe className="h-3 w-3" aria-hidden="true" /> Opt-in PDB / AlphaFold fetch
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={fetchAccession}
+                onChange={(event) => setFetchAccession(event.target.value)}
+                placeholder="1MBO or P04637"
+                aria-label="PDB or AlphaFold accession"
+                className="k-field-input min-w-0 flex-1 text-caption"
+              />
+              <Button variant="secondary" size="compact" disabled={fetchBusy || !fetchAccession.trim()} onClick={() => void handleOptInFetch('query')}>
+                Query
+              </Button>
+              <Button variant="secondary" size="compact" disabled={fetchBusy || !fetchAccession.trim()} onClick={() => void handleOptInFetch('target')}>
+                Target
+              </Button>
+            </div>
+            {fetchStatus && <p className="text-caption text-muted">{fetchStatus}</p>}
+          </div>
 
           <div className="space-y-2 rounded-card border border-border bg-card p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="font-code text-caption uppercase tracking-wider text-muted">Query specimen</span>
               <Badge tone="neutral">id query</Badge>
             </div>
-            <TextArea
+            <FastStructureInput
               label="Query structure (PDB or mmCIF)"
+              uploadTestId="bio-upload-query"
               value={queryText}
-              onChange={(event) => handleQueryChange(event.target.value)}
+              onChange={handleQueryChange}
               rows={4}
-              spellCheck={false}
-              placeholder="Paste first-model PDB/mmCIF protein text, or load the synthetic helix demo."
+              placeholder="Paste first-model PDB/mmCIF protein text, upload .pdb/.cif/.gz, or load the synthetic helix demo."
               hint={`${roundTripBytesLabel(utf8Bytes(queryText))} · max ${roundTripBytesLabel(BIO_MAX_STRUCTURE_BYTES)}`}
-              className="min-w-0"
             />
             {queryPreview?.ok && queryPreview.chains.length > 1 && (
               <Select
                 label="Query chain"
-                value={activeQueryChain?.id ?? ''}
+                value={queryChainId === '__ALL__' ? '__ALL__' : (activeQueryChain?.id ?? '')}
                 onChange={(event) => {
                   markDraftEdited();
                   setQueryChainId(event.target.value);
                 }}
-                options={queryPreview.chains.map((chain) => ({
-                  value: chain.id,
-                  label: `Chain ${chain.id} · ${chain.residues.length} Cα`,
-                }))}
+                options={[
+                  ...queryPreview.chains.map((chain) => ({
+                    value: chain.id,
+                    label: `Chain ${chain.id} · ${chain.residues.length} Cα`,
+                  })),
+                  { value: '__ALL__', label: `All ${queryPreview.chains.length} chains merged (${queryPreview.chains.map((c) => c.id).join('+')})` },
+                ]}
               />
             )}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-inset border border-border bg-surface px-2 py-1 text-caption text-muted hover:text-text">
+                <Upload className="h-3 w-3" aria-hidden="true" />
+                {queryPaeJson ? `PAE loaded (${roundTripBytesLabel(utf8Bytes(queryPaeJson))})` : 'Attach PAE .json'}
+                <input
+                  type="file"
+                  accept=".json"
+                  className="sr-only"
+                  aria-label="Upload query PAE JSON"
+                  onChange={(event) => {
+                    const f = event.target.files?.[0];
+                    if (f) {
+                      void f.text().then((t) => {
+                        markDraftEdited();
+                        setQueryPaeJson(t);
+                      });
+                    }
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+              {queryPaeJson && (
+                <Select
+                  label="PAE domain"
+                  hideLabel
+                  value={queryDomainIndex ? String(queryDomainIndex) : ''}
+                  onChange={(event) => {
+                    markDraftEdited();
+                    setQueryDomainIndex(event.target.value ? Number(event.target.value) : null);
+                  }}
+                  options={[
+                    { value: '', label: 'Full chain (all PAE domains)' },
+                    { value: '1', label: 'PAE Domain 1' },
+                    { value: '2', label: 'PAE Domain 2' },
+                    { value: '3', label: 'PAE Domain 3' },
+                    { value: '4', label: 'PAE Domain 4' },
+                  ]}
+                />
+              )}
+            </div>
             <SpecimenInsight
               preview={queryPreview}
               chain={activeQueryChain}
               bytes={utf8Bytes(queryText)}
-              emptyHint="Paste a first-model protein chain to see its Cα trace and confidence preview."
+              emptyHint="Paste or upload a first-model protein chain to see its Cα trace and confidence preview."
             />
           </div>
 
-          {mode === 'align' ? (
+          {singleTargetMode ? (
             <div className="space-y-2 rounded-card border border-border bg-card p-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-code text-caption uppercase tracking-wider text-muted">Target specimen</span>
@@ -1276,31 +1625,38 @@ export function BioAlignStudio({
                 onChange={(event) => updateTarget(0, { id: event.target.value })}
                 placeholder="e.g. 1ash"
               />
-              <TextArea
+              <FastStructureInput
                 label="Target 1 structure (PDB or mmCIF)"
+                uploadTestId="bio-upload-target-1"
                 value={targets[0]?.text ?? ''}
-                onChange={(event) => updateTarget(0, { text: event.target.value })}
+                onChange={(next) => updateTarget(0, { text: next })}
+                onUploadFilename={(stem) => updateTarget(0, { id: stem })}
                 rows={4}
-                spellCheck={false}
-                placeholder="Paste the target protein chain."
+                placeholder="Paste or upload the target protein chain."
                 hint={`max ${roundTripBytesLabel(BIO_MAX_STRUCTURE_BYTES)} per structure`}
               />
               {targetModels[0]?.preview?.ok && targetModels[0].preview.chains.length > 1 && (
                 <Select
                   label="Target 1 chain"
-                  value={targetModels[0].resolvedChain?.id ?? ''}
+                  value={targets[0]?.chain === '__ALL__' ? '__ALL__' : (targetModels[0].resolvedChain?.id ?? '')}
                   onChange={(event) => updateTarget(0, { chain: event.target.value })}
-                  options={targetModels[0].preview.chains.map((chain) => ({
-                    value: chain.id,
-                    label: `Chain ${chain.id} · ${chain.residues.length} Cα`,
-                  }))}
+                  options={[
+                    ...targetModels[0].preview.chains.map((chain) => ({
+                      value: chain.id,
+                      label: `Chain ${chain.id} · ${chain.residues.length} Cα`,
+                    })),
+                    {
+                      value: '__ALL__',
+                      label: `All ${targetModels[0].preview.chains.length} chains merged (${targetModels[0].preview.chains.map((c) => c.id).join('+')})`,
+                    },
+                  ]}
                 />
               )}
               <SpecimenInsight
                 preview={targetModels[0]?.preview ?? null}
                 chain={targetModels[0]?.resolvedChain ?? null}
                 bytes={utf8Bytes(targets[0]?.text ?? '')}
-                emptyHint="Paste the target protein chain to preview it."
+                emptyHint="Paste or upload the target protein chain to preview it."
               />
             </div>
           ) : (
@@ -1323,31 +1679,38 @@ export function BioAlignStudio({
                     onChange={(event) => updateTarget(index, { id: event.target.value })}
                     placeholder={`target-${index + 1}`}
                   />
-                  <TextArea
+                  <FastStructureInput
                     label={`Target ${index + 1} structure (PDB or mmCIF)`}
+                    uploadTestId={`bio-upload-target-${index + 1}`}
                     value={target.text}
-                    onChange={(event) => updateTarget(index, { text: event.target.value })}
+                    onChange={(next) => updateTarget(index, { text: next })}
+                    onUploadFilename={(stem) => updateTarget(index, { id: stem })}
                     rows={3}
-                    spellCheck={false}
-                    placeholder="Paste a target protein chain."
+                    placeholder="Paste or upload a target protein chain."
                     hint={`max ${roundTripBytesLabel(BIO_MAX_STRUCTURE_BYTES)} per structure`}
                   />
                   {target.preview?.ok && target.preview.chains.length > 1 && (
                     <Select
                       label={`Target ${index + 1} chain`}
-                      value={target.resolvedChain?.id ?? ''}
+                      value={target.chain === '__ALL__' ? '__ALL__' : (target.resolvedChain?.id ?? '')}
                       onChange={(event) => updateTarget(index, { chain: event.target.value })}
-                      options={target.preview.chains.map((chain) => ({
-                        value: chain.id,
-                        label: `Chain ${chain.id} · ${chain.residues.length} Cα`,
-                      }))}
+                      options={[
+                        ...target.preview.chains.map((chain) => ({
+                          value: chain.id,
+                          label: `Chain ${chain.id} · ${chain.residues.length} Cα`,
+                        })),
+                        {
+                          value: '__ALL__',
+                          label: `All ${target.preview.chains.length} chains merged (${target.preview.chains.map((c) => c.id).join('+')})`,
+                        },
+                      ]}
                     />
                   )}
                   <SpecimenInsight
                     preview={target.preview}
                     chain={target.resolvedChain}
                     bytes={utf8Bytes(target.text)}
-                    emptyHint="Paste a target chain to preview it."
+                    emptyHint="Paste or upload a target chain to preview it."
                   />
                 </div>
               ))}
@@ -1369,6 +1732,15 @@ export function BioAlignStudio({
             onChange={(event) => {
               markDraftEdited();
               setMaskLowConfidence(event.target.checked);
+            }}
+          />
+          <Checkbox
+            label="Emit superposed PDB & orthogonal sequence alignment"
+            checked={includeSuperposedPdb}
+            onChange={(event) => {
+              markDraftEdited();
+              setIncludeSuperposedPdb(event.target.checked);
+              setIncludeSequenceAlignment(event.target.checked);
             }}
           />
           <p className="text-caption text-muted">
@@ -1726,13 +2098,122 @@ export function BioAlignStudio({
                   <Badge tone="warning"><Search className="mr-1 inline h-3 w-3" aria-hidden="true" />similarity, not proof</Badge>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <MetricTile label="TM-score (query)" value={formatDecimal(activeHit.tm_score, 4)} sublabel="normalised by query length" />
+                  <MetricTile label="TM-score (query)" value={formatDecimal(activeHit.tm_score, 4)} sublabel={activeHit.alignment_mode_used ? `mode: ${activeHit.alignment_mode_used}` : 'normalised by query length'} />
                   <MetricTile label="TM-score (target)" value={formatDecimal(activeHit.tm_score_target, 4)} sublabel="normalised by target length" />
                   <MetricTile label="Cα RMSD" value={`${formatDecimal(activeHit.rmsd, 3)} Å`} sublabel="least-squares fit" />
                   <MetricTile label="Aligned residues" value={String(activeHit.aligned_residues)} sublabel={`${formatPercent(activeHit.sequence_identity, 1)} identity`} />
+                  {activeHit.lddt_ca != null && (
+                    <MetricTile label="lDDT-Cα" value={formatDecimal(activeHit.lddt_ca, 3)} sublabel="superposition-free local accuracy" />
+                  )}
+                  {activeHit.dali_contact_score != null && (
+                    <MetricTile label="Dali S" value={formatDecimal(activeHit.dali_contact_score, 1)} sublabel={activeHit.empirical_z != null ? `empirical Z ${formatDecimal(activeHit.empirical_z, 2)}` : 'distance-matrix score'} />
+                  )}
                   <MetricTile label="Longer-chain cover" value={formatPercent(activeHit.coverage, 1)} sublabel={`${formatPercent(activeHit.query_coverage, 1)} query · ${formatPercent(activeHit.target_coverage, 1)} target`} />
                   <MetricTile label="Ranges" value={`${activeHit.query_range.start ?? '—'}–${activeHit.query_range.end ?? '—'}`} sublabel={`target ${activeHit.target_range.start ?? '—'}–${activeHit.target_range.end ?? '—'}`} />
                 </div>
+
+                {/* v2 Structural Diagnostics (Chirality, Coiled-Coil, Flexible Hinges, Circular Permutation) */}
+                {Boolean(activeHit.target_diagnostics?.chirality_warning || activeHit.query_diagnostics?.chirality_warning) && (
+                  <p role="alert" data-testid="bio-chirality-warning" className="rounded-inset border border-danger-edge bg-danger-wash px-2 py-1.5 text-caption text-danger-ink">
+                    <strong>Chirality alert:</strong>{' '}
+                    {String(activeHit.target_diagnostics?.chirality_warning || activeHit.query_diagnostics?.chirality_warning)}
+                  </p>
+                )}
+                {Boolean(activeHit.target_diagnostics?.coiled_coil_warning || activeHit.query_diagnostics?.coiled_coil_warning) && (
+                  <p role="status" data-testid="bio-coiled-coil-warning" className="rounded-inset border border-warning-edge bg-warning-wash px-2 py-1.5 text-caption text-warning-ink">
+                    <strong>Low-complexity / coiled-coil alert:</strong>{' '}
+                    {String(activeHit.target_diagnostics?.coiled_coil_warning || activeHit.query_diagnostics?.coiled_coil_warning)}
+                  </p>
+                )}
+                {activeHit.permutation_cut_point != null && (
+                  <p data-testid="bio-cp-badge" className="rounded-inset border border-info-edge bg-info-wash px-2 py-1.5 text-caption text-info-ink">
+                    Circular permutation detected · optimal cut point at target residue index {activeHit.permutation_cut_point}
+                  </p>
+                )}
+                {Array.isArray(activeHit.domains) && activeHit.domains.length > 0 && (
+                  <div data-testid="bio-flexible-domains" className="space-y-1 rounded-inset border border-info-edge bg-info-wash p-2 text-caption text-info-ink">
+                    <div className="font-semibold">Flexible domains ({activeHit.domains.length}) &amp; hinges ({activeHit.hinges?.length ?? 0})</div>
+                    {activeHit.domains.map((dom, dIdx) => (
+                      <div key={dIdx} className="font-code">
+                        D{dIdx + 1}: Q {String(dom.q_start ?? '—')}–{String(dom.q_end ?? '—')} ↔ T {String(dom.t_start ?? '—')}–{String(dom.t_end ?? '—')} · RMSD {formatDecimal(Number(dom.rmsd ?? 0), 2)} Å
+                      </div>
+                    ))}
+                    {activeHit.hinges?.map((h, hIdx) => (
+                      <div key={hIdx} className="font-code">
+                        Hinge {hIdx + 1}: Q {String(h.query_residue ?? '—')} · rotation {formatDecimal(Number(h.rotation_deg ?? 0), 1)}°
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {result.pae_analysis && Array.isArray(result.pae_analysis.domains) && (
+                  <div data-testid="bio-pae-domains" className="space-y-1 rounded-inset border border-border bg-surface p-2 text-caption text-label-secondary">
+                    <div className="font-semibold text-text">
+                      PAE domains ({String(result.pae_analysis.domain_count ?? 0)})
+                    </div>
+                    {(result.pae_analysis.domains as Array<Record<string, unknown>>).map((d, di) => (
+                      <div key={di} className="font-code">
+                        Domain {String(d.domain_index ?? di + 1)}: res {String(d.start_index ?? '—')}–{String(d.end_index ?? '—')} ({String(d.length ?? '—')} aa · mean PAE {formatDecimal(Number(d.mean_intra_pae ?? 0), 2)} Å)
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {result.multimer && Array.isArray(result.multimer.chain_pairs) && (
+                  <div data-testid="bio-multimer-summary" className="space-y-1 rounded-inset border border-border bg-surface p-2 text-caption text-label-secondary">
+                    <div className="font-semibold text-text">
+                      Quaternary complex · mmTM {formatDecimal(Number(result.multimer.mm_tm_score_query ?? 0), 4)} · complex RMSD {formatDecimal(Number(result.multimer.complex_rmsd ?? 0), 3)} Å
+                    </div>
+                    {(result.multimer.chain_pairs as Array<Record<string, unknown>>).map((cp, ci) => (
+                      <div key={ci} className="font-code">
+                        Chain {String(cp.query_chain)} ↔ {String(cp.target_chain)}: TM {formatDecimal(Number(cp.tm_score_query ?? 0), 3)} · shift {formatDecimal(Number(cp.quaternary_shift_deg ?? 0), 1)}°
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {result.local_motif && (
+                  <div data-testid="bio-motif-summary" className="space-y-1 rounded-inset border border-info-edge bg-info-wash p-2 text-caption text-info-ink">
+                    <div className="font-semibold">
+                      Local 3D active-site motif · RMSD {formatDecimal(Number(result.local_motif.motif_rmsd ?? 0), 3)} Å ({String(result.local_motif.aligned_residues ?? 0)} residues)
+                    </div>
+                  </div>
+                )}
+                {result.msta && typeof result.msta.aligned_fasta === 'string' && (
+                  <div data-testid="bio-msta-summary" className="space-y-1 rounded-inset border border-border bg-surface p-2 text-caption text-label-secondary">
+                    <div className="font-semibold text-text">
+                      MSTA anchor: {String(result.msta.anchor_id)} · {String(result.msta.structure_count)} structures
+                    </div>
+                  </div>
+                )}
+
+                {/* Export downloads: Superposed PDB, Aligned FASTA, RO-Crate JSON */}
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {activeHit.superposed_pdb && (
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      data-testid="bio-download-pdb"
+                      onClick={() => downloadBlobText(`bioalign_${activeHit.target_id}_superposed.pdb`, activeHit.superposed_pdb!, 'chemical/x-pdb')}
+                    >
+                      <Download className="h-3 w-3" aria-hidden="true" /> Superposed PDB
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    data-testid="bio-download-fasta"
+                    onClick={() => downloadBlobText(`bioalign_${activeHit.target_id}.fasta`, buildAlignedFasta(result, activeHit), 'text/plain')}
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" /> FASTA
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    data-testid="bio-download-rocrate"
+                    onClick={() => downloadBlobText(`bioalign_${activeHit.target_id}_rocrate.json`, buildBioRoCrateJson(result, activeHit, activeJob?.id), 'application/json')}
+                  >
+                    <Download className="h-3 w-3" aria-hidden="true" /> RO-Crate
+                  </Button>
+                </div>
+
                 <p className="text-caption text-muted">
                   TM-score is structural similarity, not a homology probability. No Z-score / E-value is computed
                   (<span className="font-code">z_score: null</span>).
@@ -1818,12 +2299,40 @@ export function BioAlignStudio({
                   >
                     <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" /> Save as hypothesis draft
                   </Button>
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    data-testid="bio-register-conjecture"
+                    pending={conjectureBusy}
+                    disabled={!sessionId || conjectureBusy}
+                    onClick={() => void handleRegisterConjecture()}
+                  >
+                    <Dna className="h-3.5 w-3.5" aria-hidden="true" /> Register bio conjecture
+                  </Button>
                   {copyStatus && (
                     <span role="status" aria-live="polite" className="inline-flex items-center gap-1 text-caption text-label-secondary">
                       <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" /> {copyStatus}
                     </span>
                   )}
                 </div>
+                {conjectureStatus && (
+                  <p role="status" data-testid="bio-conjecture-status" className="rounded-inset border border-info-edge bg-info-wash px-2 py-1.5 text-caption text-info-ink">
+                    {conjectureStatus}
+                  </p>
+                )}
+                {visibleConjectures.length > 0 && (
+                  <div className="space-y-1 rounded-inset border border-border bg-surface p-2 text-caption" data-testid="bio-conjectures-list">
+                    <div className="font-code text-muted">Tracked bio conjectures ({visibleConjectures.length})</div>
+                    {visibleConjectures.slice(0, 5).map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate text-text">{c.title}</span>
+                        <Badge tone={c.status === 'confirmed_in_vivo' ? 'success' : c.status === 'refuted_in_vitro' ? 'danger' : 'warning'}>
+                          {c.status}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {hypothesisStatus && (
                   <p role="status" data-testid="bio-hypothesis-status" className="rounded-inset border border-success-edge bg-success-wash px-2 py-1.5 text-caption text-success-ink">
                     {hypothesisStatus}

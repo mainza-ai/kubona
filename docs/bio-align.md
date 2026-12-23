@@ -132,14 +132,16 @@ by the same governed API and primitives.
 
 | Limit | Value |
 |---|---|
-| Structure payload per structure | 512 KiB UTF-8 |
-| Total structure payload per run | 2 MiB |
-| Targets per run | 8 (`align` requires exactly 1) |
-| Residues per chain | 10 minimum, 600 maximum |
-| Accepted chains per structure | 32 (protein chains ≥10 residues retained) |
-| `top_k` in search | 1–50 (default 10) |
-| Formats | `pdb`, `cif`/`mmcif`, or `auto` |
-| Alignment work | bounded deterministic seed/iteration budget (`pipeline._adjust_work_budget`) |
+| Structure payload per structure | 10 MiB UTF-8 (inline, `gzip_b64`, or tenant CAS `structure_ref`) |
+| Total structure payload per run | 32 MiB |
+| Targets per run | 64 (`align` / `multimer` / `local_motif` require 1; `msta` requires ≥ 2) |
+| Residues per chain | 10 minimum, 2,500 maximum |
+| Accepted chains per structure | 64 (protein chains ≥10 residues retained; multi-chain merging via `chains`) |
+| `top_k` in search | 1–64 (default 10) |
+| Formats | `pdb`, `cif`/`mmcif`, or `auto` (`.gz` supported on upload) |
+| Alignment modes | `rigid`, `flexible` (multi-domain hinge), `circular_permutation` (`2M` cyclic DP), `auto` |
+| Complex & family modes | `multimer` (quaternary mmTM-score), `local_motif` (3D catalytic triad), `msta` (medoid structural MSA) |
+| Alignment work | Rust `bioalign-core` primary engine + deterministic Python fallback (`KUBONA_BIOALIGN_FORCE_PYTHON=1`) |
 
 Malformed JSON, unsupported format, non-protein files, duplicate ids, non-finite
 coordinates, missing target, oversized payloads, and multi-chain structures without
@@ -178,7 +180,9 @@ not reproduced here). The tracked CC0 fixtures live under
 hashes and provenance README) and `tests/test_bioalign.py` asserts those metrics,
 non-claimability and deterministic replay.
 
-## 2026-12-23 BioAlign UX/evidence hardening
+## 2026-12-23 BioAlign v2 engine, governance, and UI upgrade
 
-- Server `confidence_mask` metadata now includes `masked_residue_count`, bounded `masked_residue_indices`, and `masked_residue_labels` (max 64) alongside existing counts/method; Observation Deck provenance renders the masked residue labels inline (up to 32 shown plus remainder) without changing the alignment result contract.
-- The local falsifier draft shows an explicit `Unsaved local draft` warning and registers a `beforeunload` guard while non-empty and unsaved; once **Save as hypothesis draft** succeeds the warning clears. The draft remains memory-only — no browser storage — and only the governed hypothesis rail persists it.
+- **Rust `bioalign-core` accelerator (`platform/crates/bioalign-core/`):** Zero-dependency Edition 2024 Rust crate providing Horn quaternion Kabsch (`det(R)=+1`), rigid TM-align-style DP, `2M` circular permutation DP, order-preserving flexible hinge & multi-domain peeling, local 3D active-site motif triplet hashing, superposition-free `lDDT-Cα`, Dali contact score $S$, empirical length-binned TM calibration, L/D chirality detection, coiled-coil / low-complexity detection, and 20-state 3Di-style geometric alphabet tokenization. Python fallback remains bit-exact testable via `KUBONA_BIOALIGN_FORCE_PYTHON=1`.
+- **PAE domain segmentation, multimer & MSTA:** Added AlphaFold/Boltz/AF3 PAE JSON domain segmentation (`pae_json`, `domain_index`), transform-seeded quaternary multimer alignment (`mode=multimer`, resolving homo-oligomer permutation ambiguity), progressive medoid MSTA (`mode=msta`), all-atom Kabsch superposed PDB export (`include_superposed_pdb`), orthogonal Needleman-Wunsch sequence alignment (`include_sequence_alignment`), and RO-Crate JSON / FASTA downloads.
+- **Tenant CAS, opt-in fetch, typed bio conjectures & manuscript honesty:** Added tenant-scoped gzip CAS structure storage (`/api/bio/structures`), fail-closed air-gap-gated opt-in RCSB/AFDB accession fetch (`/api/bio/fetch`, disabled unless `KUBONA_BIO_ALLOW_FETCH=1`), typed biological conjecture lifecycle (`/api/bio/conjectures`, failing closed on unattested wet-lab promotion + dual-use biosecurity screening), BioAlign Table D & structural-biology copy in manuscript composer (eliminating H2/PySCF leakage), and wet-lab overclaim blocking in `manuscript_verify.go`.
+- **Console performance & opt-in sandbox recipe:** Cached structure previews + jump-ahead mmCIF `_atom_site` parser + memoized uncontrolled structure inputs + `.pdb/.cif/.gz` & PAE file uploads, fixed multi-lab logout/switch session clearing, and added opt-in isolated `platform/docker/Dockerfile.bioalign-engines` (disabled by default; preserves GPL-3.0 and gVisor isolation boundaries).

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -117,6 +118,9 @@ func (s *Server) verifyManuscript(ctx context.Context, sessionID string, ms *led
 		}
 	}
 	qecViolations := s.lintManuscriptQecClaims(sessionID, text)
+	if bioViolations := s.lintManuscriptBioOverclaims(sessionID, text); len(bioViolations) > 0 {
+		qecViolations = append(qecViolations, bioViolations...)
+	}
 
 	// F-05: attach atomic claim decomposition telemetry grounded against ledger facts.
 	var facts []string
@@ -163,6 +167,51 @@ func (s *Server) lintManuscriptQecClaims(sessionID, text string) []verify.QecLin
 			out = append(out, verify.QecLintFinding{
 				Line:   idx + 1,
 				Reason: fmt.Sprintf("value_mismatch (reported=%g, recorded=%g, run_id=%s)", reportedVal, runRec.LogicalErrorRate, runRec.RunID),
+				Text:   strings.TrimSpace(line),
+			})
+		}
+	}
+	return out
+}
+
+var bioOverclaimRE = regexp.MustCompile(`(?i)\b(confirmed\s+(?:evolutionary\s+)?homology|experimentally\s+validated\s+(?:binding|function|homology)|wet[\s-]+lab\s+confirmed|proves?\s+biological\s+function)\b`)
+
+// lintManuscriptBioOverclaims refuses unsupported biological-discovery or
+// wet-lab-confirmation prose in sessions whose BioAlign jobs have no
+// confirmed_in_vivo / supported_in_vitro conjecture attestation.
+func (s *Server) lintManuscriptBioOverclaims(sessionID, text string) []verify.QecLintFinding {
+	if s.jobRunner == nil {
+		return nil
+	}
+	jobsList, err := s.jobRunner.ListAllSessionJobs(sessionID)
+	if err != nil {
+		return nil
+	}
+	hasBio := false
+	for _, j := range jobsList {
+		if j.JobType == "bio_align" {
+			hasBio = true
+			break
+		}
+	}
+	if !hasBio {
+		return nil
+	}
+	tenantID := "default"
+	if sess, serr := s.sessionMgr.GetSession(sessionID); serr == nil && sess != nil && sess.TenantID != "" {
+		tenantID = sess.TenantID
+	}
+	for _, c := range s.listBioConjectures(tenantID, sessionID) {
+		if c.Status == "supported_in_vitro" || c.Status == "confirmed_in_vivo" {
+			return nil
+		}
+	}
+	var out []verify.QecLintFinding
+	for idx, line := range strings.Split(text, "\n") {
+		if m := bioOverclaimRE.FindString(line); m != "" {
+			out = append(out, verify.QecLintFinding{
+				Line:   idx + 1,
+				Reason: fmt.Sprintf("bio_overclaim_without_wetlab_confirmation (%s)", m),
 				Text:   strings.TrimSpace(line),
 			})
 		}

@@ -1,0 +1,15 @@
+[package]
+name = "bioalign-core"
+version = "0.1.0"
+edition = "2024"
+description = "Deterministic Rust protein structural alignment, lDDT, flexible/cyclic DP, local motif, and 3Di-style geometric tokenizer core for Kubona"
+license = "Apache-2.0"
+
+[[bin]]
+name = "bioalign-core"
+path = "src/main.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]

@@ -18,10 +18,10 @@ import numpy as np
 from kubona.crypto import hash_sha256_hex
 
 
-MAX_STRUCTURE_BYTES = 512 * 1024
-MAX_CHAIN_RESIDUES = 600
+MAX_STRUCTURE_BYTES = 10 * 1024 * 1024
+MAX_CHAIN_RESIDUES = 2500
 MIN_CHAIN_RESIDUES = 10
-MAX_ACCEPTED_CHAINS = 32
+MAX_ACCEPTED_CHAINS = 64
 
 AA3_TO_1 = {
     "ALA": "A", "ARG": "R", "ASN": "N", "ASP": "D", "CYS": "C",
@@ -44,9 +44,11 @@ class Residue:
     one_letter: str
     ca: tuple[float, float, float]
     confidence: float | None = None  # pLDDT for predicted models; B-factor otherwise
+    chain_id: str = ""
 
     def label(self) -> str:
-        return f"{self.number}{self.insertion_code}".strip()
+        base = f"{self.number}{self.insertion_code}".strip()
+        return f"{self.chain_id}:{base}" if self.chain_id else base
 
 
 @dataclass
@@ -95,6 +97,48 @@ class Structure:
         raise BioAlignError(
             "structure has multiple protein chains "
             f"({', '.join(sorted(self.chains))}); specify chain explicitly"
+        )
+
+    def select_chains(self, chain_ids: list[str] | None, single_chain: str | None = None) -> Chain:
+        """Select either a single chain or merge multiple chains (e.g. cleaved monomers A+B+C)."""
+        cleaned = [c.strip() for c in (chain_ids or []) if isinstance(c, str) and c.strip()]
+        if not cleaned:
+            return self.select_chain(single_chain)
+        if len(cleaned) == 1:
+            return self.select_chain(cleaned[0])
+        merged_residues: list[Residue] = []
+        predicted = False
+        source_format = self.fmt
+        seen: set[str] = set()
+        for cid in cleaned:
+            if cid in seen:
+                continue
+            seen.add(cid)
+            if cid not in self.chains:
+                raise BioAlignError(
+                    f"chain {cid!r} not found; available protein chains: {sorted(self.chains)}"
+                )
+            ch = self.chains[cid]
+            predicted = predicted or ch.predicted
+            for r in ch.residues:
+                merged_residues.append(Residue(
+                    number=r.number,
+                    insertion_code=r.insertion_code,
+                    name=r.name,
+                    one_letter=r.one_letter,
+                    ca=r.ca,
+                    confidence=r.confidence,
+                    chain_id=cid,
+                ))
+        if len(merged_residues) > MAX_CHAIN_RESIDUES:
+            raise BioAlignError(
+                f"merged chains {'+'.join(cleaned)} have {len(merged_residues)} residues, above the {MAX_CHAIN_RESIDUES} limit"
+            )
+        return Chain(
+            chain_id="+".join(cleaned),
+            residues=merged_residues,
+            predicted=predicted,
+            source_format=source_format,
         )
 
 
@@ -631,3 +675,101 @@ def apply_confidence_mask(chain: Chain, *, enabled: bool = True) -> tuple[Chain,
             "masked_residue_labels": [chain.residues[i].label() for i in masked_indices][:64]}
     return Chain(chain_id=chain.chain_id, residues=kept, predicted=chain.predicted,
                  source_format=chain.source_format), info
+
+
+def export_superposed_pdb(
+    raw_text: str,
+    fmt: str,
+    rotation: list[list[float]],
+    translation: list[float],
+    *,
+    chain_filter: set[str] | None = None,
+    title: str = "KUBONA BIOALIGN SUPERPOSED TARGET",
+) -> str:
+    """Apply proper Kabsch (R, t) to all first-model atoms of target and emit PDB text."""
+    r = np.asarray(rotation, dtype=np.float64)
+    t = np.asarray(translation, dtype=np.float64)
+    resolved = _detect_format(raw_text, fmt)
+    out_lines = [
+        f"REMARK   1 {title}",
+        f"REMARK   2 ROTATION_ROW0 {r[0,0]:10.6f} {r[0,1]:10.6f} {r[0,2]:10.6f} {t[0]:10.4f}",
+        f"REMARK   2 ROTATION_ROW1 {r[1,0]:10.6f} {r[1,1]:10.6f} {r[1,2]:10.6f} {t[1]:10.4f}",
+        f"REMARK   2 ROTATION_ROW2 {r[2,0]:10.6f} {r[2,1]:10.6f} {r[2,2]:10.6f} {t[2]:10.4f}",
+    ]
+    if resolved == "pdb":
+        seen_model = False
+        in_first = True
+        for raw in raw_text.splitlines():
+            rec = raw[:6]
+            if rec == "MODEL ":
+                if seen_model:
+                    in_first = False
+                else:
+                    seen_model = True
+                continue
+            if rec == "ENDMDL":
+                if seen_model:
+                    in_first = False
+                continue
+            if not in_first:
+                continue
+            if rec in ("ATOM  ", "HETATM") and len(raw) >= 54:
+                ch = raw[21:22].strip() or "_"
+                if chain_filter and ch not in chain_filter:
+                    continue
+                try:
+                    pt = np.array([float(raw[30:38]), float(raw[38:46]), float(raw[46:54])], dtype=np.float64)
+                except ValueError:
+                    continue
+                npt = pt @ r.T + t
+                out_lines.append(
+                    f"{raw[:30]}{npt[0]:8.3f}{npt[1]:8.3f}{npt[2]:8.3f}{raw[54:]}"
+                )
+    else:
+        tokens = _tokenize_cif(raw_text)
+        columns, rows = _parse_atom_site_loop(tokens)
+        col_atom = _pick_col(columns, "_atom_site.label_atom_id", "_atom_site.auth_atom_id")
+        col_comp = _pick_col(columns, "_atom_site.label_comp_id", "_atom_site.auth_comp_id")
+        col_chain = _pick_col(columns, "_atom_site.auth_asym_id", "_atom_site.label_asym_id")
+        col_seq = _pick_col(columns, "_atom_site.auth_seq_id", "_atom_site.label_seq_id")
+        col_x = _pick_col(columns, "_atom_site.Cartn_x")
+        col_y = _pick_col(columns, "_atom_site.Cartn_y")
+        col_z = _pick_col(columns, "_atom_site.Cartn_z")
+        col_b = _pick_col(columns, "_atom_site.B_iso_or_equiv")
+        col_el = _pick_col(columns, "_atom_site.type_symbol")
+        col_grp = _pick_col(columns, "_atom_site.group_PDB")
+        col_mod = _pick_col(columns, "_atom_site.pdbx_PDB_model_num")
+        first_mod: str | None = None
+        serial = 0
+        for row in rows:
+            if col_mod is not None:
+                rm = _cell(row[col_mod])
+                if first_mod is None:
+                    first_mod = rm
+                if rm != first_mod:
+                    continue
+            ch = _cell(row[col_chain]) if col_chain is not None else "A"
+            if chain_filter and ch not in chain_filter:
+                continue
+            if col_x is None or col_y is None or col_z is None:
+                continue
+            try:
+                pt = np.array([float(_cell(row[col_x])), float(_cell(row[col_y])), float(_cell(row[col_z]))], dtype=np.float64)
+            except ValueError:
+                continue
+            npt = pt @ r.T + t
+            serial += 1
+            grp = (_cell(row[col_grp]) if col_grp is not None else "ATOM") or "ATOM"
+            rec_tag = "HETATM" if grp.upper() == "HETATM" else "ATOM  "
+            atom_name = (_cell(row[col_atom]) if col_atom is not None else "CA")[:4]
+            atom_fmt = f" {atom_name:<3s}" if len(atom_name) < 4 else atom_name
+            comp = (_cell(row[col_comp]) if col_comp is not None else "UNK")[:3]
+            seq = (_cell(row[col_seq]) if col_seq is not None else "1")[:4]
+            bval = float(_cell(row[col_b])) if col_b is not None and _cell(row[col_b]) else 0.0
+            el = (_cell(row[col_el]) if col_el is not None else atom_name[:1])[:2]
+            out_lines.append(
+                f"{rec_tag}{serial % 100000:5d} {atom_fmt} {comp:>3s} {ch[:1]:1s}{seq:>4s}    "
+                f"{npt[0]:8.3f}{npt[1]:8.3f}{npt[2]:8.3f}  1.00{bval:6.2f}          {el:>2s}"
+            )
+    out_lines.append("END")
+    return "\n".join(out_lines) + "\n"

@@ -28,6 +28,12 @@
     "bibliography.delete",
     "bibliography.list",
     "bibliography.save",
+    "bio.conjectures.item",
+    "bio.conjectures.list",
+    "bio.fetch",
+    "bio.structures.create",
+    "bio.structures.get",
+    "bio.structures.list",
     "campaign",
     "canvas.layout",
     "canvas.saved",
@@ -302,6 +308,12 @@
     "bibliography.delete",
     "bibliography.list",
     "bibliography.save",
+    "bio.conjectures.item",
+    "bio.conjectures.list",
+    "bio.fetch",
+    "bio.structures.create",
+    "bio.structures.get",
+    "bio.structures.list",
     "campaign",
     "campaign.flight_recorder",
     "canvas.layout",
@@ -761,6 +773,12 @@
       "contract": "chemistry.cost"
     },
     {
+      "function": "createBioConjecture",
+      "path": "/api/bio/conjectures",
+      "method": "POST",
+      "contract": "bio.conjectures.item"
+    },
+    {
       "function": "createCustomAgent",
       "path": "/api/agents/custom",
       "method": "POST",
@@ -995,6 +1013,24 @@
       "contract": "autoresearch.loops"
     },
     {
+      "function": "fetchBioConjectures",
+      "path": "/api/bio/conjectures",
+      "method": "GET",
+      "contract": "bio.conjectures.list"
+    },
+    {
+      "function": "fetchBioStructureBySha",
+      "path": "/api/bio/structures/:sha256",
+      "method": "GET",
+      "contract": "bio.structures.get"
+    },
+    {
+      "function": "fetchBioStructures",
+      "path": "/api/bio/structures",
+      "method": "GET",
+      "contract": "bio.structures.list"
+    },
+    {
       "function": "fetchCalibration",
       "path": "/api/vault/predictions/calibration",
       "method": "GET",
@@ -1101,6 +1137,12 @@
       "path": "/api/sessions/:sessionId/experiment-export",
       "method": "GET",
       "contract": "experiment.export"
+    },
+    {
+      "function": "fetchExternalBioStructure",
+      "path": "/api/bio/fetch",
+      "method": "POST",
+      "contract": "bio.fetch"
     },
     {
       "function": "fetchFidelity",
@@ -2411,6 +2453,12 @@
       "contract": "skills.toggle"
     },
     {
+      "function": "transitionBioConjecture",
+      "path": "/api/bio/conjectures/:conjectureId",
+      "method": "PATCH",
+      "contract": "bio.conjectures.item"
+    },
+    {
       "function": "undoSessionReceipt",
       "path": "/api/sessions/:sessionId/receipts/:receiptId/undo",
       "method": "POST",
@@ -2445,6 +2493,12 @@
       "path": "/api/tasks/:id",
       "method": "POST",
       "contract": "task"
+    },
+    {
+      "function": "uploadBioStructure",
+      "path": "/api/bio/structures",
+      "method": "POST",
+      "contract": "bio.structures.create"
     },
     {
       "function": "uploadObservatoryAsset",

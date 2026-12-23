@@ -1096,6 +1096,44 @@
         }
       }
     },
+    "/api/bio/conjectures": {
+      "post": {
+        "operationId": "createBioConjecture",
+        "tags": [
+          "bio"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.conjectures.item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.conjectures.item"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchBioConjectures",
+        "tags": [
+          "bio"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.conjectures.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.conjectures.list"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/agents/custom": {
       "post": {
         "operationId": "createCustomAgent",
@@ -2836,6 +2874,74 @@
         }
       }
     },
+    "/api/bio/structures/{sha256}": {
+      "get": {
+        "operationId": "fetchBioStructureBySha",
+        "tags": [
+          "bio"
+        ],
+        "parameters": [
+          {
+            "name": "sha256",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.structures.get",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.structures.get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bio/structures": {
+      "get": {
+        "operationId": "fetchBioStructures",
+        "tags": [
+          "bio"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.structures.list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.structures.list"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "uploadBioStructure",
+        "tags": [
+          "bio"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.structures.create",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.structures.create"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/vault/predictions/calibration": {
       "get": {
         "operationId": "fetchCalibration",
@@ -3385,6 +3491,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/experiment.export"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bio/fetch": {
+      "post": {
+        "operationId": "fetchExternalBioStructure",
+        "tags": [
+          "bio"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.fetch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.fetch"
                 }
               }
             }
@@ -9365,6 +9491,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/llm.test"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bio/conjectures/{conjectureId}": {
+      "patch": {
+        "operationId": "transitionBioConjecture",
+        "tags": [
+          "bio"
+        ],
+        "parameters": [
+          {
+            "name": "conjectureId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: bio.conjectures.item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/bio.conjectures.item"
                 }
               }
             }
@@ -19349,6 +19505,95 @@
           "error": {
             "type": "string"
           }
+        }
+      },
+      "bio.structures.list": {
+        "type": "object",
+        "required": [
+          "count",
+          "structures"
+        ],
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "structures": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "bio.structures.create": {
+        "type": "object",
+        "required": [
+          "structure",
+          "deduplicated"
+        ],
+        "properties": {
+          "structure": {},
+          "deduplicated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "bio.structures.get": {
+        "type": "object",
+        "required": [
+          "structure",
+          "data"
+        ],
+        "properties": {
+          "structure": {},
+          "data": {
+            "type": "string"
+          }
+        }
+      },
+      "bio.fetch": {
+        "type": "object",
+        "required": [
+          "structure",
+          "data"
+        ],
+        "properties": {
+          "structure": {},
+          "deduplicated": {
+            "type": "boolean"
+          },
+          "resolved_url": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string"
+          },
+          "pae_json": {
+            "type": "string"
+          }
+        }
+      },
+      "bio.conjectures.list": {
+        "type": "object",
+        "required": [
+          "count",
+          "conjectures"
+        ],
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "conjectures": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "bio.conjectures.item": {
+        "type": "object",
+        "required": [
+          "conjecture"
+        ],
+        "properties": {
+          "conjecture": {}
         }
       }
     }

@@ -279,6 +279,7 @@ _NON_MEASURED_SCIENTIFIC_KINDS = frozenset({
     "qec_magic_state_search",
     "codesign_run",
     "circuit_claim",
+    "bio_align",
 })
 
 
@@ -326,6 +327,8 @@ def _row_status(row: Dict[str, Any]) -> str:
         return "qec-sim"
     if kind_l in ("codesign_run", "circuit_claim"):
         return "exhaustive" if str(row.get("verification_method") or "") == "exhaustive" else "codesign"
+    if kind_l == "bio_align":
+        return "computational-lead"
     return "inferred"
 
 
@@ -425,6 +428,8 @@ def _infer_row_backend(row: Dict[str, Any]) -> str:
         return "MPS / DMRG"
     if "conjecture" in kind_l:
         return "Exact Rational PSLQ"
+    if kind_l == "bio_align":
+        return str(row.get("engine") or "kubona-bioalign")
     if kind_l in ("geometry_optimization", "reaction", "reaction_energy", "excited_state"):
         return "PySCF + Aer"
     return "qiskit-aer-simulator"
@@ -461,6 +466,8 @@ def _abstract(campaign: Dict[str, Any], point: Optional[Tuple[float, float, floa
         domains.append("QAOA optimization")
     if any("conjecture" in k for k in kinds):
         domains.append("symbolic conjecture testing")
+    if "bio_align" in kinds:
+        domains.append("computational protein structural alignment")
     domain_s = ", ".join(domains) if domains else "quantum simulation"
     parts = [
         f"This study reports {records_clause} for {target} spanning {domain_s}, "
@@ -612,11 +619,14 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
 
     energy_rows: List[Dict[str, Any]] = []
     qec_rows: List[Dict[str, Any]] = []
+    bio_rows: List[Dict[str, Any]] = []
     other_rows: List[Dict[str, Any]] = []
 
     for row in rows:
         kind_l = str(row.get("kind") or "").lower().strip()
-        if kind_l.startswith("qec_"):
+        if kind_l == "bio_align":
+            bio_rows.append(row)
+        elif kind_l.startswith("qec_"):
             qec_rows.append(row)
         elif kind_l in (
             "vqe", "pes", "hardware_pes", "excited_state", "geometry_optimization",
@@ -804,6 +814,57 @@ def _results_table(rows: List[Dict[str, Any]], venue: str = "article", codesign_
             _table_env(venue, "", "")[1],
             r"\caption{Quantum error correction code evaluations, MILP distance proofs, Stim circuit-level memory simulations, and magic-state factory benchmarks.}",
             r"\label{tab:results-qec}",
+            r"\end{table*}",
+        ]
+        blocks.append("\n".join(t))
+
+    # Table D: Computational Protein Structural Alignment (BioAlign, non-claimable)
+    if bio_rows:
+        t = [
+            r"\begin{table*}[htbp]",
+            r"\centering\scriptsize",
+            r"\setlength{\tabcolsep}{4pt}",
+            _table_env(venue,
+                r"@{}l>{\raggedright\arraybackslash}Xllll>{\raggedright\arraybackslash}X@{}",
+                r"@{}lp{3.2cm}llllp{2.4cm}@{}")[0],
+            r"\toprule",
+            r"Job & Pair (Query $\to$ Target) & Mode & TM (Q/T) & lDDT / RMSD (\AA) & Aligned (Id) & Epistemic Status \\",
+            r"\midrule",
+        ]
+        for row in bio_rows:
+            best = row.get("best") if isinstance(row.get("best"), dict) else {}
+            q_id = str((row.get("query") or {}).get("id") or best.get("query_id") or row.get("query_id") or "query") if isinstance(row.get("query"), dict) else str(row.get("query_id") or "query")
+            t_id = str(best.get("target_id") or row.get("best_target") or row.get("model") or "--")
+            amode = str(best.get("alignment_mode_used") or row.get("alignment_mode") or row.get("bio_align_mode") or row.get("mode") or "rigid")
+            tm_q = best.get("tm_score_query", best.get("tm_score", row.get("tm_score")))
+            tm_t = best.get("tm_score_target", row.get("tm_score_target"))
+            lddt = best.get("lddt_ca", row.get("lddt_ca"))
+            rmsd = best.get("rmsd", row.get("rmsd"))
+            aln_n = best.get("aligned_residues", row.get("aligned_residues"))
+            seq_id = best.get("sequence_identity", row.get("sequence_identity"))
+            if tm_q is not None and tm_t is not None:
+                tm_str = f"{_fmt(tm_q, 4)} / {_fmt(tm_t, 4)}"
+            elif tm_q is not None:
+                tm_str = f"{_fmt(tm_q, 4)}"
+            else:
+                tm_str = "--"
+            lr_str = f"{_fmt(lddt, 3)} / {_fmt(rmsd, 3)}" if lddt is not None else f"-- / {_fmt(rmsd, 3)}"
+            if aln_n is not None and seq_id is not None:
+                ai_str = f"{int(aln_n)} ({float(seq_id)*100:.1f}\\%)"
+            elif aln_n is not None:
+                ai_str = f"{int(aln_n)}"
+            else:
+                ai_str = "--"
+            t.append(
+                f"\\texttt{{{_latex_escape(short_job_id(str(row.get('job_id') or '--')))}}} & "
+                f"{_breakable_cell(f'{q_id} -> {t_id}')} & {_latex_escape(amode)} & "
+                f"{tm_str} & {lr_str} & {ai_str} & computational lead (claimable=false) \\\\"
+            )
+        t += [
+            r"\bottomrule",
+            _table_env(venue, "", "")[1],
+            r"\caption{Computational protein structural alignment observations (BioAlign). All rows carry \texttt{claimable=false} and \texttt{experimental\_validation=not\_assessed}; structural similarity is a computational lead, not confirmed homology or experimental discovery.}",
+            r"\label{tab:results-bioalign}",
             r"\end{table*}",
         ]
         blocks.append("\n".join(t))
@@ -1181,10 +1242,16 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         domain_buckets.add("qaoa")
     if any("conjecture" in k for k in kinds_set):
         domain_buckets.add("symbolic")
+    if "bio_align" in kinds_set:
+        domain_buckets.add("bio")
     default_title = (
         session_title
         if session_title and len(domain_buckets) > 1
-        else f"Measured results for {target}"
+        else (
+            f"Computational structural alignment for {target}"
+            if domain_buckets == {"bio"}
+            else f"Measured results for {target}"
+        )
     )
     title = str(req.get("title") or default_title).strip()
     if not title:
@@ -1365,7 +1432,7 @@ def compose(req: Dict[str, Any]) -> Dict[str, Any]:
         return default_tex
 
     intro = _override_narrative("introduction", intro)
-    related_work = _override_narrative("related_work", build_related_work_section(citations))
+    related_work = _override_narrative("related_work", build_related_work_section(citations, reportable))
     methods = _override_narrative("methods", build_methods_section(campaign, reportable, doc_type), "methodology")
 
     results_parts = []

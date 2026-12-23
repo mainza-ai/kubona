@@ -83,26 +83,41 @@ func experimentJobType(kind string) (string, bool) {
 }
 
 const (
-	maxBioAlignStructureBytes = 512 * 1024
-	maxBioAlignTotalBytes     = 2 * 1024 * 1024
-	maxBioAlignTargets        = 8
+	maxBioAlignStructureBytes = 10 * 1024 * 1024
+	maxBioAlignTotalBytes     = 32 * 1024 * 1024
+	maxBioAlignTargets        = 64
+	maxBioAlignPAEBytes       = 20 * 1024 * 1024
 )
 
-// validateBioAlignStructure checks one inline structure object synchronously
-// so an oversized or malformed bio_align request receives a 400 before a job
-// is queued (the bridge repeats the same bounds fail-closed).
+// validateBioAlignStructure checks one inline/gzip/CAS-referenced structure
+// object synchronously so an oversized or malformed bio_align request receives
+// a 400 before a job is queued (the bridge repeats the same bounds fail-closed).
 func validateBioAlignStructure(raw any, name string) (string, int, error) {
 	m, ok := raw.(map[string]any)
 	if !ok || m == nil {
-		return "", 0, fmt.Errorf("%s must be an object with data, format, and optional chain", name)
+		return "", 0, fmt.Errorf("%s must be an object with data, gzip_b64, or structure_ref", name)
 	}
-	data, ok := m["data"].(string)
-	if !ok || strings.TrimSpace(data) == "" {
-		return "", 0, fmt.Errorf("%s.data must be non-empty PDB or mmCIF text", name)
-	}
-	n := len([]byte(data))
-	if n > maxBioAlignStructureBytes {
-		return "", 0, fmt.Errorf("%s.data is %d bytes; per-structure limit is %d bytes", name, n, maxBioAlignStructureBytes)
+	data, hasData := m["data"].(string)
+	gzB64, hasGz := m["gzip_b64"].(string)
+	ref, hasRef := m["structure_ref"].(string)
+	n := 0
+	switch {
+	case hasData && strings.TrimSpace(data) != "":
+		n = len([]byte(data))
+		if n > maxBioAlignStructureBytes {
+			return "", 0, fmt.Errorf("%s.data is %d bytes; per-structure limit is %d bytes", name, n, maxBioAlignStructureBytes)
+		}
+	case hasGz && strings.TrimSpace(gzB64) != "":
+		n = len([]byte(gzB64))
+		if n > maxBioAlignStructureBytes*2 {
+			return "", 0, fmt.Errorf("%s.gzip_b64 is %d bytes; exceeds compressed limit", name, n)
+		}
+	case hasRef && strings.TrimSpace(ref) != "":
+		if !bioSHA256RE.MatchString(strings.ToLower(strings.TrimSpace(ref))) {
+			return "", 0, fmt.Errorf("%s.structure_ref must be a 64-character lowercase hex sha256", name)
+		}
+	default:
+		return "", 0, fmt.Errorf("%s.data must be non-empty PDB or mmCIF text (or provide gzip_b64 / structure_ref)", name)
 	}
 	if fmtRaw, present := m["format"]; present {
 		fmtStr, ok := fmtRaw.(string)
@@ -118,6 +133,35 @@ func validateBioAlignStructure(raw any, name string) (string, int, error) {
 	if chainRaw, present := m["chain"]; present && chainRaw != nil {
 		if _, ok := chainRaw.(string); !ok {
 			return "", 0, fmt.Errorf("%s.chain must be a string when provided", name)
+		}
+	}
+	if chainsRaw, present := m["chains"]; present && chainsRaw != nil {
+		list, ok := chainsRaw.([]any)
+		if !ok || len(list) == 0 || len(list) > 32 {
+			return "", 0, fmt.Errorf("%s.chains must be a non-empty list of up to 32 chain identifiers", name)
+		}
+		for _, item := range list {
+			s, ok := item.(string)
+			if !ok || strings.TrimSpace(s) == "" {
+				return "", 0, fmt.Errorf("%s.chains entries must be non-empty strings", name)
+			}
+		}
+	}
+	if paeRaw, present := m["pae_json"]; present && paeRaw != nil {
+		switch pv := paeRaw.(type) {
+		case string:
+			if len(pv) > maxBioAlignPAEBytes {
+				return "", 0, fmt.Errorf("%s.pae_json exceeds %d bytes", name, maxBioAlignPAEBytes)
+			}
+		case map[string]any, []any:
+		default:
+			return "", 0, fmt.Errorf("%s.pae_json must be a JSON string, object, or array", name)
+		}
+	}
+	if domRaw, present := m["domain_index"]; present && domRaw != nil {
+		f, ok := domRaw.(float64)
+		if !ok || f != float64(int(f)) || f < 1 || f > 64 {
+			return "", 0, fmt.Errorf("%s.domain_index must be an integer in [1, 64]", name)
 		}
 	}
 	if predRaw, present := m["predicted"]; present && predRaw != nil {
@@ -144,14 +188,41 @@ func validateBioAlignSpec(spec map[string]any) error {
 	if rawMode, present := spec["mode"]; present && rawMode != nil {
 		m, ok := rawMode.(string)
 		if !ok {
-			return fmt.Errorf("bio_align mode must be 'align' or 'search'")
+			return fmt.Errorf("bio_align mode must be one of align, search, multimer, local_motif, msta")
 		}
 		mode = strings.ToLower(strings.TrimSpace(m))
-		if mode != "align" && mode != "search" {
-			return fmt.Errorf("bio_align mode must be 'align' or 'search'")
+		switch mode {
+		case "align", "search", "multimer", "local_motif", "msta":
+		default:
+			return fmt.Errorf("bio_align mode must be one of align, search, multimer, local_motif, msta")
 		}
 	}
-	for _, boolKey := range []string{"mask_low_confidence", "include_pairs"} {
+	if rawAMode, present := spec["alignment_mode"]; present && rawAMode != nil {
+		am, ok := rawAMode.(string)
+		if !ok {
+			return fmt.Errorf("bio_align alignment_mode must be a string")
+		}
+		switch strings.ToLower(strings.TrimSpace(am)) {
+		case "", "rigid", "flexible", "circular_permutation", "auto":
+		default:
+			return fmt.Errorf("bio_align alignment_mode must be one of rigid, flexible, circular_permutation, auto")
+		}
+	}
+	if rawEng, present := spec["engine"]; present && rawEng != nil {
+		eng, ok := rawEng.(string)
+		if !ok {
+			return fmt.Errorf("bio_align engine must be a string")
+		}
+		switch strings.ToLower(strings.TrimSpace(eng)) {
+		case "", "auto", "kubona", "rust", "python", "via-align", "foldseek":
+		default:
+			return fmt.Errorf("bio_align engine must be one of auto, kubona, rust, python, via-align, foldseek")
+		}
+	}
+	for _, boolKey := range []string{
+		"mask_low_confidence", "include_pairs",
+		"include_sequence_alignment", "include_superposed_pdb", "use_3di_prefilter",
+	} {
 		if rawBool, present := spec[boolKey]; present && rawBool != nil {
 			if _, ok := rawBool.(bool); !ok {
 				return fmt.Errorf("bio_align %s must be a boolean", boolKey)
@@ -160,8 +231,8 @@ func validateBioAlignSpec(spec map[string]any) error {
 	}
 	if rawTopK, present := spec["top_k"]; present && rawTopK != nil {
 		f, ok := rawTopK.(float64)
-		if !ok || f != float64(int(f)) || f < 1 || f > 50 {
-			return fmt.Errorf("bio_align top_k must be an integer in [1, 50]")
+		if !ok || f != float64(int(f)) || f < 1 || f > maxBioAlignTargets {
+			return fmt.Errorf("bio_align top_k must be an integer in [1, %d]", maxBioAlignTargets)
 		}
 	}
 	queryID, queryBytes, err := validateBioAlignStructure(spec["query"], "query")
@@ -189,8 +260,11 @@ func validateBioAlignSpec(spec map[string]any) error {
 	if len(targets) > maxBioAlignTargets {
 		return fmt.Errorf("bio_align accepts at most %d targets per run", maxBioAlignTargets)
 	}
-	if mode == "align" && len(targets) != 1 {
-		return fmt.Errorf("bio_align mode 'align' requires exactly one target; use mode 'search' for multiple")
+	if (mode == "align" || mode == "multimer" || mode == "local_motif") && len(targets) != 1 {
+		return fmt.Errorf("bio_align mode '%s' requires exactly one target; use mode 'search' or 'msta' for multiple", mode)
+	}
+	if mode == "msta" && len(targets) < 2 {
+		return fmt.Errorf("bio_align mode 'msta' requires query plus at least 2 targets")
 	}
 	for i, rawTarget := range targets {
 		tid, n, terr := validateBioAlignStructure(rawTarget, fmt.Sprintf("targets[%d]", i))
@@ -611,8 +685,15 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 		WriteAPIError(w, "forbidden", err.Error(), nil)
 		return
 	}
-	if _, ok := s.authorizeKnownSession(w, r, req.SessionID); !ok {
+	sess, ok := s.authorizeKnownSession(w, r, req.SessionID)
+	if !ok {
 		return
+	}
+	if jobType == "bio_align" && sess != nil {
+		if herr := s.hydrateBioAlignStructureRefs(sess.TenantID, spec); herr != nil {
+			WriteAPIError(w, "bad_request", herr.Error(), nil)
+			return
+		}
 	}
 	params, _ := json.Marshal(spec)
 	idem, iref := s.idemBegin(req.SessionID, req.RequestID, map[string]any{

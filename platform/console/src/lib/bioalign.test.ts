@@ -267,7 +267,41 @@ describe('BioAlign run-spec builder', () => {
     const huge = 'x'.repeat(BIO_MAX_STRUCTURE_BYTES + 1);
     const oversized = buildBioAlignSpec({ mode: 'align', queryText: huge, targets: [{ id: 't1', text: 'x' }], maskLowConfidence: true });
     expect(oversized.ok).toBe(false);
-    if (!oversized.ok) expect(oversized.error).toContain('limit is 524288 bytes');
+    if (!oversized.ok) expect(oversized.error).toContain(`limit is ${BIO_MAX_STRUCTURE_BYTES} bytes`);
+  });
+
+  it('builds v2 flexible, multimer, local_motif, msta, PAE, and export payloads', () => {
+    const flex = buildBioAlignSpec({
+      mode: 'align',
+      alignmentMode: 'flexible',
+      queryText: sampleBioPdb('A'),
+      queryPaeJson: '{"predicted_aligned_error": [[1]]}',
+      queryDomainIndex: 1,
+      includeSuperposedPdb: true,
+      includeSequenceAlignment: true,
+      targets: [{ id: 't1', text: sampleBioPdb('B') }],
+      maskLowConfidence: true,
+    });
+    expect(flex.ok).toBe(true);
+    if (flex.ok) {
+      expect(flex.spec.alignment_mode).toBe('flexible');
+      expect(flex.spec.include_superposed_pdb).toBe(true);
+      expect((flex.spec.query as Record<string, unknown>).domain_index).toBe(1);
+    }
+    const mstaBad = buildBioAlignSpec({
+      mode: 'msta',
+      queryText: sampleBioPdb('A'),
+      targets: [{ id: 't1', text: sampleBioPdb('B') }],
+      maskLowConfidence: true,
+    });
+    expect(mstaBad.ok).toBe(false);
+    const mstaOk = buildBioAlignSpec({
+      mode: 'msta',
+      queryText: sampleBioPdb('A'),
+      targets: [{ id: 't1', text: sampleBioPdb('B') }, { id: 't2', text: sampleBioPdb('C') }],
+      maskLowConfidence: true,
+    });
+    expect(mstaOk.ok).toBe(true);
   });
 });
 
