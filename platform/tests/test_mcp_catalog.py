@@ -95,3 +95,34 @@ def test_catalog_declares_output_schema_for_every_tool():
                or not isinstance(t["outputSchema"].get("properties"), dict)
                or len(t["outputSchema"]["properties"]) < 4]
     assert not missing, f"tools without typed object outputSchema properties: {missing}"
+
+
+def test_typed_output_schemas_accept_real_local_and_nullable_shapes():
+    """Guard against TypedDict runtime ValidationErrors on FastMCP convert_result."""
+    from kubona.mcp.servers import control, execution, provenance
+
+    cases = [
+        (provenance.mcp, "query_records", {
+            "count": 1, "returned": 1, "offset": 0, "limit": 100, "truncated": False,
+            "records": ['{"kind": "experiment", "record_hash": "abc"}'],
+        }),
+        (provenance.mcp, "query_records", {
+            "count": 1, "returned": 1, "offset": 0, "limit": 100, "truncated": False,
+            "records": [{"kind": "experiment", "record_hash": "abc"}],
+        }),
+        (execution.mcp, "list_provider_registry", {
+            "providers": {"local-simulator": {"modality": "gate", "status": "available"}},
+        }),
+        (execution.mcp, "session_status", {
+            "ok": True, "session_id": "s1", "status": "open",
+            "spent_usd": 0.0, "budget_ceiling_usd": None, "jobs": ["job-1"],
+        }),
+        (control.mcp, "loop_status", {
+            "ok": True, "loop_id": "l1", "status": "running", "step": 1, "heartbeat_at": 1700000000.5,
+        }),
+    ]
+    for server, tool_name, sample in cases:
+        tool = server._tool_manager.get_tool(tool_name)
+        assert tool is not None, f"missing tool {tool_name}"
+        converted = tool.fn_metadata.convert_result(sample)
+        assert converted is not None

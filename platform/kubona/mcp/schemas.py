@@ -5,6 +5,11 @@ tools with ``@with_config(ConfigDict(extra="allow"))`` ``TypedDict(..., total=Fa
 gives MCP clients real per-tool JSON Schema ``properties`` in ``outputSchema``
 while preserving ``additionalProperties: true`` and avoiding runtime stripping
 of extra telemetry or error fields.
+
+Nullable fields and local-vs-Go union shapes (e.g. ``records`` returning JSONL
+strings locally vs dicts from Go, ``jobs`` returning job-id strings locally vs
+job dicts, ``providers`` returning a name-keyed mapping) are modeled faithfully
+so FastMCP's runtime Pydantic validation never rejects a legitimate response.
 """
 
 from __future__ import annotations
@@ -17,9 +22,9 @@ from pydantic import ConfigDict, with_config
 @with_config(ConfigDict(extra="allow"))
 class ToolResultBase(TypedDict, total=False):
     ok: bool
-    error: str
-    error_code: str
-    authoritative_plane: str
+    error: str | None
+    error_code: str | None
+    authoritative_plane: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -29,30 +34,30 @@ class ToolResultBase(TypedDict, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class TranspileCircuitResult(ToolResultBase, total=False):
-    circuit_name: str
-    num_qubits: int
-    depth: int
-    circuit_hash: str
-    canonical_qasm: str
+    circuit_name: str | None
+    num_qubits: int | None
+    depth: int | None
+    circuit_hash: str | None
+    canonical_qasm: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class LowerCircuitResult(ToolResultBase, total=False):
-    engine: str
-    circuit_name: str
-    num_qubits: int
-    qir_text: str
-    native_gate_count: dict[str, int]
-    warning: str
+    engine: str | None
+    circuit_name: str | None
+    num_qubits: int | None
+    qir_text: str | None
+    native_gate_count: dict[str, int] | int | None
+    warning: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CompileCircuitResult(ToolResultBase, total=False):
-    target: str
-    selected_passes: list[str]
-    equivalence: dict[str, Any]
-    receipt: dict[str, Any]
-    compiled_qasm: str
+    target: str | None
+    selected_passes: list[str] | None
+    equivalence: dict[str, Any] | None
+    receipt: dict[str, Any] | None
+    compiled_qasm: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -62,31 +67,31 @@ class CompileCircuitResult(ToolResultBase, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class LoopControlResult(ToolResultBase, total=False):
-    loop_id: str
-    status: str
-    tenant: str
+    loop_id: str | None
+    status: str | None
+    tenant: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class LoopStepResult(ToolResultBase, total=False):
-    loop_id: str
-    status: str
-    step: int
-    should_run: bool
+    loop_id: str | None
+    status: str | None
+    step: int | None
+    should_run: bool | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class LoopListResult(ToolResultBase, total=False):
-    loops: list[dict[str, Any]]
+    loops: list[dict[str, Any] | str] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class LoopStatusResult(ToolResultBase, total=False):
-    loop_id: str
-    status: str
-    step: int
-    heartbeat_at: str
-    tenant: str
+    loop_id: str | None
+    status: str | None
+    step: int | None
+    heartbeat_at: float | str | None
+    tenant: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -96,82 +101,82 @@ class LoopStatusResult(ToolResultBase, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class SessionCreateResult(ToolResultBase, total=False):
-    session_id: str
-    budget_ceiling_usd: float
-    authoritative: bool
-    note: str
+    session_id: str | None
+    budget_ceiling_usd: float | None
+    authoritative: bool | None
+    note: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CostEstimateResult(ToolResultBase, total=False):
-    provider: str
-    preflight_ok: bool
-    estimate: dict[str, Any]
-    reason: str
+    provider: str | None
+    preflight_ok: bool | None
+    estimate: dict[str, Any] | None
+    reason: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ApprovalTransitionResult(ToolResultBase, total=False):
-    approval_id: str
-    state: str
-    ledger_record_hash: str
+    approval_id: str | None
+    state: str | None
+    ledger_record_hash: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class BurnRateResult(ToolResultBase, total=False):
-    session_id: str
-    spent_usd: float
-    ceiling_usd: float
-    burn_rate_usd_per_min: float
+    session_id: str | None
+    spent_usd: float | None
+    ceiling_usd: float | None
+    burn_rate_usd_per_min: float | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class PaymentQuoteResult(ToolResultBase, total=False):
-    quote_id: str
-    amount_usd: float
-    currency: str
-    expires_at: str
+    quote_id: str | None
+    amount_usd: float | None
+    currency: str | None
+    expires_at: float | str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class PaymentVerifyResult(ToolResultBase, total=False):
-    verified: bool
-    quote_id: str
-    receipt_hash: str
+    verified: bool | None
+    quote_id: str | None
+    receipt_hash: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CodesignSpecResult(ToolResultBase, total=False):
-    spec_kind: str
-    num_qubits: int
-    inputs: int
-    outputs: int
-    ancillas: int
-    exhaustive_domain_size: int
+    spec_kind: str | None
+    num_qubits: int | None
+    inputs: int | None
+    outputs: int | None
+    ancillas: int | None
+    exhaustive_domain_size: int | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CodesignRunResult(ToolResultBase, total=False):
-    run_id: str
-    request_id: str
-    http_status: int
-    verdict: str
-    metrics: dict[str, Any]
-    receipt: dict[str, Any]
+    run_id: str | None
+    request_id: str | None
+    http_status: int | None
+    verdict: str | None
+    metrics: dict[str, Any] | None
+    receipt: dict[str, Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CodesignFrontierResult(ToolResultBase, total=False):
-    pareto: list[dict[str, Any]]
-    archive: list[dict[str, Any]]
-    count: int
+    pareto: list[dict[str, Any]] | None
+    archive: list[dict[str, Any]] | None
+    count: int | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CodesignClaimResult(ToolResultBase, total=False):
-    claim: dict[str, Any]
-    claim_id: str
-    tier: str
+    claim: dict[str, Any] | None
+    claim_id: str | None
+    tier: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -181,41 +186,41 @@ class CodesignClaimResult(ToolResultBase, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class CryptoScanResult(ToolResultBase, total=False):
-    report: dict[str, Any]
-    findings_count: int
+    report: dict[str, Any] | None
+    findings_count: int | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CryptoVerifyReportResult(ToolResultBase, total=False):
-    verified: bool
-    alg: str
-    report_sha256: str
+    verified: bool | None
+    alg: str | None
+    report_sha256: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CryptoPolicySummaryResult(ToolResultBase, total=False):
-    policy_path: str
-    policy_sha256: str
-    current_policy_matches: bool
-    approved: list[str]
-    forbidden: list[str]
-    metadata_required: list[str]
+    policy_path: str | None
+    policy_sha256: str | None
+    current_policy_matches: bool | None
+    approved: list[Any] | dict[str, Any] | None
+    forbidden: list[Any] | dict[str, Any] | None
+    metadata_required: list[Any] | dict[str, Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CryptoCBOMResult(ToolResultBase, total=False):
-    cbom_path: str
-    cbom_sha256: str
-    component_count: int
-    cbom: dict[str, Any]
+    cbom_path: str | None
+    cbom_sha256: str | None
+    component_count: int | None
+    cbom: dict[str, Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class CryptoExplainFindingResult(ToolResultBase, total=False):
-    finding_id: str
-    explanation: str
-    remediation: str
-    llm_enriched: bool
+    finding_id: str | None
+    explanation: str | None
+    remediation: str | None
+    llm_enriched: bool | None
 
 
 # ---------------------------------------------------------------------------
@@ -225,54 +230,54 @@ class CryptoExplainFindingResult(ToolResultBase, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class JobSubmitResult(ToolResultBase, total=False):
-    job_id: str
-    session_id: str
-    provider: str
-    status: str
-    reserved_usd: float
-    fidelity_gate: dict[str, Any]
+    job_id: str | None
+    session_id: str | None
+    provider: str | None
+    status: str | None
+    reserved_usd: float | None
+    fidelity_gate: dict[str, Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class JobStatusResult(ToolResultBase, total=False):
-    job_id: str
-    session_id: str
-    status: str
-    provider: str
-    settled_usd: float
+    job_id: str | None
+    session_id: str | None
+    status: str | None
+    provider: str | None
+    settled_usd: float | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class JobResultPayload(ToolResultBase, total=False):
-    job_id: str
-    status: str
-    result: dict[str, Any]
-    counts: dict[str, int]
-    settled: dict[str, Any]
+    job_id: str | None
+    status: str | None
+    result: dict[str, Any] | None
+    counts: dict[str, int] | None
+    settled: dict[str, Any] | bool | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class SessionStatusResult(ToolResultBase, total=False):
-    session_id: str
-    status: str
-    spent_usd: float
-    budget_ceiling_usd: float
-    jobs: list[dict[str, Any]]
+    session_id: str | None
+    status: str | None
+    spent_usd: float | None
+    budget_ceiling_usd: float | None
+    jobs: list[dict[str, Any] | str] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ProviderRegistryResult(ToolResultBase, total=False):
-    providers: list[dict[str, Any]]
-    count: int
+    providers: dict[str, Any] | list[dict[str, Any]] | None
+    count: int | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ZNEJobResult(ToolResultBase, total=False):
-    job_id: str
-    extrapolated_value: float
-    raw_value: float
-    scales: list[float]
-    claimable: bool
+    job_id: str | None
+    extrapolated_value: float | None
+    raw_value: float | None
+    scales: list[float] | None
+    claimable: bool | None
 
 
 # ---------------------------------------------------------------------------
@@ -282,27 +287,27 @@ class ZNEJobResult(ToolResultBase, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class LiteratureSearchResult(ToolResultBase, total=False):
-    source: str
-    query: str
-    cached: bool
-    results: list[dict[str, Any]]
-    provenance: dict[str, Any]
+    source: str | None
+    query: str | None
+    cached: bool | None
+    results: list[dict[str, Any]] | None
+    provenance: dict[str, Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class LiteratureRecordResult(ToolResultBase, total=False):
-    source: str
-    cached: bool
-    record: dict[str, Any]
-    provenance: dict[str, Any]
+    source: str | None
+    cached: bool | None
+    record: dict[str, Any] | None
+    provenance: dict[str, Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class LiteratureListResult(ToolResultBase, total=False):
-    source: str
-    cached: bool
-    items: list[dict[str, Any]]
-    provenance: dict[str, Any]
+    source: str | None
+    cached: bool | None
+    items: list[dict[str, Any]] | None
+    provenance: dict[str, Any] | None
 
 
 # ---------------------------------------------------------------------------
@@ -312,16 +317,24 @@ class LiteratureListResult(ToolResultBase, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class ProvenanceWriteResult(ToolResultBase, total=False):
-    record_id: str
-    entry_hash: str
-    prev_hash: str
-    event_id: int
+    record_id: str | None
+    record_hash: str | None
+    content_hash: str | None
+    entry_hash: str | None
+    prev_hash: str | None
+    event_id: int | None
+    chain_ok: bool | None
+    label: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ProvenanceQueryResult(ToolResultBase, total=False):
-    records: list[dict[str, Any]]
-    count: int
+    records: list[dict[str, Any] | str] | None
+    count: int | None
+    returned: int | None
+    offset: int | None
+    limit: int | None
+    truncated: bool | None
 
 
 # ---------------------------------------------------------------------------
@@ -331,154 +344,154 @@ class ProvenanceQueryResult(ToolResultBase, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class ClassicalAnchorResult(ToolResultBase, total=False):
-    molecule: str
-    basis: str
-    rhf_energy: float
-    fci_energy: float
-    anchor_source: str
+    molecule: str | None
+    basis: str | None
+    rhf_energy: float | None
+    fci_energy: float | None
+    anchor_source: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ExperimentRunResult(ToolResultBase, total=False):
-    job_id: str
-    session_id: str
-    kind: str
-    status: str
-    claimable: bool
-    measured: bool
-    hardware: bool
-    result: dict[str, Any]
+    job_id: str | None
+    session_id: str | None
+    kind: str | None
+    status: str | None
+    claimable: bool | None
+    measured: bool | None
+    hardware: bool | None
+    result: dict[str, Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class DiscoveryPlanResult(ToolResultBase, total=False):
-    session_id: str
-    plan_id: str
-    steps: list[dict[str, Any]]
-    status: str
+    session_id: str | None
+    plan_id: str | None
+    steps: list[dict[str, Any]] | None
+    status: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class HypothesisListResult(ToolResultBase, total=False):
-    session_id: str
-    hypotheses: list[dict[str, Any]]
-    count: int
+    session_id: str | None
+    hypotheses: list[dict[str, Any]] | None
+    count: int | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class HypothesisRecordResult(ToolResultBase, total=False):
-    session_id: str
-    hypothesis: dict[str, Any]
-    hypothesis_id: str
+    session_id: str | None
+    hypothesis: dict[str, Any] | None
+    hypothesis_id: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ResearchGraphResult(ToolResultBase, total=False):
-    session_id: str
-    nodes: list[dict[str, Any]]
-    edges: list[dict[str, Any]]
-    next_seq: int
+    session_id: str | None
+    nodes: list[dict[str, Any]] | None
+    edges: list[dict[str, Any]] | None
+    next_seq: int | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class MemoryRecallResult(ToolResultBase, total=False):
-    session_id: str
-    memories: list[dict[str, Any]]
-    count: int
+    session_id: str | None
+    memories: list[dict[str, Any]] | None
+    count: int | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class MemoryRetainResult(ToolResultBase, total=False):
-    session_id: str
-    memory_id: str
-    stored: bool
+    session_id: str | None
+    memory_id: str | None
+    stored: bool | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ManuscriptVerifyResult(ToolResultBase, total=False):
-    manuscript_id: str
-    verified: bool
-    issues: list[dict[str, Any]]
-    checks: dict[str, Any]
+    manuscript_id: str | None
+    verified: bool | None
+    issues: list[dict[str, Any]] | None
+    checks: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class SessionAutonomyResult(ToolResultBase, total=False):
-    session_id: str
-    autonomy: dict[str, Any]
-    pending_approvals: list[dict[str, Any]]
+    session_id: str | None
+    autonomy: dict[str, Any] | None
+    pending_approvals: list[dict[str, Any]] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ChemistryRunResult(ToolResultBase, total=False):
-    success: bool
-    kind: str
-    provenance_schema: str
-    problem_hash: str
-    claimable: bool
-    measured: bool
-    hardware: bool
-    evidence_class: str
-    result: dict[str, Any]
-    data: dict[str, Any]
+    success: bool | None
+    kind: str | None
+    provenance_schema: str | None
+    problem_hash: str | None
+    claimable: bool | None
+    measured: bool | None
+    hardware: bool | None
+    evidence_class: str | None
+    result: dict[str, Any] | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ChemistryExportResult(ToolResultBase, total=False):
-    format: str
-    content_sha256: str
-    problem_hash: str
-    artifact_id: str
-    data: dict[str, Any]
+    format: str | None
+    content_sha256: str | None
+    problem_hash: str | None
+    artifact_id: str | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ChemistryBundleResult(ToolResultBase, total=False):
-    verified: bool
-    manifest_sha256: str
-    bundle_b64: str
-    data: dict[str, Any]
+    verified: bool | None
+    manifest_sha256: str | None
+    bundle_b64: str | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ChemistrySafetyResult(ToolResultBase, total=False):
-    allowed: bool
-    verdict: str
-    reasons: list[str]
-    data: dict[str, Any]
+    allowed: bool | None
+    verdict: str | None
+    reasons: list[str] | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ChemistryResourceEstimateResult(ToolResultBase, total=False):
-    logical_qubits: int
-    t_count: int
-    estimated_runtime_s: float
-    classical_sufficient: bool
-    data: dict[str, Any]
+    logical_qubits: int | None
+    t_count: int | None
+    estimated_runtime_s: float | None
+    classical_sufficient: bool | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ChemistryPublicationResult(ToolResultBase, total=False):
-    bundle_sha256: str
-    ro_crate_profile: str
-    signed: bool
-    self_verified: bool
-    data: dict[str, Any]
+    bundle_sha256: str | None
+    ro_crate_profile: str | None
+    signed: bool | None
+    self_verified: bool | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ChemistryPublicationVerifyResult(ToolResultBase, total=False):
-    verified: bool
-    signature_valid: bool
-    bundle_sha256: str
-    data: dict[str, Any]
+    verified: bool | None
+    signature_valid: bool | None
+    bundle_sha256: str | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class ChemistryCircuitAuditResult(ToolResultBase, total=False):
-    passed: bool
-    findings: list[dict[str, Any]]
-    circuit_sha256: str
+    passed: bool | None
+    findings: list[dict[str, Any]] | None
+    circuit_sha256: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -488,39 +501,39 @@ class ChemistryCircuitAuditResult(ToolResultBase, total=False):
 
 @with_config(ConfigDict(extra="allow"))
 class WorldLookResult(ToolResultBase, total=False):
-    session_id: str
-    records: list[dict[str, Any]]
-    camera: dict[str, Any]
-    data: dict[str, Any]
+    session_id: str | None
+    records: list[dict[str, Any]] | None
+    camera: dict[str, Any] | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class WorldProbeResult(ToolResultBase, total=False):
-    session_id: str
-    target_system: str
-    task_type: str
-    estimated_cost_usd: float
-    will_execute: bool
-    requires: list[str]
+    session_id: str | None
+    target_system: str | None
+    task_type: str | None
+    estimated_cost_usd: float | None
+    will_execute: bool | None
+    requires: list[str] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class WorldWriteResult(ToolResultBase, total=False):
-    session_id: str
-    recorded: bool
-    event_id: int
-    data: dict[str, Any]
+    session_id: str | None
+    recorded: bool | None
+    event_id: int | None
+    data: dict[str, Any] | list[Any] | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class WorldSummonResult(ToolResultBase, total=False):
-    session_id: str
-    suppressed: bool
-    reason: str
+    session_id: str | None
+    suppressed: bool | None
+    reason: str | None
 
 
 @with_config(ConfigDict(extra="allow"))
 class WorldReplayResult(ToolResultBase, total=False):
-    session_id: str
-    count: int
-    trajectory: list[dict[str, Any]]
+    session_id: str | None
+    count: int | None
+    trajectory: list[dict[str, Any]] | None
