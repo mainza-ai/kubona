@@ -51,14 +51,16 @@ function detail(over: Record<string, unknown> = {}) {
 }
 
 function installFetch(options: { detail?: ReturnType<typeof detail>; signoff?: boolean } = {}) {
-  const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
+  const calls: Array<{ method: string; path: string; body?: Record<string, unknown>; authorization?: string }> = [];
   let annotations: Array<Record<string, unknown>> = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const path = url.pathname;
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
-    calls.push({ method, path, body });
+    const headerRecord = init?.headers as Record<string, string> | undefined;
+    const authorization = headerRecord?.Authorization ?? headerRecord?.authorization;
+    calls.push({ method, path, body, authorization });
     const detailWith = () => {
       const base = options.detail ?? detail();
       return {
@@ -121,6 +123,24 @@ function installFetch(options: { detail?: ReturnType<typeof detail>; signoff?: b
         signature_domain: 'kubona:manuscript-detached:v1', kid: 'ed25519:test',
         signer_ed25519_pubkey_hex: 'a'.repeat(64), signer_mldsa65_pubkey_hex: 'c'.repeat(64),
         trusted_signer: true, errors: [],
+      });
+    }
+    if (path.endsWith('/deposit/validate')) {
+      return json({
+        ok: false, valid: false, dry_run: true, schema: 'kubona.zenodo.validate/v1',
+        datacite_rules: '4.7', source: 'derived_from_manuscript',
+        manuscript_id: 'ms_1', session_id: 's1', metadata: {},
+        errors: [{ field: 'creators[0].orcid', code: 'invalid_format', message: 'creator ORCID must match https://orcid.org/0000-0000-0000-0000' }],
+        warnings: ['creators: no ORCID declared (optional for Zenodo; recommended for FAIR attribution)'],
+        error_count: 1, warning_count: 1,
+      });
+    }
+    if (path.endsWith('/deposit/execute')) {
+      return json({
+        ok: true, state: 'published', replayed: false, already_published: false,
+        manuscript_id: 'ms_1', content_hash: 'abcdef1234567890', deposit_id: '123',
+        doi: '10.5281/zenodo.123', record_url: 'https://sandbox.zenodo.org/records/123',
+        sandbox: true, ledger_receipt: 'receipt-sha256-test',
       });
     }
     if (path.endsWith('/deposit')) return json({ ok: true, manifest: {
@@ -378,6 +398,39 @@ describe('PublicationPanel built and signed states', () => {
     await userEvent.click(buttonsByText(screen.container, 'Delete draft').pop()!);
     await expect.poll(() => screen.container.textContent ?? '').toContain('Draft deleted');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(true);
+  });
+
+  it('exposes opt-in external deposit dry-run validation and confirm-gated execution', async () => {
+    const calls = installFetch({ detail: detail({ state: 'signed' }) });
+    const screen = await render(<PublicationPanel sessionId="s1" />);
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Opt-in external deposit adapter');
+
+    await userEvent.click(buttonByText(screen.container, 'Validate deposit metadata (dry-run)')!);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Dry-run refused');
+    const valBox = screen.container.querySelector('[data-testid="deposit-validation"]') as HTMLElement | null;
+    expect(valBox?.textContent ?? '').toContain('creators[0].orcid');
+    expect(valBox?.textContent ?? '').toContain('invalid_format');
+    expect(valBox?.textContent ?? '').toContain('no external call made');
+    expect(calls.some((c) => c.path.endsWith('/deposit/validate') && c.method === 'POST')).toBe(true);
+
+    const execButton = buttonByText(screen.container, 'Execute external deposit') as HTMLButtonElement;
+    expect(execButton.disabled).toBe(true);
+    expect(screen.container.textContent ?? '').toContain('kept in memory');
+    const tokenField = fieldByLabel(screen.container, 'Deposit operator bearer (execution only; kept in memory)')!;
+    await userEvent.fill(tokenField, 'op-secret-token');
+    expect(execButton.disabled).toBe(true);
+    const confirm = screen.container.querySelector('input[aria-label="Confirm operator-authorised external deposit"]') as HTMLInputElement;
+    expect(confirm).toBeTruthy();
+    await userEvent.click(confirm);
+    expect(execButton.disabled).toBe(false);
+    await userEvent.click(execButton);
+    await expect.poll(() => screen.container.querySelector('[data-testid="deposit-execution"]')?.textContent ?? '', { timeout: 5000 }).toContain('state published');
+    const execCall = calls.find((c) => c.path.endsWith('/deposit/execute'));
+    expect(execCall?.body?.confirm).toBe(true);
+    expect(execCall?.authorization).toBe('Bearer op-secret-token');
+    expect(screen.container.querySelector('[data-testid="deposit-execution"]')?.textContent ?? '').toContain('10.5281/zenodo.123');
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain('op-secret-token');
+    expect(JSON.stringify({ ...window.sessionStorage })).not.toContain('op-secret-token');
   });
 
   it('verifies a downloaded artifact locally against the signed manifest and refuses tampered bytes', async () => {

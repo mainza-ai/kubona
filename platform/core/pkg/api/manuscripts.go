@@ -34,6 +34,7 @@ import (
 
 	"github.com/mainza-ai/kubona/core/pkg/agents"
 	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
+	"github.com/mainza-ai/kubona/core/pkg/experimentresult"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/prov"
 	"github.com/mainza-ai/kubona/core/pkg/safety"
@@ -386,7 +387,8 @@ func (s *Server) handleManuscriptCreate(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	resolved, unresolved := s.resolveManuscriptReceipts(&campaign, body.EvidenceRefs)
+	evidenceRefs := s.expandManuscriptPlanRefs(sessionID, body.EvidenceRefs, &campaign)
+	resolved, unresolved := s.resolveManuscriptReceipts(&campaign, evidenceRefs)
 	proofHash, proofOK := s.resolveManuscriptProof(sessionID, strings.TrimSpace(body.ProofHash))
 	evidence := manuscriptEvidencePayload(resolved, unresolved, proofHash, proofOK)
 	if len(body.Scholarly) > 0 {
@@ -2009,6 +2011,63 @@ func figurePayload(w http.ResponseWriter, in []manuscriptFigureIn) ([]map[string
 		out = append(out, entry)
 	}
 	return out, true
+}
+
+// expandManuscriptPlanRefs turns a one-click plan handoff reference
+// (`plan:<id>`) into the completed plan job's signed evidence reference. A
+// plan that is not completed, has no settled job, or lacks a valid signed
+// result_receipt stays unresolved (fail-closed: no fabricated evidence credit).
+func (s *Server) expandManuscriptPlanRefs(sessionID string, refs []string, campaign *agents.CampaignState) []string {
+	if len(refs) == 0 || campaign == nil {
+		return refs
+	}
+	out := make([]string, 0, len(refs))
+	for _, raw := range refs {
+		trimmed := strings.TrimSpace(raw)
+		if !strings.HasPrefix(trimmed, "plan:") {
+			out = append(out, raw)
+			continue
+		}
+		planID := strings.TrimSpace(strings.TrimPrefix(trimmed, "plan:"))
+		if planID == "" || s.ledger == nil || s.jobRunner == nil {
+			out = append(out, trimmed)
+			continue
+		}
+		plan, err := s.ledger.GetPlan(sessionID, planID)
+		if err != nil || plan == nil || plan.Status != ledger.PlanCompleted || strings.TrimSpace(plan.JobID) == "" {
+			out = append(out, trimmed)
+			continue
+		}
+		job, jerr := s.jobRunner.GetJob(plan.JobID)
+		if jerr != nil || job == nil || job.Status != pb.JobStatus_JOB_STATUS_COMPLETED || len(job.ResultJSON) == 0 {
+			out = append(out, trimmed)
+			continue
+		}
+		receipt := experimentresult.ReceiptFromJSON(job.ResultJSON)
+		if receipt == nil || !receipt.Signed || strings.TrimSpace(receipt.Signature) == "" || strings.TrimSpace(receipt.ResultSHA256) == "" {
+			out = append(out, trimmed)
+			continue
+		}
+		// Bind the plan's settled result receipt into the in-memory campaign
+		// evidence index used for this manuscript's evidence projection.
+		found := false
+		for i := range campaign.ResultReceipts {
+			if campaign.ResultReceipts[i].JobID == plan.JobID {
+				campaign.ResultReceipts[i].Kind = plan.Method
+				campaign.ResultReceipts[i].ResultVersion = experimentresult.Version
+				campaign.ResultReceipts[i].Receipt = receipt
+				found = true
+				break
+			}
+		}
+		if !found {
+			campaign.ResultReceipts = append(campaign.ResultReceipts, agents.CampaignResultRef{
+				JobID: plan.JobID, Kind: plan.Method, ResultVersion: experimentresult.Version, Receipt: receipt,
+			})
+		}
+		out = append(out, "job:"+plan.JobID)
+	}
+	return out
 }
 
 // resolveManuscriptReceipts maps caller references onto the campaign's signed

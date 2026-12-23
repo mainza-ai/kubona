@@ -271,7 +271,8 @@ describe('BioAlignStudio in a real browser', () => {
       query: {
         id: 'query', format: 'pdb', chain: 'A', residues_total: 60, residues_considered: 45,
         predicted_model: true, source_sha256: 'q-sha', warnings: [],
-        confidence_mask: { applied: true, masked: 15, method: 'viterbi_two_state', threshold: 62 },
+        confidence_mask: { applied: true, masked: 15, method: 'viterbi_two_state', threshold: 62,
+          masked_residue_count: 15, masked_residue_indices: [31, 32, 33], masked_residue_labels: ['31', '32', '33'] },
       },
     });
     const saved: Job = {
@@ -285,6 +286,7 @@ describe('BioAlignStudio in a real browser', () => {
     const screen = await render(<BioAlignStudio sessionId="s1" jobs={[saved]} />);
     await expect.poll(() => screen.container.querySelector('[data-testid="bio-mask-summary"]')?.textContent ?? '', { timeout: 10000 })
       .toContain('Query: 45/60 Cα kept · 15 masked (viterbi_two_state)');
+    expect(screen.container.querySelector('[data-testid="bio-masked-residues"]')?.textContent ?? '').toContain('31, 32, 33');
 
     await screen.getByRole('button', { name: 'Clear', exact: true }).click();
     const queryArea = screen.getByLabelText('Query structure (PDB or mmCIF)') as unknown as { fill: (value: string) => Promise<void> };
@@ -319,12 +321,15 @@ describe('BioAlignStudio in a real browser', () => {
     await expect.poll(() => screen.getByRole('button', { name: /Save as hypothesis draft/ }).element()).toBeTruthy();
     const falsifierArea = screen.getByLabelText('Proposed falsifying test') as unknown as { fill: (value: string) => Promise<void> };
     await falsifierArea.fill('Independent binding assay with a negative control: activity absent refutes the conjectured function.');
+    await expect.poll(() => screen.container.querySelector('[data-testid="bio-falsifier-unsaved"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('Unsaved local draft');
     await screen.getByRole('button', { name: /Save as hypothesis draft/ }).click();
     await expect.poll(() => screen.container.querySelector('[data-testid="bio-hypothesis-status"]')?.textContent ?? '', { timeout: 5000 })
       .toContain('Saved proposed hypothesis hyp_bio_1');
     const statusText = screen.container.querySelector('[data-testid="bio-hypothesis-status"]')?.textContent ?? '';
     expect(statusText).toContain('status proposed');
     expect(statusText).toContain('not a claim or discovery');
+    expect(screen.container.querySelector('[data-testid="bio-falsifier-unsaved"]')).toBeNull();
     const post = calls.find((call) => call.method === 'POST' && call.path === '/api/sessions/s1/hypotheses');
     expect(post).toBeTruthy();
     expect(post?.body?.experiment_kind).toBe('bio_align');

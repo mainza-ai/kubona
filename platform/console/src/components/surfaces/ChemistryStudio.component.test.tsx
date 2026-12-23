@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
+import { userEvent } from 'vitest/browser';
 import React from 'react';
 import { ChemistryStudio } from './ChemistryStudio';
 
@@ -537,5 +538,64 @@ describe('ChemistryStudio in a real browser', () => {
     await expect.poll(() => calls2.filter((c) => c.path === '/api/chemistry/plane-wave-dft').length, { timeout: 5000 }).toBe(2);
     const pwCalls = calls2.filter((c) => c.path === '/api/chemistry/plane-wave-dft');
     expect(pwCalls[1]?.body?.pseudopotential).toEqual({ model: 'empty_core', core_radius_bohr_default: 1.2 });
+  });
+
+  it('exposes QPE n_eval/target accuracy controls and preflight-gated recommendation', async () => {
+    const calls: Call[] = [];
+    const preflightPayload = {
+      success: true, ok: true, kind: 'chemistry_qpe', preflight: true,
+      n_evaluation_qubits: 8, resolution_mha: 8.6644, accuracy_bound_mha: 4.3322,
+      min_n_eval_for_chemical_accuracy: 10, min_n_eval_for_target_accuracy: 10,
+      target_accuracy_mha: 1.6, target_accuracy_met: false,
+      meets_chemical_accuracy_resolution: false,
+      accuracy_warning: 'requested n_eval=8 yields phase-bin accuracy bound 4.3322 mHa, above target_accuracy_mha=1.6; use n_eval>=10',
+      evidence_class: 'qpe_preflight_resolution_estimate',
+      claimable: false, measured: false, hardware: false,
+    };
+    const qpePayload = {
+      success: true, kind: 'chemistry_qpe', measured: false, simulated: true, hardware: false, claimable: false,
+      provenance_schema: 'kubona.chemistry.provenance/v1', deterministic_result_sha256: '1'.repeat(64),
+      energy_estimate_hartree: -1.137, casci_anchor_hartree: -1.1374, delta_mha: 0.4,
+      phase_bits: '0010100000', modal_probability: 0.86, evidence_class: 'qpe_circuit_simulation',
+      resolution_mha: 2.1661, accuracy_bound_mha: 1.0831, n_evaluation_qubits: 10,
+      min_n_eval_for_chemical_accuracy: 10, target_accuracy_mha: 1.6, target_accuracy_met: true,
+      meets_chemical_accuracy_resolution: true, accuracy_warning: null,
+    };
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const parsed = new URL(String(url), 'http://localhost');
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      const call = { method, path: parsed.pathname, body };
+      calls.push(call);
+      if (method === 'POST' && parsed.pathname === '/api/chemistry/qpe') {
+        if (body?.preflight === true) return json(preflightPayload);
+        return json({ ...qpePayload, n_evaluation_qubits: Number(body?.n_eval ?? 10) });
+      }
+      return json({ message: 'not found' }, 404);
+    });
+    const screen = await render(<ChemistryStudio sessionId="s1" />);
+    await screen.getByRole('button', { name: /Load H2 example/ }).click();
+    await screen.getByRole('tab', { name: /PES · reaction · frontier/ }).click();
+    const nEval = screen.getByLabelText('QPE n_eval (3–12)').element() as HTMLInputElement;
+    await userEvent.fill(nEval, '2');
+    expect(screen.container.textContent ?? '').toContain('QPE n_eval must be in [3,12]');
+    expect((screen.getByRole('button', { name: /Run QPE circuit/ }).element() as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.fill(nEval, '8');
+    await userEvent.fill(screen.getByLabelText('QPE target accuracy (mHa, optional)').element() as HTMLInputElement, '1.6');
+    await userEvent.click(screen.getByRole('button', { name: /Check QPE resolution/ }).element() as HTMLButtonElement);
+    await expect.poll(() => screen.container.querySelector('[data-testid="qpe-preflight"]')?.textContent ?? '', { timeout: 5000 }).toContain('target accuracy not met');
+    const preCall = calls.find((c) => c.path === '/api/chemistry/qpe' && c.body?.preflight === true);
+    expect(preCall?.body?.n_eval).toBe(8);
+    expect(preCall?.body?.target_accuracy_mha).toBe(1.6);
+    expect(screen.container.querySelector('[data-testid="qpe-preflight-block"]')?.textContent ?? '').toContain('Use n_eval>=10');
+    expect((screen.getByRole('button', { name: /Run QPE circuit/ }).element() as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: /Use recommended n_eval=10/ }).element() as HTMLButtonElement);
+    expect(nEval.value).toBe('10');
+    expect((screen.getByRole('button', { name: /Run QPE circuit/ }).element() as HTMLButtonElement).disabled).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: /Run QPE circuit/ }).element() as HTMLButtonElement);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('phase bits 0010100000');
+    const runCall = calls.filter((c) => c.path === '/api/chemistry/qpe' && c.body?.preflight !== true).pop();
+    expect(runCall?.body?.n_eval).toBe(10);
+    expect(runCall?.body?.target_accuracy_mha).toBe(1.6);
   });
 });

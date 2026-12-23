@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Field, Select, TextArea } from '@/components/ui/Forms';
+import { Checkbox, Field, Select, TextArea } from '@/components/ui/Forms';
 import { EmptyState } from '@/components/ui/EmptyState';
 import {
   buildManuscript,
@@ -12,6 +12,7 @@ import {
   deleteManuscript,
   downloadManuscriptArchive,
   downloadManuscriptArtifact,
+  executeManuscriptDeposit,
   exportManuscriptBundle,
   fetchManuscriptDetachedSignature,
   fetchFormalVerifications,
@@ -27,10 +28,13 @@ import {
   signoffManuscript,
   stageManuscriptDeposit,
   updateManuscriptDraft,
+  validateManuscriptDeposit,
   verifyManuscript,
   verifyManuscriptDetachedSignature,
   type FormalVerificationEntry,
   type ManuscriptCompletenessReport,
+  type ManuscriptDepositExecution,
+  type ManuscriptDepositValidation,
   type ManuscriptDetail,
   type ManuscriptDiffReport,
   type ManuscriptSummary,
@@ -91,6 +95,11 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
   const [completeness, setCompleteness] = useState<ManuscriptCompletenessReport | null>(null);
   const [archiveBusy, setArchiveBusy] = useState<string | null>(null);
   const [depositManifest, setDepositManifest] = useState<Record<string, unknown> | null>(null);
+  const [depositValidation, setDepositValidation] = useState<ManuscriptDepositValidation | null>(null);
+  const [depositExecution, setDepositExecution] = useState<ManuscriptDepositExecution | null>(null);
+  const [depositAdapterBusy, setDepositAdapterBusy] = useState<string | null>(null);
+  const [depositOperatorToken, setDepositOperatorToken] = useState('');
+  const [depositConfirm, setDepositConfirm] = useState(false);
   const [signatureStatus, setSignatureStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [signatureBusy, setSignatureBusy] = useState<string | null>(null);
   const [artifactCheckBusy, setArtifactCheckBusy] = useState(false);
@@ -172,6 +181,10 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
     setCompleteness(null);
     setVerification(null);
     setDepositManifest(null);
+    setDepositValidation(null);
+    setDepositExecution(null);
+    setDepositConfirm(false);
+    setDepositOperatorToken('');
     setDiffReport(null);
   }
 
@@ -225,6 +238,10 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       if (prevManuscriptIdRef.current !== nextId) {
         prevManuscriptIdRef.current = nextId;
         setDepositManifest(null);
+        setDepositValidation(null);
+        setDepositExecution(null);
+        setDepositConfirm(false);
+        setDepositOperatorToken('');
         setDiffReport(null);
       }
       setSignoffNeedsAck(false);
@@ -667,6 +684,58 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
       setLocalArtifactCheck({ ok: false, text: `Local artifact hash failed: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setArtifactCheckBusy(false);
+    }
+  };
+
+  const validateDepositMetadata = async () => {
+    if (!sessionId || !selected) return;
+    setDepositAdapterBusy('validate');
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await validateManuscriptDeposit(sessionId, selected.manuscript.id);
+      if (!res.ok) {
+        setDepositValidation(null);
+        setError(`Deposit dry-run refused: ${res.error}`);
+        return;
+      }
+      setDepositValidation(res.data);
+      setNotice(res.data.valid
+        ? `Deposit metadata dry-run valid (${res.data.source}); no external call was made and nothing was published.`
+        : `Deposit metadata dry-run found ${res.data.error_count} blocking error(s); fix before opting into execution.`);
+    } finally {
+      setDepositAdapterBusy(null);
+    }
+  };
+
+  const executeDeposit = async () => {
+    if (!sessionId || !selected) return;
+    const token = depositOperatorToken.trim();
+    if (!token) {
+      setError('Enter the operator bearer before executing an external deposit.');
+      return;
+    }
+    if (!depositConfirm) {
+      setError('Explicit operator confirmation is required before executing an external deposit.');
+      return;
+    }
+    setDepositAdapterBusy('execute');
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await executeManuscriptDeposit(sessionId, selected.manuscript.id, {
+        confirm: true,
+        operatorToken: token,
+      });
+      if (!res.ok) {
+        setDepositExecution(null);
+        setError(`External deposit refused: ${res.error}`);
+        return;
+      }
+      setDepositExecution(res.data);
+      setNotice(`External deposit state: ${res.data.state ?? 'unknown'}${res.data.replayed ? ' (idempotent replay — no new upload)' : ''}.`);
+    } finally {
+      setDepositAdapterBusy(null);
     }
   };
 
@@ -1602,6 +1671,82 @@ export function PublicationPanel({ sessionId }: PublicationPanelProps) {
               })()}
             </div>
           )}
+
+          <div className="border border-border rounded-control p-3 space-y-2 text-label bg-surface" data-testid="deposit-adapter-panel">
+            <div className="font-semibold">Opt-in external deposit adapter (dry-run and confirm-gated)</div>
+            <p className="text-caption text-muted">
+              Dry-run validation checks DataCite/Zenodo metadata ({'{'}creators/ORCID/license/access/upload type/related identifiers{'}'}) without any network call.
+              Execution is disabled by default on the server and requires an operator bearer plus explicit confirmation; a disabled or air-gapped stack refuses safely.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="compact"
+                variant="secondary"
+                pending={depositAdapterBusy === 'validate'}
+                onClick={() => void validateDepositMetadata()}
+              >
+                Validate deposit metadata (dry-run)
+              </Button>
+            </div>
+            {depositValidation && (
+              <div
+                role={depositValidation.valid ? 'status' : 'alert'}
+                data-testid="deposit-validation"
+                className={`rounded-row border p-2 space-y-1 text-caption ${depositValidation.valid ? 'border-success-edge bg-success-wash text-success-ink' : 'border-warning-edge bg-warning-wash text-warning-ink'}`}
+              >
+                <div className="font-semibold">
+                  Dry-run {depositValidation.valid ? 'valid' : 'refused'} · schema {depositValidation.schema} · DataCite {depositValidation.datacite_rules} · source {depositValidation.source}
+                </div>
+                <div>errors {depositValidation.error_count} · warnings {depositValidation.warning_count} · no external call made</div>
+                {depositValidation.errors.length > 0 && (
+                  <ul className="list-disc pl-5">
+                    {depositValidation.errors.map((err, idx) => (
+                      <li key={`${err.field}-${idx}`}><span className="font-code">{err.field}</span> [{err.code}]: {err.message}</li>
+                    ))}
+                  </ul>
+                )}
+                {depositValidation.warnings.length > 0 && (
+                  <ul className="list-disc pl-5">
+                    {depositValidation.warnings.map((warn, idx) => <li key={`warn-${idx}`}>{warn}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+            <Field
+              label="Deposit operator bearer (execution only; kept in memory)"
+              type="password"
+              value={depositOperatorToken}
+              onChange={(e) => setDepositOperatorToken(e.target.value)}
+              placeholder="operator bearer"
+              hint="Never persisted to localStorage/sessionStorage; cleared when switching manuscript/session or on reload."
+            />
+            <Checkbox
+              label="Confirm operator-authorised external deposit — I confirm this external deposit action is operator-authorised, will egress to the configured repository host, and may publish if the adapter is explicitly enabled on the server."
+              aria-label="Confirm operator-authorised external deposit"
+              checked={depositConfirm}
+              onChange={(e) => setDepositConfirm(e.target.checked)}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="compact"
+                variant="secondary"
+                pending={depositAdapterBusy === 'execute'}
+                disabled={!depositOperatorToken.trim() || !depositConfirm}
+                onClick={() => void executeDeposit()}
+              >
+                Execute external deposit
+              </Button>
+            </div>
+            {depositExecution && (
+              <div role="status" data-testid="deposit-execution" className="rounded-row border border-info-edge bg-info-wash p-2 text-caption text-info-ink break-all space-y-0.5">
+                <div>state {String(depositExecution.state ?? 'unknown')} · replayed={String(depositExecution.replayed ?? false)} · already_published={String(depositExecution.already_published ?? false)}</div>
+                <div>deposit_id {String(depositExecution.deposit_id ?? '—')} · DOI {String(depositExecution.doi ?? 'not minted')} · sandbox={String(depositExecution.sandbox ?? 'unknown')}</div>
+                {depositExecution.record_url && <div>record {depositExecution.record_url}</div>}
+                <div>ledger receipt {String(depositExecution.ledger_receipt ?? '—')}</div>
+              </div>
+            )}
+          </div>
+
           {selected.open_annotations > 0 && (
             <p className="text-caption text-muted">
               Signoff is blocked while {selected.open_annotations} review note(s) are open.

@@ -13,6 +13,7 @@ export const CampaignHeader = React.memo(function CampaignHeader({
   session,
   statusText,
   mode,
+  labId,
   onOpenCampaigns,
   onOpenInspector,
   inspectorOpen,
@@ -21,6 +22,7 @@ export const CampaignHeader = React.memo(function CampaignHeader({
   session: Session | null;
   statusText?: string | null;
   mode?: 'local_private' | 'multi_lab';
+  labId?: string;
   onOpenCampaigns: () => void;
   onOpenInspector?: () => void;
   inspectorOpen?: boolean;
@@ -122,6 +124,11 @@ export const CampaignHeader = React.memo(function CampaignHeader({
           title={mode === 'local_private' ? 'Single-lab local deployment.' : 'Multi-lab deployment: sign in to use lab-scoped chat.'}
         >
           {mode === 'local_private' ? 'Local private' : 'Multi-lab'}
+        </span>
+      )}
+      {mode === 'multi_lab' && (
+        <span className="k-campaign-meta font-code" data-testid="active-lab-indicator" title="Active lab tenant for the selected campaign; reads and writes stay tenant-scoped.">
+          lab {labId || 'unassigned'}
         </span>
       )}
       <span className="k-campaign-meta">{statusText || 'idle'}</span>

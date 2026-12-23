@@ -6,6 +6,8 @@ agent-queryable MCP resource: write_record / query_records (+ best aggregation).
 
 from __future__ import annotations
 
+from typing import Any
+
 import asyncio
 import json
 from collections import deque
@@ -71,7 +73,7 @@ def _resolve_write_label(label: str | None, caller: dict | None) -> str | None:
 
 
 def write_record(kind: str, payload: dict, label: str | None = None,
-                 caller: dict | None = None) -> dict:
+                 caller: dict | None = None) -> dict[str, Any]:
     """Append an immutable, content-addressed record to the provenance ledger.
 
     `label` is "public" or omitted (defaults to the ledger's lab tenant).
@@ -113,7 +115,7 @@ def write_record(kind: str, payload: dict, label: str | None = None,
 
 def query_records(kind: str | None = None, requester: str | None = None,
                    limit: int = 100, offset: int = 0,
-                   caller: dict | None = None) -> dict:
+                   caller: dict | None = None) -> dict[str, Any]:
     """Query ledger records with pre-serialization readership enforcement.
 
     Scoped to the injected `caller` identity when present (a differing
@@ -183,7 +185,7 @@ mcp.add_tool(query_records, name="query_records",
              description="Return ledger records, optionally filtered by kind.")
 
 
-def _aggregate(kind: str | None = None, requester: str | None = None) -> dict:
+def _aggregate(kind: str | None = None, requester: str | None = None) -> dict[str, Any]:
     """'What worked best historically': per circuit-hash aggregation.
 
     Aggregates are label-joined: only records readable by the requester feed

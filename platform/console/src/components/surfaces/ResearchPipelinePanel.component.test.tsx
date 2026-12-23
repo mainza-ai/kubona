@@ -19,8 +19,18 @@ describe('ResearchPipelinePanel in a real browser (H-03)', () => {
   });
 
   it('links a shortlisted hypothesis to its registered/completed plan and job result', async () => {
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = new URL(String(input)).pathname;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+      calls.push({ method, path, body });
+      if (method === 'POST' && path === '/api/sessions/s1/manuscripts') {
+        return { ok: true, status: 201, json: async () => ({
+          manuscript: { id: 'ms_plan_1', session_id: 's1', title: 'Run VQE', state: 'draft', content_hash: 'hash', sections: [], citations: [], artifacts: [] },
+          reviews: [], annotations: [], open_annotations: 0,
+        }) };
+      }
       if (path.endsWith('/hypotheses')) return { ok: true, status: 200, json: async () => ({ hypotheses: [{
         id: 'hyp-1', statement: 'Givens lowers H2 error', falsifier: 'Measured |Delta| > 1.6 mHa', score: 0.9, status: 'shortlisted',
       }] }) };
@@ -38,5 +48,15 @@ describe('ResearchPipelinePanel in a real browser (H-03)', () => {
     const link = screen.container.querySelector('[data-testid="hypothesis-plan-link"]') as HTMLElement | null;
     expect(link?.textContent).toContain('job job-12345678');
     expect(link?.textContent).toContain('result recorded');
+    await screen.getByRole('button', { name: /Plans \(1\)/ }).click();
+    await expect.poll(() => Array.from(screen.container.querySelectorAll('button')).some((b) => /Draft manuscript from plan/.test(b.textContent ?? ''))).toBe(true);
+    const draft = Array.from(screen.container.querySelectorAll('button')).find((b) => /Draft manuscript from plan/.test(b.textContent ?? '')) as HTMLButtonElement;
+    await draft.click();
+    await expect.poll(() => calls.some((c) => c.method === 'POST' && c.path === '/api/sessions/s1/manuscripts'), { timeout: 5000 }).toBe(true);
+    const create = calls.find((c) => c.method === 'POST' && c.path === '/api/sessions/s1/manuscripts');
+    expect(create?.body?.evidence_refs).toEqual(['plan:plan-abc12345']);
+    expect(create?.body?.review_track).toBe('empirical_simulation');
+    expect(create?.body?.title).toBe('Run VQE');
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Created manuscript draft ms_plan_1');
   });
 });

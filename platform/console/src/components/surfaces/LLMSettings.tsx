@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Button } from '@/components/ui/Button';
-import { Field } from '@/components/ui/Forms';
+import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import {
   Cpu,
   RefreshCw,
@@ -22,21 +22,28 @@ import {
   Radar,
 } from 'lucide-react';
 import {
+  cancelLLMEvalBootstrap,
   clearLLMProviderKey,
   discoverLocalLLMProviders,
+  fetchCapabilities,
+  fetchLLMEvalBootstrap,
   fetchLLMSettings,
   probeOperatorAccess,
+  startLLMEvalBootstrap,
   saveLLMSettings,
   setRuntimeOperatorBearer,
   UNAUTH_EVENT,
   fetchLLMModels,
   testLLM,
   verifyLLMProvider,
+  type CapabilitiesPayload,
   type DiscoveredLocalProbe,
   type DiscoveredLocalServer,
+  type LLMEvalBootstrapRun,
   type VerifyProviderResult,
 } from '@/lib/api';
 import { subscribeInvalidation } from '@/domain/invalidation';
+import { formatDecimal } from '@/lib/format-science';
 import { modelDrift } from '@/lib/model-catalogue';
 import { AirGapToggleButton } from '@/components/common/AirGapControl';
 import { BudgetSummaryStrip } from '@/components/common/BudgetSummaryStrip';
@@ -290,6 +297,21 @@ export function LLMSettings() {
   const [operatorBearerActive, setOperatorBearerActive] = useState(false);
   const [operatorAuthPending, setOperatorAuthPending] = useState(false);
   const [operatorAuthError, setOperatorAuthError] = useState<string | null>(null);
+  const [dependencyGraph, setDependencyGraph] = useState<CapabilitiesPayload['dependency_graph'] | null>(null);
+  const [dependencyBusy, setDependencyBusy] = useState(false);
+  const [dependencyError, setDependencyError] = useState<string | null>(null);
+  const [evalRun, setEvalRun] = useState<LLMEvalBootstrapRun | null>(null);
+  const [evalBootstrapBusy, setEvalBootstrapBusy] = useState(false);
+  const [evalBootstrapError, setEvalBootstrapError] = useState<string | null>(null);
+  const [evalRole, setEvalRole] = useState('copilot');
+  const [evalProvider, setEvalProvider] = useState('');
+  const [evalModel, setEvalModel] = useState('');
+  const [evalMaxTokens, setEvalMaxTokens] = useState('512');
+  const [evalTimeoutSec, setEvalTimeoutSec] = useState('120');
+  const [evalBudgetUsd, setEvalBudgetUsd] = useState('0');
+  const [evalReasoningEffort, setEvalReasoningEffort] = useState('');
+  const [evalStructuredOutput, setEvalStructuredOutput] = useState(false);
+  const [evalConfirm, setEvalConfirm] = useState(false);
   const tabIdRef = useRef<string>('');
   const editChannelRef = useRef<BroadcastChannel | null>(null);
   const settlement = useWriteSettlement();
@@ -363,6 +385,98 @@ export function LLMSettings() {
   // exactly whether this request may write (operator bearer, or default-lab
   // single-lab local session); multi-lab lab sessions stay read-only.
   const writable = operatorBearerActive || hasOperatorBearer() || settingsWriteAllowed;
+  const defaultEvalModel = settings?.active_model || settings?.providers[settings.active_provider]?.default_model || '';
+  const effectiveEvalProvider = evalProvider || settings?.active_provider || '';
+  const effectiveEvalModel = evalModel || defaultEvalModel;
+  const evalRunId = evalRun?.run_id ?? '';
+  const evalRunStatus = evalRun?.status ?? '';
+  useEffect(() => {
+    if (!evalRunId || (evalRunStatus !== 'running' && evalRunStatus !== 'cancelling')) return;
+    const timer = setInterval(() => {
+      void fetchLLMEvalBootstrap(evalRunId).then((res) => {
+        if (res.ok && res.data.run) setEvalRun(res.data.run);
+        else if (!res.ok) setEvalBootstrapError(res.error);
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [evalRunId, evalRunStatus]);
+  const handleCheckDependencies = useCallback(async () => {
+    setDependencyBusy(true);
+    setDependencyError(null);
+    try {
+      const caps = await fetchCapabilities();
+      if (!caps?.dependency_graph || !Array.isArray(caps.dependency_graph.nodes)) {
+        setDependencyError('Dependency readiness unavailable — /api/capabilities did not return a dependency graph.');
+        setDependencyGraph(null);
+        return;
+      }
+      setDependencyGraph(caps.dependency_graph);
+    } catch (err) {
+      setDependencyError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDependencyBusy(false);
+    }
+  }, []);
+  const handleEvalBootstrapStart = useCallback(async () => {
+    if (!writable || !settings) {
+      setEvalBootstrapError('Operator authority is required to start a bounded eval run.');
+      return;
+    }
+    if (!evalConfirm) {
+      setEvalBootstrapError('Explicit confirmation is required before starting a bounded eval run.');
+      return;
+    }
+    const provider = effectiveEvalProvider.trim();
+    const model = effectiveEvalModel.trim();
+    if (!provider || !model) {
+      setEvalBootstrapError('Provider and model are required.');
+      return;
+    }
+    const maxTokens = Number(evalMaxTokens);
+    const timeoutSec = Number(evalTimeoutSec);
+    const budget = Number(evalBudgetUsd);
+    if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 32768) {
+      setEvalBootstrapError('max_tokens must be an integer in [1,32768].');
+      return;
+    }
+    if (!Number.isSafeInteger(timeoutSec) || timeoutSec < 1 || timeoutSec > 900) {
+      setEvalBootstrapError('timeout_s must be an integer in [1,900].');
+      return;
+    }
+    if (!Number.isFinite(budget) || budget < 0 || budget > 1000) {
+      setEvalBootstrapError('budget_usd must be a finite number in [0,1000].');
+      return;
+    }
+    setEvalBootstrapBusy(true);
+    setEvalBootstrapError(null);
+    try {
+      const res = await startLLMEvalBootstrap({
+        role: evalRole.trim() || 'copilot', provider, model,
+        max_tokens: maxTokens, timeout_s: timeoutSec, budget_usd: budget,
+        ...(evalReasoningEffort ? { reasoning_effort: evalReasoningEffort } : {}),
+        structured_output: evalStructuredOutput,
+        confirm: true,
+      });
+      if (!res.ok) {
+        setEvalBootstrapError(res.error);
+        return;
+      }
+      setEvalRun(res.data.run);
+      setEvalConfirm(false);
+    } finally {
+      setEvalBootstrapBusy(false);
+    }
+  }, [effectiveEvalModel, effectiveEvalProvider, evalBudgetUsd, evalConfirm, evalMaxTokens, evalReasoningEffort, evalRole, evalStructuredOutput, evalTimeoutSec, settings, writable]);
+  const handleEvalBootstrapCancel = useCallback(async () => {
+    setEvalBootstrapBusy(true);
+    try {
+      const res = await cancelLLMEvalBootstrap(evalRun?.run_id);
+      if (res.ok && res.data.run) setEvalRun(res.data.run);
+      else if (!res.ok) setEvalBootstrapError(res.error);
+    } finally {
+      setEvalBootstrapBusy(false);
+    }
+  }, [evalRun?.run_id]);
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [keyEdits, setKeyEdits] = useState<Record<string, string>>({});
   const dirty =
@@ -1100,6 +1214,122 @@ export function LLMSettings() {
       {/* Server-Sealed Spend Telemetry */}
       <BudgetSummaryStrip autoFetch />
 
+      {/* Bounded decision-eval bootstrap: explicit operator confirmation only. */}
+      <div className="p-4 rounded-card bg-surface border border-border space-y-3" data-testid="llm-eval-bootstrap-panel">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-label font-semibold text-label-secondary uppercase tracking-wider font-mono">Bounded decision evaluation</h3>
+            <p className="text-caption text-muted">
+              Runs the pinned scored fixtures for an explicit role/provider/model. Requires confirmation and operator authority; resumed from a saved checkpoint if interrupted; spend is recorded through ledger events.
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
+          <Field label="Eval role" value={evalRole} onChange={(e) => setEvalRole(e.target.value)} />
+          <Select
+            label="Eval provider"
+            value={effectiveEvalProvider}
+            onChange={(e) => { setEvalProvider(e.target.value); setEvalModel(''); }}
+            options={Object.entries(settings.providers).map(([pt, pc]) => ({
+              value: pt, label: `${pt}${pc.enabled ? '' : ' (off)'}`,
+            }))}
+          />
+          <Field label="Eval model" value={effectiveEvalModel} onChange={(e) => setEvalModel(e.target.value)} />
+          <Field label="Eval max tokens" value={evalMaxTokens} onChange={(e) => setEvalMaxTokens(e.target.value)} />
+          <Field label="Eval timeout (s)" value={evalTimeoutSec} onChange={(e) => setEvalTimeoutSec(e.target.value)} />
+          <Field label="Eval budget (USD)" value={evalBudgetUsd} onChange={(e) => setEvalBudgetUsd(e.target.value)} />
+          <Select
+            label="Reasoning effort"
+            value={evalReasoningEffort}
+            onChange={(e) => setEvalReasoningEffort(e.target.value)}
+            options={[
+              { value: '', label: 'default' },
+              { value: 'none', label: 'none' },
+              { value: 'low', label: 'low' },
+              { value: 'medium', label: 'medium' },
+              { value: 'high', label: 'high' },
+            ]}
+          />
+          <Checkbox
+            label="Structured JSON output"
+            checked={evalStructuredOutput}
+            onChange={(e) => setEvalStructuredOutput(e.target.checked)}
+          />
+        </div>
+        <Checkbox
+          label="I confirm this bounded evaluation may call the selected LLM provider and incur metered API spend up to the budget above."
+          aria-label="Confirm bounded decision evaluation"
+          checked={evalConfirm}
+          onChange={(e) => setEvalConfirm(e.target.checked)}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="compact"
+            variant="secondary"
+            pending={evalBootstrapBusy}
+            disabled={!writable || !evalConfirm || evalBootstrapBusy}
+            onClick={() => void handleEvalBootstrapStart()}
+          >
+            Start bounded eval
+          </Button>
+          {evalRun && (evalRun.status === 'running' || evalRun.status === 'cancelling') && (
+            <Button size="compact" variant="secondary" disabled={evalBootstrapBusy} onClick={() => void handleEvalBootstrapCancel()}>
+              Cancel eval
+            </Button>
+          )}
+        </div>
+        {!writable && <p className="text-caption text-muted">Operator authority is required to start or control an evaluation.</p>}
+        {evalBootstrapError && <p role="alert" data-testid="llm-eval-bootstrap-error" className="text-caption text-danger-ink">{evalBootstrapError}</p>}
+        {evalRun && (
+          <div role="status" data-testid="llm-eval-bootstrap-status" className="rounded-row border border-info-edge bg-info-wash px-2.5 py-1.5 text-caption text-info-ink space-y-1">
+            <div>status {evalRun.status} · completed {evalRun.completed}/{evalRun.total} · calls {evalRun.calls} · spent ${formatDecimal(evalRun.spent_usd || 0, 6)}</div>
+            {evalRun.current_fixture && <div>current fixture {evalRun.current_fixture}</div>}
+            {evalRun.error && <div className="text-danger-ink">{evalRun.error}</div>}
+            {evalRun.report && <div>Brier {formatDecimal(evalRun.report.brier, 4)} · ECE {formatDecimal(evalRun.report.ece, 4)} · fixtures {String(evalRun.report.fixtures_sha256).slice(0, 12)}</div>}
+            {evalRun.resumable && <div>Checkpoint retained — rerun with the same role/provider/model to resume.</div>}
+          </div>
+        )}
+      </div>
+
+      {/* Unified capability-to-provider/adapter dependency readiness graph. */}
+      <div className="p-4 rounded-card bg-surface border border-border space-y-2" data-testid="dependency-readiness-panel">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-label font-semibold text-label-secondary uppercase tracking-wider font-mono">Dependency readiness</h3>
+            <p className="text-caption text-muted">Read-only server-local graph linking capabilities to providers/adapters and required dependencies; never probes external networks or exposes secrets.</p>
+          </div>
+          <Button size="compact" variant="secondary" pending={dependencyBusy} onClick={() => void handleCheckDependencies()}>
+            Check dependency readiness
+          </Button>
+        </div>
+        {dependencyError && <p role="alert" data-testid="dependency-readiness-error" className="text-caption text-danger-ink">{dependencyError}</p>}
+        {dependencyGraph && (
+          <div data-testid="dependency-readiness-graph" className="space-y-2 text-caption">
+            <div className="text-muted">schema {dependencyGraph.schema} · generated {dependencyGraph.generated_at}</div>
+            <ul className="space-y-1">
+              {dependencyGraph.capabilities.map((cap) => (
+                <li key={cap.id} className={`rounded-row border px-2 py-1 ${cap.available ? 'border-success-edge bg-success-wash text-success-ink' : 'border-warning-edge bg-warning-wash text-warning-ink'}`}>
+                  <span className="font-semibold">{cap.available ? 'available' : 'unavailable'} · {cap.label}</span>
+                  {!cap.available && cap.missing.length > 0 && <span> · missing {cap.missing.join(', ')}</span>}
+                  {!cap.available && cap.remediation.length > 0 && <span> — {cap.remediation.join('; ')}</span>}
+                </li>
+              ))}
+            </ul>
+            <details>
+              <summary className="cursor-pointer">Dependency nodes ({dependencyGraph.nodes.length})</summary>
+              <ul className="mt-1 space-y-0.5">
+                {dependencyGraph.nodes.map((node) => (
+                  <li key={node.id}>
+                    <span className="font-mono">{node.id}</span> · {node.status} · {node.detail}
+                    {node.remediation ? ` — remediation: ${node.remediation}` : ''}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </div>
+        )}
+      </div>
+
       {/* Local Runtime Discovery Strip */}
       <div className="p-4 rounded-card bg-surface border border-border space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1512,6 +1742,31 @@ export function LLMSettings() {
                 {tokenError}
               </div>
             )}
+            {(() => {
+              const activeProv = settings.active_provider;
+              const activeModelId = settings.active_model || settings.providers[activeProv]?.default_model || '';
+              const modelInfo = omlxModels.find((m) => m.id === activeModelId && (!m.provider || m.provider === activeProv));
+              const maxOut = typeof modelInfo?.max_output_tokens === 'number' && modelInfo.max_output_tokens > 0
+                ? modelInfo.max_output_tokens : null;
+              return (
+                <div className="rounded-row border border-border bg-surface px-2.5 py-2 text-caption text-label-secondary space-y-1.5" data-testid="llm-max-tokens-guidance">
+                  <div>
+                    Provider max output: {maxOut ? `${maxOut} tokens` : 'unknown (refresh models to discover)'}
+                    {' · '}active max_tokens cap: {settings.max_tokens === 0 ? 'uncapped' : `${settings.max_tokens} tokens`}
+                    {maxOut && settings.max_tokens > maxOut ? ' · cap exceeds provider output ceiling' : ''}
+                  </div>
+                  {maxOut && settings.max_tokens !== maxOut && (
+                    <Button
+                      size="compact"
+                      variant="secondary"
+                      onClick={() => setSettings({ ...settings, max_tokens: maxOut })}
+                    >
+                      Use provider max ({maxOut})
+                    </Button>
+                  )}
+                </div>
+              );
+            })()}
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label htmlFor="llm-active-provider" className="block text-muted mb-1 text-[12px]">Active provider:</label>

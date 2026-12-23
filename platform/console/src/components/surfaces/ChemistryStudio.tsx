@@ -29,6 +29,7 @@ import {
   orbitalEnergyLevels,
   parseGeometryPreview,
   parseOrbitalView,
+  parseQpeControls,
   postChemistryJson,
   projectMolecularGeometry,
   projectOrbitalCloud3D,
@@ -69,6 +70,21 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const [rMax, setRMax] = useState('2.0');
   const [pesSteps, setPesSteps] = useState('3');
   const [productDistance, setProductDistance] = useState('2.0');
+  const [qpeNEval, setQpeNEval] = useState('8');
+  const [qpeTargetAccuracyMha, setQpeTargetAccuracyMha] = useState('');
+  const [qpeShots, setQpeShots] = useState('512');
+  const [qpeSeed, setQpeSeed] = useState('7');
+  const [qpePreflight, setQpePreflight] = useState<{
+    n_eval: number;
+    target_accuracy_mha: number | null;
+    resolution_mha: number | null;
+    accuracy_bound_mha: number | null;
+    min_n_eval_for_chemical_accuracy: number | null;
+    min_n_eval_for_target_accuracy: number | null;
+    target_accuracy_met: boolean | null;
+    meets_chemical_accuracy_resolution: boolean | null;
+    accuracy_warning: string | null;
+  } | null>(null);
   const [yawDeg, setYawDeg] = useState(24);
   const [pitchDeg, setPitchDeg] = useState(-16);
   const [orbitalIndex, setOrbitalIndex] = useState('');
@@ -94,6 +110,20 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
 
   const built = useMemo(() => buildChemistryProblemDraft(draft), [draft]);
   const preview = useMemo(() => parseGeometryPreview(draft), [draft]);
+  const qpeControls = useMemo(() => parseQpeControls({
+    nEval: qpeNEval,
+    targetAccuracyMha: qpeTargetAccuracyMha,
+    shots: qpeShots,
+    seed: qpeSeed,
+  }), [qpeNEval, qpeTargetAccuracyMha, qpeShots, qpeSeed]);
+  const qpePreflightBlocksRun = Boolean(
+    qpeControls.ok
+    && qpeControls.value.target_accuracy_mha !== null
+    && qpePreflight
+    && qpePreflight.n_eval === qpeControls.value.n_eval
+    && qpePreflight.target_accuracy_mha === qpeControls.value.target_accuracy_mha
+    && qpePreflight.target_accuracy_met === false,
+  );
   const selected = runs.find((r) => r.id === selectedRunId) ?? runs[runs.length - 1] ?? null;
   // Publication must bind to a provenanced computational result, never to an
   // export/direct projection that happened to be selected last in run history.
@@ -253,6 +283,76 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
       setBusy(null);
     }
   }, [recordDecoded]);
+
+  const runQpePreflight = useCallback(async () => {
+    if (!built.ok) { setError(built.error); return; }
+    const parsed = parseQpeControls({
+      nEval: qpeNEval, targetAccuracyMha: qpeTargetAccuracyMha, shots: qpeShots, seed: qpeSeed,
+    });
+    if (!parsed.ok) { setError(parsed.error); return; }
+    setBusy('QPE resolution check'); setError(null); setNotice(null);
+    try {
+      const body: Record<string, unknown> = {
+        ...built.problem,
+        preflight: true,
+        n_eval: parsed.value.n_eval,
+        shots: parsed.value.shots,
+        seed: parsed.value.seed,
+        ...(parsed.value.target_accuracy_mha !== null ? { target_accuracy_mha: parsed.value.target_accuracy_mha } : {}),
+      };
+      const res = await postChemistryJson('/api/chemistry/qpe', body);
+      if (!res.ok || res.payload?.success !== true || res.payload?.preflight !== true) {
+        setQpePreflight(null);
+        setError(res.error || String(res.payload?.error || 'QPE preflight refused'));
+        return;
+      }
+      const p = res.payload;
+      setQpePreflight({
+        n_eval: Number(p.n_evaluation_qubits),
+        target_accuracy_mha: typeof p.target_accuracy_mha === 'number' ? p.target_accuracy_mha : null,
+        resolution_mha: typeof p.resolution_mha === 'number' ? p.resolution_mha : null,
+        accuracy_bound_mha: typeof p.accuracy_bound_mha === 'number' ? p.accuracy_bound_mha : null,
+        min_n_eval_for_chemical_accuracy: typeof p.min_n_eval_for_chemical_accuracy === 'number' ? p.min_n_eval_for_chemical_accuracy : null,
+        min_n_eval_for_target_accuracy: typeof p.min_n_eval_for_target_accuracy === 'number' ? p.min_n_eval_for_target_accuracy : null,
+        target_accuracy_met: typeof p.target_accuracy_met === 'boolean' ? p.target_accuracy_met : null,
+        meets_chemical_accuracy_resolution: typeof p.meets_chemical_accuracy_resolution === 'boolean' ? p.meets_chemical_accuracy_resolution : null,
+        accuracy_warning: typeof p.accuracy_warning === 'string'
+          ? p.accuracy_warning
+          : typeof p.warning === 'string' ? p.warning : null,
+      });
+    } finally {
+      setBusy(null);
+    }
+  }, [built, qpeNEval, qpeSeed, qpeShots, qpeTargetAccuracyMha]);
+
+  const runQpeCircuit = useCallback(async () => {
+    if (!built.ok) { setError(built.error); return; }
+    const parsed = parseQpeControls({
+      nEval: qpeNEval, targetAccuracyMha: qpeTargetAccuracyMha, shots: qpeShots, seed: qpeSeed,
+    });
+    if (!parsed.ok) { setError(parsed.error); return; }
+    if (qpePreflightBlocksRun) {
+      const rec = qpePreflight?.min_n_eval_for_target_accuracy ?? qpePreflight?.min_n_eval_for_chemical_accuracy;
+      setError(`QPE preflight refuses this under-resolved request${rec ? `; use n_eval>=${rec}` : ''} or relax the target accuracy.`);
+      return;
+    }
+    setBusy('QPE circuit'); setError(null); setNotice(null);
+    try {
+      const body: Record<string, unknown> = {
+        ...built.problem,
+        n_eval: parsed.value.n_eval,
+        shots: parsed.value.shots,
+        seed: parsed.value.seed,
+        ...(parsed.value.target_accuracy_mha !== null ? { target_accuracy_mha: parsed.value.target_accuracy_mha } : {}),
+      };
+      const res = await postChemistryJson('/api/chemistry/qpe', body);
+      if (!res.ok) { setError(res.error || 'QPE circuit refused'); return; }
+      if (res.payload?.preflight === true) { setError('QPE execution response unexpectedly returned a preflight estimate; refusing'); return; }
+      recordDecoded('chemistry_qpe', res.payload, 'QPE circuit');
+    } finally {
+      setBusy(null);
+    }
+  }, [built, qpeNEval, qpePreflight, qpePreflightBlocksRun, qpeSeed, qpeShots, qpeTargetAccuracyMha, recordDecoded]);
 
   const runPbcDft = useCallback(async () => {
     const builtSpec = buildPbcDftProblem(draft, {
@@ -755,9 +855,59 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
               <Button disabled={busy !== null} onClick={() => void runPesScan()}>Run PES scan</Button>
               <Field label="Product distance (Å)" value={productDistance} onChange={(e) => setProductDistance(e.target.value)} />
               <Button disabled={busy !== null} variant="secondary" onClick={() => void runReactionEnergy()}>Run reaction energy</Button>
-              <div className="flex flex-wrap gap-2">
-                <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => runDirect('/api/chemistry/qpe', 'chemistry_qpe', { n_eval: 8, shots: 512, seed: 7 }, 'QPE circuit')}>Run QPE circuit</Button>
-                <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => runDirect('/api/chemistry/aimd', 'chemistry_aimd', { steps: 2, timestep_fs: 0.25, temperature_k: 300, seed: 7 }, 'AIMD NVE')}>Run AIMD NVE</Button>
+              <div className="rounded-row border border-border bg-surface p-2.5 space-y-2" aria-label="QPE circuit controls">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <Field label="QPE n_eval (3–12)" value={qpeNEval} onChange={(e) => { setQpeNEval(e.target.value); setQpePreflight(null); }} />
+                  <Field label="QPE target accuracy (mHa, optional)" value={qpeTargetAccuracyMha} onChange={(e) => { setQpeTargetAccuracyMha(e.target.value); setQpePreflight(null); }} placeholder="e.g. 1.6" />
+                  <Field label="QPE shots (128–50000)" value={qpeShots} onChange={(e) => { setQpeShots(e.target.value); setQpePreflight(null); }} />
+                  <Field label="QPE seed" value={qpeSeed} onChange={(e) => { setQpeSeed(e.target.value); setQpePreflight(null); }} />
+                </div>
+                {!qpeControls.ok && (
+                  <p role="alert" data-testid="qpe-controls-error" className="text-caption text-danger-ink">{qpeControls.error}</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button disabled={!built.ok || busy !== null || !qpeControls.ok} variant="secondary" onClick={() => void runQpePreflight()}>
+                    Check QPE resolution
+                  </Button>
+                  <Button disabled={!built.ok || busy !== null || !qpeControls.ok || qpePreflightBlocksRun} variant="secondary" onClick={() => void runQpeCircuit()}>
+                    Run QPE circuit
+                  </Button>
+                  <Button disabled={!built.ok || busy !== null} variant="secondary" onClick={() => runDirect('/api/chemistry/aimd', 'chemistry_aimd', { steps: 2, timestep_fs: 0.25, temperature_k: 300, seed: 7 }, 'AIMD NVE')}>Run AIMD NVE</Button>
+                </div>
+                {qpePreflightBlocksRun && (
+                  <p role="alert" data-testid="qpe-preflight-block" className="rounded-inset border border-warning-edge bg-warning-wash px-2 py-1.5 text-caption text-warning-ink">
+                    Preflight refuses n_eval={qpePreflight?.n_eval} for target {qpePreflight?.target_accuracy_mha} mHa.
+                    {qpePreflight?.min_n_eval_for_target_accuracy != null ? ` Use n_eval>=${qpePreflight.min_n_eval_for_target_accuracy}.` : ''}
+                  </p>
+                )}
+                {qpePreflight && (
+                  <div role="status" data-testid="qpe-preflight" className="rounded-inset border border-info-edge bg-info-wash px-2.5 py-1.5 text-caption text-info-ink space-y-1">
+                    <p>
+                      Preflight n_eval {qpePreflight.n_eval} · resolution {formatMha(qpePreflight.resolution_mha)}
+                      {' · '}accuracy bound {formatMha(qpePreflight.accuracy_bound_mha)}
+                      {' · '}min n_eval {qpePreflight.min_n_eval_for_chemical_accuracy ?? '—'}
+                      {qpePreflight.target_accuracy_met === true ? ' · target accuracy met' : qpePreflight.target_accuracy_met === false ? ' · target accuracy not met' : ''}
+                      {qpePreflight.meets_chemical_accuracy_resolution === true ? ' · chemical-accuracy resolution met' : qpePreflight.meets_chemical_accuracy_resolution === false ? ' · below chemical-accuracy resolution' : ''}
+                    </p>
+                    {qpePreflight.accuracy_warning && (
+                      <p role="alert" data-testid="qpe-preflight-warning">{qpePreflight.accuracy_warning}</p>
+                    )}
+                    {(() => {
+                      const recommended = qpePreflight.min_n_eval_for_target_accuracy
+                        ?? qpePreflight.min_n_eval_for_chemical_accuracy;
+                      if (recommended == null || recommended <= qpePreflight.n_eval) return null;
+                      return (
+                        <Button
+                          size="compact"
+                          variant="secondary"
+                          onClick={() => { setQpeNEval(String(recommended)); setQpePreflight(null); }}
+                        >
+                          Use recommended n_eval={recommended}
+                        </Button>
+                      );
+                    })()}
+                  </div>
+                )}
               </div>
               {selected && selected.kind === 'pes' && Array.isArray(selected.payload.points) && (
                 <div className="text-body space-y-1">

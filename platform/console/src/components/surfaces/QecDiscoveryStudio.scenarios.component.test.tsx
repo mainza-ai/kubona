@@ -99,6 +99,8 @@ function installFetch(options: {
   notebookGet?: ReturnType<typeof ok> | ReturnType<typeof bad>;
   notebookPost?: ReturnType<typeof ok> | ReturnType<typeof bad>;
   spool?: ReturnType<typeof ok> | ReturnType<typeof bad>;
+  runs?: typeof RUNS;
+  proofTools?: ReturnType<typeof ok> | ReturnType<typeof bad>;
 } = {}) {
   const calls: Array<{ method: string; path: string; body?: Record<string, unknown> }> = [];
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -106,7 +108,16 @@ function installFetch(options: {
     const method = (init?.method ?? 'GET').toUpperCase();
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined;
     calls.push({ method, path: url.pathname, body });
-    if (url.pathname === '/api/qec/runs' && method === 'GET') return ok({ ok: true, count: RUNS.length, runs: RUNS });
+    if (url.pathname === '/api/qec/runs' && method === 'GET') { const runs = options.runs ?? RUNS; return ok({ ok: true, count: runs.length, runs }); }
+    if (url.pathname === '/api/qec/runs/proof-tools' && method === 'GET') {
+      return options.proofTools ?? ok({
+        ok: true, schema: 'kubona.qec.proof_tools/v1',
+        solver_available: false, checker_available: false, proof_verification_available: false,
+        solver: null, checker: null, status: 'solver_unavailable',
+        required: ['cadical or kissat', 'drat-trim'], missing: ['cadical or kissat', 'drat-trim'],
+        remediation: 'Install cadical or kissat and drat-trim in the bridge host/container; proofs remain obligation_only.',
+      });
+    }
     if (/^\/api\/jobs\/[^/]+$/.test(url.pathname)) {
       return ok({ job: { ...JOBS[0], id: url.pathname.split('/').pop(), status: 'completed' } });
     }
@@ -122,6 +133,18 @@ function installFetch(options: {
           text_matches: [{ run_id: 'run-text-1' }],
         },
       });
+    }
+    if (/^\/api\/qec\/runs\/[^/]+\/verify-proof$/.test(url.pathname) && method === 'POST') {
+      return ok({ ok: true, run_id: 'qec_run_steane', proof_verified: false, status: 'solver_unavailable',
+        proof_sha256: null, solver: null, checker: null, error: 'caDiCaL/Kissat not installed',
+        audit_record_id: 'prov-9', audit_record_hash: 'h'.repeat(64), audit_event_id: 9 });
+    }
+    if (/^\/api\/qec\/runs\/[^/]+\/card$/.test(url.pathname) && method === 'POST') {
+      return ok({ ok: true, card: {
+        schema: 'kubona.qec.benchmark_card/v1', run_id: 'qec_run_1', claimable: false,
+        claim_policy_version: 'kubona.qec.claimability/v1', signed: true,
+        card_sha256: 'c'.repeat(64), generated_at: '2026-12-23T00:00:00Z',
+      } });
     }
     if (url.pathname === '/api/qec/report-lint') {
       return options.lint ?? ok({
@@ -290,6 +313,8 @@ describe('QecDiscoveryStudio preflight', () => {
         ok: true, claims_checked: 0, violation_count: 0, violations: [],
         warnings: ['numeric QEC terms found on 1 line(s) but no recognized claim pattern matched; claims_checked=0'],
         ignored_numeric_lines: 1,
+        parsed_claims: [],
+        suggestions: [{ line: 1, text: 'Measured LER 0.0117', suggested: 'LER = 0.0117 run_id = <recorded qec_run_id>' }],
       }),
     });
     const screen = await render(<QecDiscoveryStudio sessionId="s1" jobs={JOBS} onRefresh={async () => {}} />);
@@ -301,6 +326,7 @@ describe('QecDiscoveryStudio preflight', () => {
     expect(box.textContent).toContain('numeric QEC terms found');
     expect(box.textContent).toContain('claims checked: 0');
     expect(box.querySelector('[data-testid="report-lint-warnings"]')).not.toBeNull();
+    expect(box.querySelector('[data-testid="report-lint-suggestions"]')?.textContent ?? '').toContain('LER = 0.0117 run_id = <recorded qec_run_id>');
   });
 
   it('reports a refused have_we_tried and a clean lint', async () => {
@@ -317,11 +343,25 @@ describe('QecDiscoveryStudio preflight', () => {
     await expect.poll(() => screen.container.textContent ?? '').toContain('PASS');
     expect(screen.container.textContent).toContain('claims checked: 3');
   });
+
+  it('downloads a signed benchmark card and reports its verification metadata', async () => {
+    const calls = installFetch();
+    const screen = await render(<QecDiscoveryStudio sessionId="s1" jobs={JOBS} onRefresh={async () => {}} />);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 10000 }).toContain('qec_run_1');
+    const cardBtn = Array.from(screen.container.querySelectorAll('button')).find((b) => /Signed card/.test(b.textContent ?? '')) as HTMLButtonElement;
+    expect(cardBtn).toBeTruthy();
+    await userEvent.click(cardBtn);
+    await expect.poll(() => calls.some((c) => c.method === 'POST' && /\/api\/qec\/runs\/qec_run_1\/card$/.test(c.path)), { timeout: 5000 }).toBe(true);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toMatch(/Benchmark card .* signed Ed25519/);
+  });
 });
 
 
   it('renders non-claimable qec_runs rows with resolved d_circ and DRAT obligation status/download', async () => {
-    installFetch();
+    const calls = installFetch({ runs: [RUNS[0], {
+      ...RUNS[0], run_id: 'qec_run_steane', n: 7, k: 1, d_proved: 3, code_family: 'steane',
+      claimable: false, claim_policy_version: 'kubona.qec.claimability/v1',
+    }] });
     const screen = await render(<QecDiscoveryStudio sessionId="s1" jobs={[{
       ...makeJob('job-obligation', 'qec_code_eval', {
         code_name: 'steane_7_1_3', n: 7, k: 1, d: 3, d_kind: 'proved', fom: 1.29,
@@ -338,6 +378,33 @@ describe('QecDiscoveryStudio preflight', () => {
     expect(screen.container.textContent ?? '').toContain('obligation_only');
     expect(screen.container.textContent ?? '').toContain('Download DRAT Proof Obligation');
     expect(screen.container.querySelector('[data-testid="qec-runs"]')).toBeNull();
+    const verifyBtn = Array.from(screen.container.querySelectorAll('button')).find((b) => /Verify DRAT proof on server/.test(b.textContent ?? '')) as HTMLButtonElement;
+    expect(verifyBtn).toBeTruthy();
+    expect(verifyBtn.disabled).toBe(false);
+    await userEvent.click(verifyBtn);
+    await expect.poll(() => screen.container.querySelector('[data-testid="qec-proof-tools"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('obligation_only');
+    expect(screen.container.querySelector('[data-testid="qec-proof-tools"]')?.textContent ?? '').toContain('drat-trim');
+    expect(screen.container.querySelector('[data-testid="qec-proof-tools"]')?.textContent ?? '').toContain('Remediation');
+    await expect.poll(() => screen.container.querySelector('[data-testid="qec-proof-verification"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('verified=false');
+    expect(screen.container.querySelector('[data-testid="qec-proof-verification"]')?.textContent ?? '').toContain('solver_unavailable');
+    const verifyCall = calls.find((c) => c.method === 'POST' && /\/verify-proof$/.test(c.path));
+    expect(verifyCall?.body?.bundle).toMatchObject({ schema: 'kubona-drat-proof-obligation-bundle-v2' });
+    expect(screen.container.querySelector('[data-testid="qec-proof-verification"]')?.textContent ?? '').not.toContain('verified=true');
+  });
+
+  it('shows available DRAT solver/checker tooling from the proof-tools endpoint', async () => {
+    installFetch({ proofTools: ok({
+      ok: true, schema: 'kubona.qec.proof_tools/v1',
+      solver_available: true, checker_available: true, proof_verification_available: true,
+      solver: 'cadical', checker: 'drat-trim', status: 'available',
+      required: ['cadical or kissat', 'drat-trim'], missing: [], remediation: '',
+    }) });
+    const screen = await render(<QecDiscoveryStudio sessionId="s1" jobs={JOBS} onRefresh={async () => {}} />);
+    await expect.poll(() => screen.container.querySelector('[data-testid="qec-proof-tools"]')?.textContent ?? '', { timeout: 10000 })
+      .toContain('Proof verification toolchain available');
+    expect(screen.container.querySelector('[data-testid="qec-proof-tools"]')?.textContent ?? '').toContain('cadical + drat-trim');
   });
 
 describe('QecDiscoveryStudio gate-7 claims', () => {

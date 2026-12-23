@@ -175,6 +175,34 @@ func decodeChemistryBody(w http.ResponseWriter, r *http.Request) (map[string]any
 	return body, true
 }
 
+// decorateChemistryEnvelope adds the canonical result-envelope fields
+// alongside each route's existing legacy keys so Console/agents can read one
+// shape without losing backwards compatibility. Failed/refused payloads are
+// left untouched (never mark a refusal as success).
+func decorateChemistryEnvelope(out map[string]any, evidenceClass, limitations string) {
+	if out == nil {
+		return
+	}
+	if success, _ := out["success"].(bool); !success {
+		return
+	}
+	if _, ok := out["ok"]; !ok {
+		out["ok"] = true
+	}
+	if _, ok := out["result_version"]; !ok {
+		out["result_version"] = "experiment-result-v1"
+	}
+	out["measured"] = false
+	out["hardware"] = false
+	out["claimable"] = false
+	if _, ok := out["evidence_class"]; !ok {
+		out["evidence_class"] = evidenceClass
+	}
+	if _, ok := out["limitations"]; !ok {
+		out["limitations"] = limitations
+	}
+}
+
 // handleChemistryExport proxies real FCIDUMP/QCSchema exports.
 func (s *Server) handleChemistryExport(w http.ResponseWriter, r *http.Request) {
 	body, ok := decodeChemistryBody(w, r)
@@ -204,6 +232,7 @@ func (s *Server) handleChemistryExport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	decorateChemistryEnvelope(out, "chemistry_export_projection", "Serialized projection of the declared chemistry problem; not an experiment measurement or claim.")
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -320,5 +349,6 @@ func (s *Server) handleChemistryProtocolCheck(w http.ResponseWriter, r *http.Req
 	}
 	// A protocol refusal is a valid 200 check envelope with ok=false, code,
 	// and protocol_diff; the caller must inspect ok (never treat as success).
+	decorateChemistryEnvelope(out, "chemistry_protocol_check", "Deterministic active-space protocol consistency check; advisory validation, not a measured claim.")
 	writeJSON(w, http.StatusOK, out)
 }

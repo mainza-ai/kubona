@@ -20,3 +20,12 @@ This preserves the task lifecycle (`working -> completed|failed|cancelled`) with
 ## Result/error contract
 
 Every MCP tool call returns `structuredContent` plus JSON text with `{ok, data|error:{code,message,remediation}, meta}` (legacy top-level fields preserved for compatibility). Authorization, validation, and operational/sidecar failures set MCP `isError:true`; never a success envelope carrying `ok:false`.
+
+## Tool output schemas and audit linkage (2026-12-23)
+
+- All 96 reviewed tools in `mcp-catalog.json` publish an object `outputSchema` in addition to `inputSchema`; the live served surface and checked-in catalog remain digest-pinned together. Normalized calls still return `structuredContent` with the `kubona.mcp.result/v1` envelope.
+- Each gateway audit entry carries a unique `call_id`. When the authoritative Go plane is active (`KUBONA_MCP_PLANE=go` or explicit Go config in production), the gateway also appends an `mcp_tool_call` record to the Go provenance ledger (`/api/provenance/records` → `provenance_recorded` hash-chained events) and annotates the JSONL entry with `ledger_record_hash`, `ledger_record_id`, and `ledger_event_id`. A ledger-link failure is recorded as `ledger_error` and increments `audit_failures`; it is never silently hidden. The explicit local dev plane does not claim ledger linkage.
+
+### Profile breadth rationale
+
+The reviewed `science` experience profile spans research-oriented chemistry/quantum and provenance/crypto-audit tools because the invariant chain (classical anchor → governed experiment → immutable provenance → advisory crypto audit) is used together in evidence review; `crypto_audit` is read-only/advisory with secret-shaped findings redacted, and `provenance` writes only content-addressed ledger records under the same caller/tenant scope. Tool-level `profiles` and `optional_dependencies` are published by `kubona://health` (`tool_health`), so deployments can inspect or expose a narrower profile later without changing the checked-in catalog surface.

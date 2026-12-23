@@ -3,20 +3,17 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 
-	"github.com/mainza-ai/kubona/core/pkg/crypto"
 	"github.com/mainza-ai/kubona/core/pkg/evals"
 	"github.com/mainza-ai/kubona/core/pkg/ledger"
 	"github.com/mainza-ai/kubona/core/pkg/llm"
@@ -153,19 +150,8 @@ func evalDBPath(explicit string) string {
 	return filepath.Join(home, ".kubona", "kubona.db")
 }
 
-var evalCheckpointUnsafe = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
-
 func liveCheckpointPath(dir, role, provider, model string) string {
-	key := role + "\x00" + provider + "\x00" + model
-	sum := crypto.HashSHA256([]byte(key))
-	safe := func(v string) string {
-		v = evalCheckpointUnsafe.ReplaceAllString(strings.TrimSpace(v), "_")
-		if len(v) > 48 {
-			v = v[:48]
-		}
-		return v
-	}
-	return filepath.Join(dir, fmt.Sprintf(".live-checkpoint-%s-%s-%s-%s.json", safe(role), safe(provider), safe(model), hex.EncodeToString(sum[:4])))
+	return evals.LiveCheckpointPath(dir, role, provider, model)
 }
 
 type liveOptions struct {
@@ -208,34 +194,7 @@ func (t *liveSpendTracker) observe(rec llm.SpendRecord) {
 }
 
 func writeLiveCheckpoint(path string, input evals.PredictionFile) error {
-	if path == "" {
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	body, err := json.MarshalIndent(input, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".eval-checkpoint-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
-	if _, err := tmp.Write(append(body, '\n')); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return evals.WriteLiveCheckpoint(path, input)
 }
 
 func livePredictions(opts liveOptions) (evals.PredictionFile, error) {
@@ -372,31 +331,7 @@ func livePredictions(opts liveOptions) (evals.PredictionFile, error) {
 }
 
 func parseProbabilityObject(text string) (map[string]float64, error) {
-	trimmed := strings.TrimSpace(text)
-	if strings.HasPrefix(trimmed, "```") {
-		trimmed = strings.TrimPrefix(trimmed, "```json")
-		trimmed = strings.TrimPrefix(trimmed, "```")
-		trimmed = strings.TrimSuffix(trimmed, "```")
-		trimmed = strings.TrimSpace(trimmed)
-	}
-	start := strings.Index(trimmed, "{")
-	end := strings.LastIndex(trimmed, "}")
-	if start < 0 || end <= start {
-		return nil, fmt.Errorf("model did not return a JSON object")
-	}
-	var raw map[string]float64
-	if err := json.Unmarshal([]byte(trimmed[start:end+1]), &raw); err != nil {
-		return nil, fmt.Errorf("model JSON is unreadable: %w", err)
-	}
-	out := map[string]float64{}
-	for _, label := range evals.AllowedLabels {
-		value, ok := raw[label]
-		if !ok {
-			return nil, fmt.Errorf("model omitted %q", label)
-		}
-		out[label] = value
-	}
-	return out, nil
+	return evals.ParseProbabilityObject(text)
 }
 
 // evalStructuredResponseFormat is the strict JSON schema requested when
@@ -404,21 +339,5 @@ func parseProbabilityObject(text string) (map[string]float64, error) {
 // Providers that support response_format enforce it; others return a typed
 // upstream error (the probability parser below still validates the payload).
 func evalStructuredResponseFormat() map[string]any {
-	return map[string]any{
-		"type": "json_schema",
-		"json_schema": map[string]any{
-			"name":   "kubona_eval_probabilities",
-			"strict": true,
-			"schema": map[string]any{
-				"type":                 "object",
-				"additionalProperties": false,
-				"properties": map[string]any{
-					"supported":  map[string]any{"type": "number"},
-					"refuted":    map[string]any{"type": "number"},
-					"unverified": map[string]any{"type": "number"},
-				},
-				"required": []string{"supported", "refuted", "unverified"},
-			},
-		},
-	}
+	return evals.StructuredResponseFormat()
 }

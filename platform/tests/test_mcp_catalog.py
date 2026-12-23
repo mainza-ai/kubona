@@ -84,3 +84,12 @@ def test_catalog_review_complete():
             f"{key}: error_codes missing — retry-vs-escalate needs them")
         unknown = [c for c in t["error_codes"] if c not in codes]
         assert not unknown, f"{key}: uncatalogued codes {unknown}"
+
+
+def test_catalog_declares_output_schema_for_every_tool():
+    doc = _checked()
+    assert len(doc["tools"]) == 96
+    missing = [f"{t.get('server')}/{t.get('name')}" for t in doc["tools"]
+               if not isinstance(t.get("outputSchema"), dict)
+               or t["outputSchema"].get("type") != "object"]
+    assert not missing, f"tools without object outputSchema: {missing}"

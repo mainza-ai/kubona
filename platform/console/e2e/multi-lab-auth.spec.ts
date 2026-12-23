@@ -33,6 +33,9 @@ test('multi-lab posture fails closed on anonymous M1-M4, spool, and mission rout
     { path: '/api/qec/spool/ingest', body: { session_id: 's1', run_id: 'r1', spool_path: 'test.jsonl' } },
     { path: '/api/lab/tasks/lease', body: { action: 'lease', owner: 'anon' } },
     { path: '/api/research/run', body: { kind: 'reproduce_run', payload: { root: 'x' } } },
+    { path: '/api/qec/runs/nonexistent/card', body: {} },
+    { path: '/api/qec/runs/nonexistent/verify-proof', body: { bundle: { dimacs_cnf: 'p cnf 1 1\n1 0\n' } } },
+    { path: '/api/evals/llm/bootstrap', body: { confirm: false } },
   ];
   for (const check of postChecks) {
     const res = await request.post(`${apiUrl}${check.path}`, { data: check.body });

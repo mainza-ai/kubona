@@ -47,8 +47,10 @@ function json(payload: unknown, status = 200) {
 function installFetch(
   onSave?: () => ReturnType<typeof json>,
   writeAllowed: boolean | ((bearer: string | null) => boolean) = true,
+  extras?: { evalStart?: Record<string, unknown>; evalGet?: Record<string, unknown>; capabilities?: Record<string, unknown> },
 ) {
   const calls: Array<{ method: string; path: string; body?: Record<string, unknown>; auth?: string }> = [];
+  let evalCancelled = false;
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     const method = (init?.method ?? 'GET').toUpperCase();
@@ -68,10 +70,49 @@ function installFetch(
     if (url.pathname === '/api/llm/settings' && method === 'GET') return json(SETTINGS);
     if (url.pathname === '/api/llm/settings' && method === 'POST') return onSave ? onSave() : json({ ...SETTINGS, revision: 4 });
     if (url.pathname === '/api/llm/models') {
-      return json({ models: [{ id: url.searchParams.get('provider') === 'nvidia' ? 'fleet-model' : 'local-model', provider: url.searchParams.get('provider') ?? 'omlx', priced: true }] });
+      return json({ models: [{ id: url.searchParams.get('provider') === 'nvidia' ? 'fleet-model' : 'local-model', provider: url.searchParams.get('provider') ?? 'omlx', priced: true, max_output_tokens: 8192 }] });
     }
     if (url.pathname === '/api/cost/summary') {
       return json({ spent_usd: 0, cap_usd: 0, remaining_usd: 0, active_provider: 'omlx', currency: 'USD', unlimited: true, local_bypass: true, unmetered_count: 0, by_provider: {}, by_model: {} });
+    }
+    if (url.pathname === '/api/evals/llm/bootstrap') {
+      const running = {
+        run_id: 'evalboot_1', role: 'copilot', provider: 'omlx', model: 'local-model', status: 'running',
+        total: 10, completed: 0, completed_fixtures: [], current_fixture: 'fixture-a', calls: 0, spent_usd: 0,
+        max_tokens: 512, timeout_s: 120, budget_usd: 0, reasoning_effort: '', structured_output: false,
+        started_at: '2026-12-23T00:00:00Z', finished_at: '', error: '', resumable: true,
+      };
+      const run = { ...running, ...(extras?.evalStart ?? {}) } as Record<string, unknown>;
+      if (method === 'POST') return json({ ok: true, run });
+      if (method === 'DELETE') {
+        evalCancelled = true;
+        return json({ ok: true, active: false, run: { ...run, status: 'cancelling', error: 'cancelled by operator' } });
+      }
+      if (evalCancelled) {
+        return json({ ok: true, active: false, run: { ...run, status: 'cancelled', error: 'cancelled by operator', resumable: true } });
+      }
+      return json({ ok: true, active: false, run: extras?.evalGet ?? {
+        ...run, status: 'completed', completed: 10, completed_fixtures: ['fixture-a'], current_fixture: '',
+        calls: 10, finished_at: '2026-12-23T00:00:05Z', resumable: false,
+        report: { role: 'copilot', provider: 'omlx', model: 'local-model', fixtures_sha256: 'abcdef1234567890', evaluated_at: '2026-12-23T00:00:05Z', total: 10, unscored: 2, brier: 0.12, ece: 0.04, labels: ['supported', 'refuted', 'unverified'] },
+      } });
+    }
+    if (url.pathname === '/api/capabilities') {
+      return json(extras?.capabilities ?? {
+        catalog_digest: 'digest', harnesses: [], budget: {}, flags: {},
+        dependency_graph: {
+          schema: 'kubona.dependency-readiness/v1', generated_at: '2026-12-23T00:00:00Z',
+          probe_policy: 'server-local only',
+          nodes: [
+            { id: 'bridge', kind: 'transport', available: true, status: 'available', detail: 'bridge connected', remediation: '' },
+            { id: 'literature', kind: 'sidecar', available: false, status: 'unavailable', detail: 'disabled', remediation: 'Enable sidecar' },
+          ],
+          capabilities: [
+            { id: 'guided_experiments', label: 'Guided experiment execution', available: true, status: 'available', requires: ['bridge'], missing: [], remediation: [] },
+            { id: 'literature_search', label: 'Literature grounding/search', available: false, status: 'unavailable', requires: ['literature'], missing: ['literature'], remediation: ['Enable sidecar'] },
+          ],
+        },
+      });
     }
     return json({ ok: true });
   });
@@ -212,5 +253,82 @@ describe('LLMSettings role configuration sweep', () => {
     expect(save.disabled).toBe(true);
     await screen.unmount();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/api/llm/settings')).toBe(false);
+  });
+
+  it('shows provider max output guidance and applies the provider max token cap', async () => {
+    setAuthPhase('authenticated');
+    installFetch();
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Provider max output: 8192 tokens');
+    expect(screen.container.querySelector('[data-testid="llm-max-tokens-guidance"]')?.textContent ?? '').toContain('active max_tokens cap: 4096 tokens');
+    await userEvent.click(buttonByText(screen.container, 'Use provider max (8192)')!);
+    expect((screen.container.querySelector('#llm-max-tokens') as HTMLInputElement).value).toBe('8192');
+  });
+
+  it('starts a confirmed bounded eval and polls progress to a persisted report', async () => {
+    setAuthPhase('authenticated');
+    const calls = installFetch(undefined, true, {
+      evalGet: {
+        run_id: 'evalboot_1', role: 'copilot', provider: 'omlx', model: 'local-model', status: 'completed',
+        total: 10, completed: 10, completed_fixtures: ['fixture-a'], current_fixture: '', calls: 10, spent_usd: 0.000001,
+        max_tokens: 512, timeout_s: 120, budget_usd: 0, started_at: '2026-12-23T00:00:00Z', finished_at: '2026-12-23T00:00:05Z',
+        error: '', resumable: false,
+        report: { role: 'copilot', provider: 'omlx', model: 'local-model', fixtures_sha256: 'abcdef1234567890', evaluated_at: '2026-12-23T00:00:05Z', total: 10, unscored: 2, brier: 0.12, ece: 0.04, labels: ['supported', 'refuted', 'unverified'] },
+      },
+    });
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Bounded decision evaluation');
+    const confirm = screen.container.querySelector('input[aria-label="Confirm bounded decision evaluation"]') as HTMLInputElement;
+    expect(buttonByText(screen.container, 'Start bounded eval')!.disabled).toBe(true);
+    await userEvent.click(confirm);
+    await userEvent.click(buttonByText(screen.container, 'Start bounded eval')!);
+    await expect.poll(() => calls.some((c) => c.path === '/api/evals/llm/bootstrap' && c.method === 'POST'), { timeout: 5000 }).toBe(true);
+    const startCall = calls.find((c) => c.path === '/api/evals/llm/bootstrap' && c.method === 'POST');
+    expect(startCall?.body).toMatchObject({ role: 'copilot', provider: 'omlx', model: 'local-model', max_tokens: 512, timeout_s: 120, budget_usd: 0, confirm: true });
+    await expect.poll(() => screen.container.querySelector('[data-testid="llm-eval-bootstrap-status"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('status running');
+    await expect.poll(() => screen.container.querySelector('[data-testid="llm-eval-bootstrap-status"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('Brier 0.1200');
+    expect(screen.container.querySelector('[data-testid="llm-eval-bootstrap-status"]')?.textContent ?? '').toContain('ECE 0.0400');
+  }, 15000);
+
+  it('shows machine-readable dependency readiness with unavailable remediation', async () => {
+    setAuthPhase('authenticated');
+    installFetch();
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Dependency readiness');
+    await userEvent.click(buttonByText(screen.container, 'Check dependency readiness')!);
+    await expect.poll(() => screen.container.querySelector('[data-testid="dependency-readiness-graph"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('Guided experiment execution');
+    const graph = screen.container.querySelector('[data-testid="dependency-readiness-graph"]')?.textContent ?? '';
+    expect(graph).toContain('missing literature');
+    expect(graph).toContain('Enable sidecar');
+    expect(graph).toContain('Dependency nodes (2)');
+  });
+
+  it('cancels a running bounded eval and reports cancelling then cancelled with retained checkpoint', async () => {
+    setAuthPhase('authenticated');
+    const calls = installFetch(undefined, true, {
+      evalStart: { run_id: 'evalboot_cancel', status: 'running', resumable: true },
+    });
+    const screen = await render(<LLMSettings />);
+    await expect.poll(() => screen.container.textContent ?? '', { timeout: 5000 }).toContain('Bounded decision evaluation');
+    const confirm = screen.container.querySelector('input[aria-label="Confirm bounded decision evaluation"]') as HTMLInputElement;
+    const start = buttonByText(screen.container, 'Start bounded eval')!;
+    expect(start.disabled).toBe(true);
+    await userEvent.click(confirm);
+    await userEvent.click(start);
+    await expect.poll(() => calls.some((c) => c.method === 'POST' && c.path === '/api/evals/llm/bootstrap'), { timeout: 5000 }).toBe(true);
+    const cancel = Array.from(screen.container.querySelectorAll('button')).find((b) => /Cancel eval/.test(b.textContent ?? '')) as HTMLButtonElement;
+    expect(cancel).toBeTruthy();
+    await userEvent.click(cancel);
+    await expect.poll(() => calls.some((c) => c.method === 'DELETE' && c.path === '/api/evals/llm/bootstrap'), { timeout: 5000 }).toBe(true);
+    await expect.poll(() => screen.container.querySelector('[data-testid="llm-eval-bootstrap-status"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('status cancelling');
+    await expect.poll(() => screen.container.querySelector('[data-testid="llm-eval-bootstrap-status"]')?.textContent ?? '', { timeout: 5000 })
+      .toContain('status cancelled');
+    const status = screen.container.querySelector('[data-testid="llm-eval-bootstrap-status"]')?.textContent ?? '';
+    expect(status).toContain('Checkpoint retained');
+    expect(status).toContain('cancelled by operator');
   });
 });

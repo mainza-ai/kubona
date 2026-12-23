@@ -136,15 +136,22 @@ def sidecar_health() -> dict[str, Any]:
             "docker_present": docker,
             "image": (os.environ.get("KUBONA_SANDBOX_IMAGE") or "kubona-quantum-runner:1.2.0"),
         },
-        "worker-commands": {
+        "worker-commands": (lambda: {
             "available": qir_binary or _command("cadical") or _command("drat-trim"),
             "qir_core": qir_binary,
             "lean": _command("lean"),
             "lake": _command("lake"),
             "cadical": _command("cadical") or _command("kissat"),
             "drat_trim": _command("drat-trim"),
+            "llvm_verifier_configured": bool((os.environ.get("KUBONA_LLVM_VERIFIER") or "").strip()),
+            "llvm_verifier_available": bool(
+                (os.environ.get("KUBONA_LLVM_VERIFIER") or "").strip()
+                and shutil.which((os.environ.get("KUBONA_LLVM_VERIFIER") or "").strip())
+            ),
+            "llvm_as": _command("llvm-as"),
+            "opt": _command("opt"),
             "docker": docker,
-        },
+        })(),
         "python-packages": {
             "available": _module("numpy") and _module("qiskit"),
             "numpy": _module("numpy"),

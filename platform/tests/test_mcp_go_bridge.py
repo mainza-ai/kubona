@@ -152,6 +152,19 @@ def test_mcp_go_plane_create_session_provenance_and_job_visible_to_rest(live_kub
         env = created["structured"]
         assert env["ok"] is True and env["authoritative_plane"] == "go"
         sid = env["session_id"]
+        # Every MCP call is linked into the Go hash-chained provenance ledger
+        # with a call_id and ledger record hash (audit export not siloed).
+        audit_q = _mcp_call(client, "query_records", {"kind": "mcp_tool_call", "limit": 20})
+        assert audit_q["isError"] is False, audit_q
+        audit_rows = audit_q["structured"].get("records") or []
+        mcp_rows = [row for row in audit_rows if row.get("kind") == "mcp_tool_call"]
+        assert any(
+            isinstance(row.get("payload"), dict)
+            and row["payload"].get("tool") == "create_session"
+            and row["payload"].get("call_id")
+            and isinstance(row.get("event_id"), int)
+            for row in mcp_rows
+        ), mcp_rows
         # The same session is readable through kubonad's REST API.
         code, sess = _rest(base, token, "GET", f"/api/sessions/{sid}")
         assert code == 200 and sess["id"] == sid and sess["spend_limit_usd"] == 0.0, (code, sess)

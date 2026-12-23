@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -222,6 +224,22 @@ func (s *Server) buildOnboardingChecklist(r *http.Request) map[string]any {
 	}
 
 	declared := singleLabDeclared()
+	llvmVerifier := strings.TrimSpace(os.Getenv("KUBONA_LLVM_VERIFIER"))
+	if llvmVerifier == "" {
+		add(onboardingItem{ID: "qir_llvm_verifier", Label: "QIR LLVM verifier (optional)", Status: "warn",
+			Detail:      "KUBONA_LLVM_VERIFIER is unset; QIR analysis stays a truthful source-parsed preview with llvm_validated=false.",
+			Remediation: "Set KUBONA_LLVM_VERIFIER to a local llvm-as or opt binary to enable bounded module verification; leaving it unset keeps preview labels.",
+			Docs:        "docs/local-deployment.md"})
+	} else if resolved, err := exec.LookPath(llvmVerifier); err != nil {
+		add(onboardingItem{ID: "qir_llvm_verifier", Label: "QIR LLVM verifier (optional)", Status: "warn",
+			Detail:      "Configured KUBONA_LLVM_VERIFIER does not resolve to an executable; QIR outputs remain previews with llvm_validated=false.",
+			Remediation: "Install llvm-as or opt and point KUBONA_LLVM_VERIFIER at it, or unset it for preview-only operation.",
+			Docs:        "docs/local-deployment.md"})
+	} else {
+		add(onboardingItem{ID: "qir_llvm_verifier", Label: "QIR LLVM verifier (optional)", Status: "ok",
+			Detail: "Configured LLVM verifier resolves (" + filepath.Base(resolved) + "); QIR validation runs with a bounded timeout and truthful preview fallback."})
+	}
+
 	single := s != nil && s.singleTenantStore()
 	if declared && single {
 		add(onboardingItem{ID: "lab_mode", Label: "Lab posture", Status: "ok",

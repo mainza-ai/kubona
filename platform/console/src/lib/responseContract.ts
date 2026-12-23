@@ -128,7 +128,8 @@ export const RESPONSE_SCHEMAS = {
     harnesses: arr(str),
     budget: obj(),
     flags: obj(),
-  }),
+    dependency_graph: obj(),
+  }, ['catalog_digest', 'harnesses', 'budget', 'flags']),
   skills: obj({
     skills: arr(
       obj({
@@ -166,6 +167,11 @@ export const RESPONSE_SCHEMAS = {
     ),
     summary: obj({ measured: num, general_knowledge: bool, complete: bool }),
   }),
+  'llm.eval.bootstrap': obj({
+    ok: bool,
+    active: bool,
+    run: any,
+  }, ['ok']),
   'llm.eval.status': obj({
     role: str,
     provider: str,
@@ -864,6 +870,43 @@ export const RESPONSE_SCHEMAS = {
     ok: bool,
     manifest: any,
   }),
+  'manuscripts.depositValidate': obj(
+    {
+      ok: bool,
+      valid: bool,
+      dry_run: bool,
+      schema: str,
+      datacite_rules: str,
+      source: str,
+      manuscript_id: str,
+      session_id: str,
+      metadata: obj(),
+      errors: arr(obj({ field: str, code: str, message: str })),
+      warnings: arr(str),
+      error_count: num,
+      warning_count: num,
+    },
+    ['ok', 'valid', 'dry_run', 'schema', 'errors', 'warnings'],
+  ),
+  'manuscripts.depositExecute': obj(
+    {
+      ok: bool,
+      state: str,
+      replayed: bool,
+      already_published: bool,
+      manuscript_id: str,
+      content_hash: str,
+      deposit_id: str,
+      doi: any,
+      record_url: str,
+      sandbox: bool,
+      ledger_receipt: str,
+      no_new_upload: bool,
+      error: str,
+      message: str,
+    },
+    ['ok'],
+  ),
   'manuscripts.annotations': obj({
     annotations: arr(any),
   }),
@@ -1101,10 +1144,17 @@ export const RESPONSE_SCHEMAS = {
   // M1: Authoritative QEC runs, have-we-tried, campaign notebook & report linter
   'qec.runs.list': obj({ ok: bool, count: num, runs: arr(any) }),
   'qec.run.record': obj({ ok: bool, run: any }),
+  'qec.proof_tools': obj({
+    ok: bool, schema: str, solver_available: bool, checker_available: bool,
+    proof_verification_available: bool, solver: any, checker: any,
+    status: str, required: arr(str), missing: arr(str), remediation: str, error: str,
+  }, ['ok', 'solver_available', 'checker_available', 'proof_verification_available']),
+  'qec.run.card': obj({ ok: bool, card: any }, ['ok', 'card']),
+  'qec.run.verify_proof': obj({ ok: bool, run_id: str, proof_verified: bool, status: str, proof_sha256: any, audit_record_id: str, audit_record_hash: str, audit_event_id: num }, ['ok', 'run_id', 'proof_verified', 'status']),
   'qec.have_we_tried': obj({ ok: bool, result: any }),
   'qec.notebook.list': obj({ ok: bool, campaign_id: str, entries: arr(any) }),
   'qec.notebook.append': obj({ ok: bool, entry: any }),
-  'qec.report_lint': obj({ ok: bool, claims_checked: num, violation_count: num, violations: any, warnings: arr(str), ignored_numeric_lines: num }, ['ok', 'claims_checked', 'violation_count']),
+  'qec.report_lint': obj({ ok: bool, claims_checked: num, violation_count: num, violations: any, warnings: arr(str), ignored_numeric_lines: num, parsed_claims: arr(any), suggestions: arr(any) }, ['ok', 'claims_checked', 'violation_count']),
   // M2: Live context compaction & restart drill
   'context.restart_drill': obj({ ok: bool, report: any }),
   // M3: Bitemporal lab claims, scientific disputes & lesson lifecycle

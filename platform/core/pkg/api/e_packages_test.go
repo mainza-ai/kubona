@@ -303,10 +303,54 @@ func TestE07ExperimentKindsCatalogAndJobEnvelope(t *testing.T) {
 	if out.Schema != "kubona.experiments.kinds/v1" || out.Count != 22 || len(out.Kinds) != 22 {
 		t.Fatalf("catalog count/schema mismatch: schema=%s count=%d len=%d", out.Schema, out.Count, len(out.Kinds))
 	}
+	propType := map[string]map[string]string{}
 	for _, k := range out.Kinds {
-		for _, field := range []string{"kind", "job_type", "description", "request_schema", "example_spec", "expected_result_fields", "evidence_class", "cost_model", "claimable_rule"} {
+		kmap := k
+		schema, _ := kmap["result_schema"].(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		propType[kmap["kind"].(string)] = map[string]string{}
+		for name, raw := range props {
+			if pm, ok := raw.(map[string]any); ok {
+				if typ, ok := pm["type"].(string); ok {
+					propType[kmap["kind"].(string)][name] = typ
+				}
+			}
+		}
+	}
+	typeExpect := []struct{ kind, field, want string }{
+		{"geometry_optimization", "optimized_bond_distance", "number"},
+		{"geometry_optimization", "bond_lengths", "array"},
+		{"geometry_optimization", "geometry_relaxed", "boolean"},
+		{"reaction", "reactant_energy_exact_full", "number"},
+		{"spin_chain", "gap_exact", "number"},
+		{"thermodynamic_limit", "finite_size", "array"},
+		{"thermodynamic_limit", "thermodynamic_limit", "object"},
+		{"classical_challenger", "succeeded_methods", "array"},
+		{"chemistry_active_space", "recommended", "object"},
+		{"bio_align", "best", "object"},
+		{"bio_align", "limitations", "array"},
+		{"qec_memory_sim", "limitations", "string"},
+		{"qec_memory_sim", "ler", "number"},
+	}
+	for _, te := range typeExpect {
+		if got := propType[te.kind][te.field]; got != te.want {
+			t.Fatalf("result_schema %s.%s type=%q want %q", te.kind, te.field, got, te.want)
+		}
+	}
+	for _, k := range out.Kinds {
+		for _, field := range []string{"kind", "job_type", "description", "request_schema", "example_spec", "expected_result_fields", "evidence_class", "cost_model", "claimable_rule", "result_schema"} {
 			if k[field] == nil {
 				t.Fatalf("kind %v missing field %s", k["kind"], field)
+			}
+		}
+		schema, _ := k["result_schema"].(map[string]any)
+		props, _ := schema["properties"].(map[string]any)
+		if schema["$schema"] != "https://json-schema.org/draft/2020-12/schema" || props["kind"] == nil || props["result_version"] == nil || props["success"] == nil {
+			t.Fatalf("kind %v result_schema malformed: %v", k["kind"], schema)
+		}
+		for _, rf := range k["expected_result_fields"].([]any) {
+			if props[rf.(string)] == nil {
+				t.Fatalf("kind %v result_schema lacks expected field %q", k["kind"], rf)
 			}
 		}
 		if _, ok := experimentJobType(k["kind"].(string)); !ok {

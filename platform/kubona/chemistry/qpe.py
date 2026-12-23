@@ -118,13 +118,25 @@ def run_qpe(
     shots: int = 2048,
     seed: int = 7,
     target_accuracy_mha: float | None = None,
+    preflight: bool = False,
     store: Any | None = None,
 ) -> dict[str, Any]:
-    """Execute bounded active-space QPE and compare with the CASCI anchor."""
+    """Execute bounded active-space QPE and compare with the CASCI anchor.
+
+    With ``preflight=True`` only the certified Gershgorin phase window and
+    resolution/accuracy advisor are computed before any circuit is built or
+    executed; the returned envelope is explicitly marked as a preflight
+    estimate with no energy estimate or claim.
+    """
     t0 = _timing()
     if not isinstance(spec, dict):
         return {"success": False, "kind": "chemistry_qpe",
                 "error": "QPE spec must be a JSON object", "error_code": "invalid_problem"}
+    if "preflight" in spec:
+        preflight = spec.get("preflight")
+    if not isinstance(preflight, bool):
+        return {"success": False, "kind": "chemistry_qpe",
+                "error": "preflight must be a boolean", "error_code": "invalid_problem"}
     try:
         norm = require_supported_problem(spec)
         basis = str(norm["method"]["basis"])
@@ -265,7 +277,7 @@ def run_qpe(
                         "error": (f"target_accuracy_mha={target_mha} requires n_eval>={required_n_eval}, "
                                   f"above max {MAX_QPE_EVALUATION_QUBITS}: refusing before circuit execution"),
                         "error_code": "invalid_problem"}
-            if explicit_n_eval and raw_n_eval < required_n_eval:
+            if explicit_n_eval and raw_n_eval < required_n_eval and not preflight:
                 return {"success": False, "kind": "chemistry_qpe",
                         "error": (f"requested n_eval={raw_n_eval} accuracy bound {_accuracy_bound_mha(raw_n_eval):.4f} mHa "
                                   f"cannot meet target_accuracy_mha={target_mha}; use n_eval>={required_n_eval} "
@@ -276,6 +288,91 @@ def run_qpe(
             return {"success": False, "kind": "chemistry_qpe",
                     "error": f"selected n_eval={raw_n_eval} outside [{MIN_QPE_EVALUATION_QUBITS},{MAX_QPE_EVALUATION_QUBITS}]",
                     "error_code": "invalid_problem"}
+        min_n_eval_for_target = (
+            None if target_mha is None else int(max(
+                MIN_QPE_EVALUATION_QUBITS,
+                math.ceil(math.log2(window_width / (2.0 * (target_mha / 1000.0))))
+                if window_width > 2.0 * (target_mha / 1000.0) else 0,
+            ))
+        )
+        m = int(raw_n_eval)
+        resolution_mha = float(_resolution_mha(m))
+        accuracy_bound_mha = float(_accuracy_bound_mha(m))
+        accuracy_warning = None
+        if target_mha is not None:
+            if accuracy_bound_mha > target_mha + 1e-12:
+                accuracy_warning = (
+                    f"requested n_eval={m} yields phase-bin accuracy bound {accuracy_bound_mha:.4f} mHa, "
+                    f"above target_accuracy_mha={target_mha}; use n_eval>={min_n_eval_for_target}"
+                )
+            target_met = bool(accuracy_bound_mha <= target_mha + 1e-12)
+        else:
+            target_met = None
+            if accuracy_bound_mha > 1.6:
+                accuracy_warning = (
+                    f"requested n_eval={m} yields phase-bin accuracy bound {accuracy_bound_mha:.4f} mHa, "
+                    f"above the 1.6 mHa chemical-accuracy limit; use n_eval>={min_n_eval_chem}"
+                )
+        if preflight:
+            return {
+                "success": True,
+                "ok": True,
+                "kind": "chemistry_qpe",
+                "preflight": True,
+                "result_version": "experiment-result-v1",
+                "schema_version": QPE_SCHEMA,
+                "molecule": norm["system"].get("formula") or "custom",
+                "basis": basis,
+                "charge": charge,
+                "spin": spin,
+                "active_space": {"ncas": ncas, "nelecas": nelecas, "full_space": False},
+                "n_system_qubits": int(n_qubits),
+                "n_evaluation_qubits": int(m),
+                "total_qubits": int(n_qubits + m),
+                "pauli_term_count": int(term_count),
+                "shots": int(shots),
+                "seed": int(seed),
+                "phase_window_width": float(window_width),
+                "phase_window_width_hartree": float(window_width),
+                "resolution_mha": resolution_mha,
+                "accuracy_bound_mha": accuracy_bound_mha,
+                "min_n_eval_for_chemical_accuracy": int(min_n_eval_chem),
+                "min_n_eval_for_target_accuracy": min_n_eval_for_target,
+                "target_accuracy_mha": target_mha,
+                "target_accuracy_met": target_met,
+                "meets_chemical_accuracy_resolution": bool(accuracy_bound_mha <= 1.6),
+                "accuracy_warning": accuracy_warning,
+                "warning": accuracy_warning,
+                "phase_window": {
+                    "unit": "hartree",
+                    "gershgorin_lower_hartree": float(lo),
+                    "gershgorin_upper_hartree": float(hi),
+                    "shift_hartree": float(window_shift),
+                    "width_hartree": float(window_width),
+                    "phase_window_width": float(window_width),
+                    "bound_policy": "classical_gershgorin_bound_no_anchor_shortcut",
+                    "resolution_hartree": resolution_mha / 1000.0,
+                    "resolution_mha": resolution_mha,
+                    "accuracy_bound_hartree": resolution_mha / 2000.0,
+                    "accuracy_bound_mha": accuracy_bound_mha,
+                    "min_n_eval_for_chemical_accuracy": int(min_n_eval_chem),
+                    "meets_chemical_accuracy": bool(accuracy_bound_mha <= 1.6),
+                    "accuracy_warning": accuracy_warning,
+                },
+                "evidence_class": "qpe_preflight_resolution_estimate",
+                "claimable": False,
+                "measured": False,
+                "simulated": True,
+                "hardware": False,
+                "backend": "classical-gershgorin-preflight",
+                "provider": "classical-gershgorin-preflight",
+                "limitations": (
+                    "Preflight resolution/accuracy estimate from the certified Gershgorin phase window only; "
+                    "no QPE circuit was built or executed, no energy estimate is reported, and no hardware/claimable evidence exists."
+                ),
+                "execution_time_ms": (_timing() - t0) * 1000.0,
+                "error_message": "",
+            }
         time_unit = 2.0 * math.pi / window_width
         e_casci = _casci_anchor(
             atom=atom, basis=basis, charge=charge, spin=spin,
@@ -295,16 +392,8 @@ def run_qpe(
                 "error": f"QPE classical preparation failed: {type(exc).__name__}: {exc}",
                 "error_code": "numerical_error"}
 
-    min_n_eval_for_target = (
-        None if target_mha is None else int(max(
-            MIN_QPE_EVALUATION_QUBITS,
-            math.ceil(math.log2(window_width / (2.0 * (target_mha / 1000.0))))
-            if window_width > 2.0 * (target_mha / 1000.0) else 0,
-        ))
-    )
     try:
         shifted = hmat - window_shift * np.eye(1 << n_qubits)
-        m = int(raw_n_eval)
         qc = QuantumCircuit(n_qubits + m, m)
         for j in range(m):
             qc.h(n_qubits + j)
@@ -332,24 +421,7 @@ def run_qpe(
                 "error_code": "numerical_error"}
 
     total_shots = int(sum(counts.values()))
-    resolution_ha = window_width / float(1 << m)
-    resolution_mha = float(resolution_ha * 1000.0)
-    accuracy_bound_mha = float(resolution_mha / 2.0)
-    accuracy_warning = None
-    if target_mha is not None:
-        if accuracy_bound_mha > target_mha + 1e-12:
-            accuracy_warning = (
-                f"requested n_eval={m} yields phase-bin accuracy bound {accuracy_bound_mha:.4f} mHa, "
-                f"above target_accuracy_mha={target_mha}; use n_eval>={min_n_eval_for_target}"
-            )
-        target_met = bool(accuracy_bound_mha <= target_mha + 1e-12)
-    else:
-        target_met = None
-        if accuracy_bound_mha > 1.6:
-            accuracy_warning = (
-                f"requested n_eval={m} yields phase-bin accuracy bound {accuracy_bound_mha:.4f} mHa, "
-                f"above the 1.6 mHa chemical-accuracy limit; use n_eval>={min_n_eval_chem}"
-            )
+    resolution_ha = resolution_mha / 1000.0
 
     def _energy_for_bits(bits: str) -> tuple[int, float, float]:
         clean = str(bits).replace(" ", "")[-m:]

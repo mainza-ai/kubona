@@ -23,6 +23,7 @@ type guidedKindSpec struct {
 	EvidenceClass        string         `json:"evidence_class"`
 	CostModel            string         `json:"cost_model"`
 	ClaimableRule        string         `json:"claimable_rule"`
+	ResultSchema         map[string]any `json:"result_schema,omitempty"`
 }
 
 func kindProps(fields map[string]any, required ...string) map[string]any {
@@ -292,6 +293,7 @@ func (s *Server) handleExperimentKinds(w http.ResponseWriter, r *http.Request) {
 			cost = "metered hardware capable: requires explicit backend, positive budget, caller jurisdictions and signed spend mandate; QPU spend gate unchanged"
 		}
 		kinds[kindIndex(kinds, k.Kind)].CostModel = cost
+		kinds[kindIndex(kinds, k.Kind)].ResultSchema = guidedResultSchema(k)
 	}
 	out := make([]guidedKindSpec, len(kinds))
 	copy(out, kinds)

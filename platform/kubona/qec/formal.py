@@ -266,6 +266,46 @@ def export_drat_distance_certificate(
     }
 
 
+def proof_tools_availability() -> dict[str, Any]:
+    """Report whether optional DRAT solver/checker binaries resolve locally.
+
+    Shared source for bridge health/availability reporting and
+    ``run_distance_certificate``. Absence is reported honestly with
+    remediation; no solver or proof is fabricated.
+    """
+    import shutil
+    from pathlib import Path
+
+    solver_path = shutil.which("cadical") or shutil.which("kissat")
+    checker_path = shutil.which("drat-trim")
+    solver_available = solver_path is not None
+    checker_available = checker_path is not None
+    available = solver_available and checker_available
+    missing: list[str] = []
+    if not solver_available:
+        missing.append("cadical or kissat")
+    if not checker_available:
+        missing.append("drat-trim")
+    remediation = ""
+    if not available:
+        remediation = (
+            "Install " + " and ".join(missing) + " on the bridge host/container "
+            "to enable machine proof verification; until then proofs remain obligation_only."
+        )
+    return {
+        "schema": "kubona.qec.proof_tools/v1",
+        "solver_available": solver_available,
+        "checker_available": checker_available,
+        "proof_verification_available": available,
+        "solver": Path(solver_path).name if solver_path else None,
+        "checker": Path(checker_path).name if checker_path else None,
+        "status": "available" if available else "solver_unavailable",
+        "required": ["cadical or kissat", "drat-trim"],
+        "missing": missing,
+        "remediation": remediation,
+    }
+
+
 def run_distance_certificate(
     bundle: dict[str, Any],
     *,
@@ -283,12 +323,15 @@ def run_distance_certificate(
     import tempfile
     from pathlib import Path
 
+    tools = proof_tools_availability()
     solver = shutil.which("cadical") or shutil.which("kissat")
     checker = shutil.which("drat-trim")
-    if not solver:
-        return {"ok": False, "status": "solver_unavailable", "error": "caDiCaL/Kissat not installed"}
-    if not checker:
-        return {"ok": False, "status": "solver_unavailable", "error": "drat-trim not installed"}
+    if not solver or not checker:
+        return {
+            "ok": False, "status": "solver_unavailable",
+            "error": "caDiCaL/Kissat not installed" if not solver else "drat-trim not installed",
+            "missing": tools["missing"], "remediation": tools["remediation"],
+        }
     cnf = bundle.get("dimacs_cnf")
     if not isinstance(cnf, str) or not cnf.strip():
         return {"ok": False, "status": "invalid_bundle", "error": "bundle carries no DIMACS CNF"}

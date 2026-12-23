@@ -1896,6 +1896,18 @@ export default function Home() {
 
       {/* Center stage */}
       <div className="flex-1 flex flex-col min-w-0 relative grid-bg">
+        {access?.mode === 'multi_lab' && (
+          <div
+            data-testid="active-lab-banner"
+            role="status"
+            className="flex items-center justify-between gap-3 px-4 py-1.5 bg-surface border-b border-border text-label text-label-secondary"
+          >
+            <span>
+              Active lab: <span className="font-code font-semibold text-text">{session?.tenant_id || 'no campaign selected'}</span>
+              {' '}— reads and writes stay tenant-scoped; switching campaigns can switch labs.
+            </span>
+          </div>
+        )}
         {access?.single_lab_mismatch && (
           <div
             data-testid="single-lab-mismatch-banner"
@@ -1946,6 +1958,7 @@ export default function Home() {
             session={session}
             statusText={runStatusText}
             mode={access?.mode}
+            labId={session?.tenant_id || ''}
             onOpenCampaigns={() => setShowCampaignMenu((value) => !value)}
             onOpenInspector={() => openInspector('details')}
             inspectorOpen={inspectorOpen}

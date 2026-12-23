@@ -1,6 +1,7 @@
 package qir
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -269,5 +270,53 @@ func TestQIRPreviewMetadataAndVersionRefusal(t *testing.T) {
 		if _, err := c.LowerToLLVM(bad); err == nil {
 			t.Fatalf("unsupported QASM lowering must refuse: %q", bad)
 		}
+	}
+}
+
+func TestQIRExplicitLLVMVerifierValidation(t *testing.T) {
+	dir := t.TempDir()
+	qasm := "OPENQASM 2.0; qreg q[2]; h q[0]; cx q[0], q[1];"
+	// opt-style verifier: succeeds only when explicitly configured.
+	okScript := dir + "/opt-ok"
+	if err := os.WriteFile(okScript, []byte("#!/bin/sh\ncat >/dev/null\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := &Compiler{QIRCoreBinaryPath: "/nonexistent/qir-core", LLVMVerifierPath: okScript}
+	summary, err := c.Analyze(qasm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !summary.LLVMValidated || !strings.Contains(summary.Validation, "LLVM verifier accepted") {
+		t.Fatalf("configured verifier success must set llvm_validated: %+v", summary)
+	}
+	if !summary.FallbackEstimate || !summary.PreviewEstimate {
+		t.Fatalf("fallback metrics must stay labeled as source-parsed: %+v", summary)
+	}
+	// Verifier refusal is fail-closed: llvm_validated false + reject note.
+	badScript := dir + "/opt-bad"
+	if err := os.WriteFile(badScript, []byte("#!/bin/sh\ncat >/dev/null\necho rejection >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cBad := &Compiler{QIRCoreBinaryPath: "/nonexistent/qir-core", LLVMVerifierPath: badScript}
+	badSummary, err := cBad.Analyze(qasm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if badSummary.LLVMValidated || !strings.Contains(badSummary.Validation, "rejected") {
+		t.Fatalf("verifier refusal must stay unvalidated: %+v", badSummary)
+	}
+	// llvm-as-style verifier emits bitcode and we record its SHA-256.
+	asScript := dir + "/llvm-as"
+	script := "#!/bin/sh\n# args: -o <path> -\nprintf 'BC\\x00\\x01' > \"$2\"\ncat >/dev/null\nexit 0\n"
+	if err := os.WriteFile(asScript, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cAs := &Compiler{QIRCoreBinaryPath: "/nonexistent/qir-core", LLVMVerifierPath: asScript}
+	asSummary, err := cAs.Analyze(qasm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !asSummary.LLVMValidated || len(asSummary.LLVMBitcodeSHA256) != 64 || !strings.Contains(asSummary.Validation, "llvm-as validated") {
+		t.Fatalf("llvm-as bitcode verification not recorded: %+v", asSummary)
 	}
 }

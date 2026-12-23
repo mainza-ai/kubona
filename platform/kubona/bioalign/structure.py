@@ -623,7 +623,11 @@ def apply_confidence_mask(chain: Chain, *, enabled: bool = True) -> tuple[Chain,
     if len(kept) < MIN_CHAIN_RESIDUES:
         return chain, {**info, "applied": False, "masked": 0,
                        "note": "mask would leave fewer than minimum residues; kept all"}
+    masked_indices = [i for i, keep in enumerate(mask) if not keep]
     info = {**info, "predicted": True, "requested": enabled,
-            "removed_residues": len(chain.residues) - len(kept)}
+            "removed_residues": len(chain.residues) - len(kept),
+            "masked_residue_count": len(masked_indices),
+            "masked_residue_indices": masked_indices[:64],
+            "masked_residue_labels": [chain.residues[i].label() for i in masked_indices][:64]}
     return Chain(chain_id=chain.chain_id, residues=kept, predicted=chain.predicted,
                  source_format=chain.source_format), info

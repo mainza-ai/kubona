@@ -104,9 +104,10 @@ export function Checkbox({
   className = '',
   ...props
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: string }) {
+  const id = useId();
   return (
-    <label className={`k-choice ${className}`.trim()}>
-      <input {...props} type="checkbox" className="k-choice-input" />
+    <label htmlFor={id} className={`k-choice ${className}`.trim()}>
+      <input {...props} id={id} type="checkbox" className="k-choice-input" />
       <span>{label}</span>
     </label>
   );
@@ -117,9 +118,10 @@ export function Toggle({
   className = '',
   ...props
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'role'> & { label: string }) {
+  const id = useId();
   return (
-    <label className={`k-choice k-toggle ${className}`.trim()}>
-      <input {...props} type="checkbox" role="switch" className="k-choice-input" />
+    <label htmlFor={id} className={`k-choice k-toggle ${className}`.trim()}>
+      <input {...props} id={id} type="checkbox" role="switch" className="k-choice-input" />
       <span className="k-toggle-track" aria-hidden="true" />
       <span>{label}</span>
     </label>

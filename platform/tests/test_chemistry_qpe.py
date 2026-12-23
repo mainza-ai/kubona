@@ -161,3 +161,50 @@ def test_qpe_resolution_advisor_warns_and_auto_selects_target(tmp_path, monkeypa
     for bad in (True, "1.0", 0.0, -1.0, float("nan"), float("inf"), 1001.0):
         res = run_qpe(spec, n_eval=10, target_accuracy_mha=bad)
         assert res["success"] is False and res["error_code"] == "invalid_problem", (bad, res)
+
+
+def test_qpe_preflight_returns_resolution_without_executing_circuit(tmp_path, monkeypatch):
+    pytest.importorskip("pyscf")
+    pytest.importorskip("qiskit")
+    pytest.importorskip("qiskit_aer")
+    pytest.importorskip("qiskit_nature")
+    pytest.importorskip("scipy")
+    monkeypatch.setenv("KUBONA_CHEMISTRY_ARTIFACT_DIR", str(tmp_path / "artifacts"))
+    spec = _h2_spec()
+
+    pre = run_qpe({**spec, "preflight": True}, n_eval=8, shots=128, seed=7)
+    assert pre["success"] is True and pre["ok"] is True, pre
+    assert pre["kind"] == "chemistry_qpe" and pre["preflight"] is True
+    assert pre["n_evaluation_qubits"] == 8
+    assert pre["evidence_class"] == "qpe_preflight_resolution_estimate"
+    assert pre["claimable"] is False and pre["measured"] is False and pre["hardware"] is False
+    assert "no QPE circuit was built or executed" in pre["limitations"]
+    assert "energy_estimate_hartree" not in pre
+    width = pre["phase_window_width"]
+    assert pre["resolution_mha"] == pytest.approx(width / 256.0 * 1000.0, rel=1e-9)
+    assert pre["accuracy_bound_mha"] == pytest.approx(pre["resolution_mha"] / 2.0)
+    assert pre["accuracy_bound_mha"] > 1.6
+    assert pre["meets_chemical_accuracy_resolution"] is False
+    assert pre["min_n_eval_for_chemical_accuracy"] >= 10
+    assert "use n_eval>=" in (pre["accuracy_warning"] or "")
+
+    auto = run_qpe({**spec, "preflight": True}, shots=128, seed=7, target_accuracy_mha=1.0)
+    assert auto["success"] is True, auto
+    assert auto["target_accuracy_mha"] == 1.0
+    assert auto["target_accuracy_met"] is True
+    assert auto["n_evaluation_qubits"] >= 10
+    assert auto["accuracy_bound_mha"] <= 1.0
+    assert auto["accuracy_warning"] is None
+
+    under = run_qpe({**spec, "preflight": True}, n_eval=8, shots=128, seed=7, target_accuracy_mha=1.0)
+    assert under["success"] is True and under["preflight"] is True, under
+    assert under["target_accuracy_met"] is False
+    assert under["min_n_eval_for_target_accuracy"] >= 10
+    assert "cannot meet" not in str(under)
+    assert "above target_accuracy_mha=1.0" in (under["accuracy_warning"] or "")
+    # Without preflight the execution path still refuses an under-resolved explicit n_eval.
+    refused = run_qpe(spec, n_eval=8, shots=128, seed=7, target_accuracy_mha=1.0)
+    assert refused["success"] is False and refused["error_code"] == "invalid_problem"
+
+    bad = run_qpe({**spec, "preflight": "yes"}, n_eval=8)
+    assert bad["success"] is False and bad["error_code"] == "invalid_problem"

@@ -1858,6 +1858,44 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                         result = {"success": False, "kind": "chemistry_worker_batch",
                                   "error": f"worker batch refused: {type(exc).__name__}: {exc}",
                                   "error_code": "invalid_problem"}
+            elif kind == "qec_proof_tools":
+                try:
+                    from kubona.qec.formal import proof_tools_availability
+                    tools = proof_tools_availability()
+                    result = {"success": True, "kind": "qec_proof_tools", **tools}
+                except Exception as exc:  # noqa: BLE001
+                    result = {"success": False, "kind": "qec_proof_tools",
+                              "error": f"proof tools probe failed: {type(exc).__name__}: {exc}",
+                              "error_code": "invalid_problem"}
+            elif kind == "qec_verify_drat_proof":
+                bundle = spec.get("bundle")
+                raw_timeout = spec.get("timeout_s", 30)
+                if not isinstance(bundle, dict) or not isinstance(bundle.get("dimacs_cnf"), str):
+                    result = {"success": False, "kind": "qec_verify_drat_proof",
+                              "error": "bundle with dimacs_cnf is required", "error_code": "invalid_problem"}
+                elif isinstance(raw_timeout, bool) or not isinstance(raw_timeout, (int, float)) or int(raw_timeout) < 1 or int(raw_timeout) > 120:
+                    result = {"success": False, "kind": "qec_verify_drat_proof",
+                              "error": "timeout_s must be an integer in [1,120]", "error_code": "invalid_problem"}
+                else:
+                    try:
+                        from kubona.qec.formal import run_distance_certificate
+                        check = run_distance_certificate(bundle, timeout_seconds=int(raw_timeout))
+                        result = {
+                            "success": True, "kind": "qec_verify_drat_proof",
+                            "proof_verified": bool(check.get("ok") is True),
+                            "status": str(check.get("status") or ("verified_unsat" if check.get("ok") else "unverified")),
+                            "proof_sha256": check.get("proof_sha256"),
+                            "trimmed_proof_sha256": check.get("trimmed_proof_sha256"),
+                            "cnf_sha256": check.get("cnf_sha256"),
+                            "solver": check.get("solver"),
+                            "checker": check.get("checker"),
+                            "error": check.get("error") or "",
+                            "limitations": "Proof verification runs the optional external CaDiCaL/Kissat + drat-trim toolchain; absence or rejection is never reported as verified.",
+                        }
+                    except Exception as exc:  # noqa: BLE001
+                        result = {"success": False, "kind": "qec_verify_drat_proof",
+                                  "error": f"proof verification failed: {type(exc).__name__}: {exc}",
+                                  "error_code": "invalid_problem"}
             elif kind == "chemistry_qpe":
                 from kubona.chemistry.qpe import run_qpe
                 result = run_qpe(
@@ -1865,6 +1903,8 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     n_eval=spec.get("n_eval"),
                     shots=int(spec.get("shots", 2048)),
                     seed=int(spec.get("seed", 7)),
+                    target_accuracy_mha=spec.get("target_accuracy_mha"),
+                    preflight=spec.get("preflight", False),
                     store=_chem_store(),
                 )
             elif kind == "chemistry_qse":

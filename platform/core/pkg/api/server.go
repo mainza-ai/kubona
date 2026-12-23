@@ -91,6 +91,9 @@ type Server struct {
 	skillStore          *skills.Store
 	skillStoreMu        sync.RWMutex
 	evalStore           evals.Store
+	evalRunsMu          sync.Mutex
+	evalRuns            map[string]*evalBootstrapRun
+	evalActiveRunID     string
 	memoryStore         *memory.HindsightStore
 	streamHub           *streamHub
 	streamHubMu         sync.Mutex
@@ -150,6 +153,10 @@ type Server struct {
 	// multi-megabyte artifacts; human-paced so a lab admin cannot queue a
 	// build loop. Signoff/deposit are operator-authenticated and not limited.
 	manuscriptLimiter *rateLimiter
+	// evalBootstrapLimiter paces operator-confirmed bounded eval starts; the
+	// active-run guard already prevents overlap and this bounds sequential
+	// restart loops against provider spend.
+	evalBootstrapLimiter *rateLimiter
 	// Publication build telemetry (scrape-time render; guarded by mu).
 	manuscriptMu           sync.Mutex
 	manuscriptBuilds       map[string]int64
@@ -446,6 +453,7 @@ func NewServer(
 		authLimiter:           namedRateFromEnv("auth", "KUBONA_RATE_AUTH", 5, 15),
 		codesignLimiter:       namedRateFromEnv("codesign", "KUBONA_RATE_CODESIGN", 1, 3),
 		manuscriptLimiter:     namedRateFromEnv("manuscript", "KUBONA_RATE_MANUSCRIPT", 0.5, 5),
+		evalBootstrapLimiter:  namedRateFromEnv("evalbootstrap", "KUBONA_RATE_EVALBOOTSTRAP", 0.1, 3),
 		manuscriptBuilds:      map[string]int64{},
 		authSessions:          newAuthSessionStore(l.DB()),
 		mux:                   http.NewServeMux(),
@@ -765,6 +773,7 @@ func (s *Server) registerRoutes() {
 	s.route("/api/skills/", s.requireOperatorBearer(s.handleSkillByID))
 	// B12: recorded decision-eval status for the model picker (scores only).
 	s.route("/api/evals/llm", s.handleEvalLLM)
+	s.route("/api/evals/llm/bootstrap", s.requireOperatorBearer(s.handleEvalBootstrap))
 	s.route("/api/research/capabilities", s.handleResearchCapabilities)
 	s.route("/api/research/run", s.requireBearer(s.handleResearchRun))
 	s.route("/api/research/lacuna", s.requireBearer(s.handleLiteratureSearch))
@@ -1458,6 +1467,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"ephemeral_signer_allowed": os.Getenv("KUBONA_ALLOW_EPHEMERAL_SIGNER") == "1",
 			"bridge_connected":         s.bridgeClient() != nil,
 		},
+		"dependency_graph": s.dependencyReadiness(),
 		"config": map[string]any{
 			"required_env":      []string{"KUBONA_CONTRACTS_DIR", "KUBONA_ARTIFACTS_DIR"},
 			"contracts_dir_env": strings.TrimSpace(os.Getenv("KUBONA_CONTRACTS_DIR")),
@@ -6701,8 +6711,12 @@ func (s *Server) handleChemistryADMET(w http.ResponseWriter, r *http.Request) {
 	// the local rail via fallback inside admetViaBridge's false path.
 	if parsed, ok := s.admetViaBridge(r.Context(), smiles); ok {
 		if _, hasErr := parsed["error"]; !hasErr {
+			parsed["success"] = true
+			parsed["kind"] = "chemistry_admet"
+			parsed["schema_version"] = "kubona.chemistry.admet/v1"
 			parsed["defaulted_smiles"] = defaultedSmiles
 			parsed["evaluated_by"] = "bridge"
+			decorateChemistryEnvelope(parsed, "heuristic_admet_profile", "Heuristic molecular-property profile (RDKit/empirical models); not measured experimental ADMET and not a biological claim.")
 			s.ledger.AppendEvent("system", "molecular_admet_profiled", map[string]any{
 				"smiles":    smiles,
 				"mw":        parsed["molecular_weight"],
@@ -6736,8 +6750,12 @@ except Exception as e:
 	}
 	if json.Unmarshal(cleanOut, &parsed) == nil {
 		if _, hasErr := parsed["error"]; !hasErr {
+			parsed["success"] = true
+			parsed["kind"] = "chemistry_admet"
+			parsed["schema_version"] = "kubona.chemistry.admet/v1"
 			parsed["defaulted_smiles"] = defaultedSmiles
 			parsed["evaluated_by"] = pyBin
+			decorateChemistryEnvelope(parsed, "heuristic_admet_profile", "Heuristic molecular-property profile (RDKit/empirical models); not measured experimental ADMET and not a biological claim.")
 			s.ledger.AppendEvent("system", "molecular_admet_profiled", map[string]any{
 				"smiles":    smiles,
 				"mw":        parsed["molecular_weight"],

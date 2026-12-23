@@ -225,13 +225,30 @@
             }
           },
           "n_eval": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 12,
+            "description": "Number of QPE evaluation qubits (phase resolution window_width/2^n_eval)."
           },
           "shots": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 128,
+            "maximum": 50000,
+            "description": "Aer simulator shots for the QPE circuit."
           },
           "seed": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Deterministic Aer/transpiler seed."
+          },
+          "target_accuracy_mha": {
+            "type": "number",
+            "minimum": 0.01,
+            "maximum": 1000,
+            "description": "Worst-case phase-bin accuracy target in mHa; when n_eval is omitted the backend auto-selects the minimum n_eval meeting it and refuses an explicitly under-resolved n_eval."
+          },
+          "preflight": {
+            "type": "boolean",
+            "description": "When true compute only the certified Gershgorin phase-window resolution/accuracy advisor (no circuit execution, no energy estimate, claimable=false)."
           }
         },
         "required": [

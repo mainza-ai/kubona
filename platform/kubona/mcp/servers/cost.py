@@ -8,6 +8,8 @@ session_burn_rate (real-time telemetry), quote_payment / verify_payment
 
 from __future__ import annotations
 
+from typing import Any
+
 import asyncio
 import threading
 
@@ -38,7 +40,7 @@ _quotes: dict[str, float] = {}
 _quotes_lock = threading.Lock()
 
 
-def create_session(name: str, owner: str, budget_ceiling_usd: float | None = None) -> dict:
+def create_session(name: str, owner: str, budget_ceiling_usd: float | None = None) -> dict[str, Any]:
     """Open a session with a hard budget ceiling (None = default ceiling).
 
     Plane discipline (E-01): when the authoritative Go plane is configured the
@@ -58,7 +60,7 @@ def create_session(name: str, owner: str, budget_ceiling_usd: float | None = Non
 
 
 def estimate_cost(circuit_qasm: str, provider: str = "local-simulator", shots: int = 1024,
-                  session_id: str | None = None) -> dict:
+                  session_id: str | None = None) -> dict[str, Any]:
     """Estimate cost + pre-flight verdict against a session's ceiling."""
     circuit = parse_qasm2(circuit_qasm)
     capability = load_provider(provider)
@@ -88,14 +90,14 @@ def estimate_cost(circuit_qasm: str, provider: str = "local-simulator", shots: i
             "estimate": est}
 
 
-def _go_approval_event(action: str, payload: dict) -> dict:
+def _go_approval_event(action: str, payload: dict) -> dict[str, Any]:
     rec = go_plane.write_record("mcp_approval", {"action": action, **payload})
     if not rec.get("ok"):
         return rec
     return rec
 
 
-def request_approval(session_id: str, amount_usd: float, reason: str) -> dict:
+def request_approval(session_id: str, amount_usd: float, reason: str) -> dict[str, Any]:
     if go_plane.resolve_plane() == go_plane.PLANE_GO:
         found = go_plane.get_session(session_id)
         if not found.get("ok"):
@@ -114,7 +116,7 @@ def request_approval(session_id: str, amount_usd: float, reason: str) -> dict:
     return {"ok": True, "approval_id": a.approval_id, "state": a.state}
 
 
-def hold_approval(approval_id: str, reviewer: str = "operator") -> dict:
+def hold_approval(approval_id: str, reviewer: str = "operator") -> dict[str, Any]:
     if go_plane.resolve_plane() == go_plane.PLANE_GO:
         rec = _go_approval_event("held", {"approval_id": approval_id, "reviewer": reviewer, "state": "held"})
         if not rec.get("ok"):
@@ -126,7 +128,7 @@ def hold_approval(approval_id: str, reviewer: str = "operator") -> dict:
 
 
 def approve_approval(approval_id: str, reviewer: str = "operator", note: str | None = None,
-                     tenant_id: str = "", job_hash: str = "") -> dict:
+                     tenant_id: str = "", job_hash: str = "") -> dict[str, Any]:
     """Approve a held/requested approval. tenant_id + job_hash are required
     (the mandate binds them); the operator key comes from
     KUBONA_OPERATOR_PRIVKEY_HEX — unset refuses instead of minting
@@ -154,7 +156,7 @@ def approve_approval(approval_id: str, reviewer: str = "operator", note: str | N
     return {"ok": True, "approval_id": a.approval_id, "state": a.state}
 
 
-def reject_approval(approval_id: str, reviewer: str = "operator", note: str = "") -> dict:
+def reject_approval(approval_id: str, reviewer: str = "operator", note: str = "") -> dict[str, Any]:
     if go_plane.resolve_plane() == go_plane.PLANE_GO:
         rec = _go_approval_event("rejected", {"approval_id": approval_id, "reviewer": reviewer,
                                               "note": note, "state": "rejected"})
@@ -166,7 +168,7 @@ def reject_approval(approval_id: str, reviewer: str = "operator", note: str = ""
     return {"ok": True, "approval_id": a.approval_id, "state": a.state}
 
 
-def session_burn_rate(session_id: str) -> dict:
+def session_burn_rate(session_id: str) -> dict[str, Any]:
     if go_plane.resolve_plane() == go_plane.PLANE_GO:
         return go_plane.session_burn_rate(session_id)
     try:
@@ -176,7 +178,7 @@ def session_burn_rate(session_id: str) -> dict:
         return {"ok": False, "error": f"unknown session_id {session_id!r}"}
 
 
-def quote_payment(session_id: str, amount_usd: float) -> dict:
+def quote_payment(session_id: str, amount_usd: float) -> dict[str, Any]:
     if go_plane.resolve_plane() == go_plane.PLANE_GO:
         found = go_plane.get_session(session_id)
         if not found.get("ok"):
@@ -196,7 +198,7 @@ def quote_payment(session_id: str, amount_usd: float) -> dict:
     return {"ok": True, **quote.to_dict()}
 
 
-def verify_payment(session_id: str, proof: str, amount_usd: float) -> dict:
+def verify_payment(session_id: str, proof: str, amount_usd: float) -> dict[str, Any]:
     if go_plane.resolve_plane() == go_plane.PLANE_GO:
         found = go_plane.get_session(session_id)
         if not found.get("ok"):
@@ -229,7 +231,7 @@ def codesign_rerun(
     max_tokens_per_step: int = 512,
     max_usd: float = 0.0,
     request_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Run the governed circuit-proposal rerun through the Go API.
 
     This is the scoped agent rail for C5b: the MCP server never holds an LLM
@@ -315,7 +317,7 @@ def _codesign_api_call(
     *,
     require_token: bool = False,
     timeout: int = 120,
-) -> dict:
+) -> dict[str, Any]:
     """Shared HTTP helper for Codesign MCP tools talking to kubonad."""
     import json
     import os
@@ -350,7 +352,7 @@ def _codesign_api_call(
     return out
 
 
-def codesign_spec(spec_kind: str = "and2") -> dict:
+def codesign_spec(spec_kind: str = "and2") -> dict[str, Any]:
     """Return metadata and supported kinds for a Kickmix circuit specification."""
     from kubona.codesign.specs import NAMED_KINDS, build_spec
 
@@ -381,7 +383,7 @@ def codesign_evaluate(
     num_tests: int = 64,
     kappa: int = 1,
     seed: int = 7,
-) -> dict:
+) -> dict[str, Any]:
     """Evaluate a Kickmix circuit artifact via kubonad; receipts in SQLite when session_id is set."""
     if not spec_kind.strip():
         return {"ok": False, "error": "spec_kind is required"}
@@ -399,14 +401,14 @@ def codesign_evaluate(
     return _codesign_api_call("POST", "/api/codesign/evaluate", payload, require_token=bool(session_id.strip()))
 
 
-def codesign_frontier(entries: list, kappa: int = 1) -> dict:
+def codesign_frontier(entries: list, kappa: int = 1) -> dict[str, Any]:
     """Score a batch of circuit metrics onto the MAP-Elites and Pareto frontiers."""
     if not isinstance(entries, list) or not entries:
         return {"ok": False, "error": "entries must be a non-empty list"}
     return _codesign_api_call("POST", "/api/codesign/frontier", {"entries": entries, "kappa": kappa})
 
 
-def codesign_verify(session_id: str, run_id: str) -> dict:
+def codesign_verify(session_id: str, run_id: str) -> dict[str, Any]:
     """Fetch a persisted session-scoped codesign run receipt and its verification details."""
     import urllib.parse
 
@@ -425,7 +427,7 @@ def codesign_claim(
     baseline_run_id: str,
     repro_run_id: str,
     held_out_run_id: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Register a server-derived circuit discovery claim (C0-C7) from session-owned codesign runs."""
     if not all(x.strip() for x in (session_id, claim_id, code_name, eval_run_id, baseline_run_id, repro_run_id)):
         return {

@@ -6,6 +6,8 @@ uses network; secret-shaped findings are redacted by the scanner.
 """
 from __future__ import annotations
 
+from typing import Any
+
 import json
 
 from mcp.server.mcpserver import MCPServer
@@ -28,7 +30,7 @@ mcp = MCPServer(
 )
 
 
-def scan_repo(path: str, archive: bool = False, max_files: int = 500) -> dict:
+def scan_repo(path: str, archive: bool = False, max_files: int = 500) -> dict[str, Any]:
     """Advisory read-only crypto audit of a local directory or archive.
 
     Does not modify or execute scanned content; evidence is redacted. Returns
@@ -49,7 +51,7 @@ def scan_repo(path: str, archive: bool = False, max_files: int = 500) -> dict:
 
 
 def verify_report(report_text: str, signature_text: str,
-                  ed25519_pubkey_hex: str, mldsa65_pubkey_hex: str) -> dict:
+                  ed25519_pubkey_hex: str, mldsa65_pubkey_hex: str) -> dict[str, Any]:
     """Verify a dual-signed report against raw public keys."""
     import base64
     try:
@@ -65,7 +67,7 @@ def verify_report(report_text: str, signature_text: str,
         _ = base64
 
 
-def policy_summary() -> dict:
+def policy_summary() -> dict[str, Any]:
     """Return the crypto policy digest and approved/forbidden sets."""
     try:
         pack = json.loads(POLICY_PACK_PATH.read_text())
@@ -84,7 +86,7 @@ def policy_summary() -> dict:
     }
 
 
-def export_cbom() -> dict:
+def export_cbom() -> dict[str, Any]:
     """Return the tracked CycloneDX CBOM with digest and count."""
     try:
         return _export_cbom()
@@ -92,7 +94,7 @@ def export_cbom() -> dict:
         return {"ok": False, "error": str(e)}
 
 
-def explain_finding(finding: dict, include_local_llm: bool = False) -> dict:
+def explain_finding(finding: dict, include_local_llm: bool = False) -> dict[str, Any]:
     """Explain one finding; optional local-LLM enrichment is opt-in."""
     try:
         return _explain_finding(finding, include_llm=include_local_llm)

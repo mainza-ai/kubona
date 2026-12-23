@@ -335,6 +335,10 @@ def test_pipeline_masks_predicted_confidence_in_result():
     assert meta["residues_considered"] < n
     assert meta["confidence_mask"]["applied"] is True
     assert meta["confidence_mask"]["masked"] > 0
+    assert meta["confidence_mask"]["masked_residue_count"] == meta["confidence_mask"]["masked"]
+    assert len(meta["confidence_mask"]["masked_residue_labels"]) == min(64, meta["confidence_mask"]["masked"])
+    assert all(isinstance(label, str) and label for label in meta["confidence_mask"]["masked_residue_labels"])
+    assert len(meta["confidence_mask"]["masked_residue_indices"]) == len(meta["confidence_mask"]["masked_residue_labels"])
     assert res["hits"][0]["query_confidence_masked"] > 0
     disabled = run_bio_align({
         "kind": "bio_align", "mode": "align",

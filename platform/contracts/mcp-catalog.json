@@ -1,6 +1,6 @@
 {
   "generated_by": "KUBONA_UPDATE_CATALOG=1 pytest platform/tests/test_mcp_catalog.py",
-  "digest": "1ec6e24c76764511f531c60aa3daf8f7f33d6d56fbd71de8d11abd36190d8b94",
+  "digest": "3a0baba38d2fe0577a8e894b287911327d0f2de3331f82ae00171257c883013e",
   "tools": [
     {
       "name": "compile_circuit",
@@ -48,6 +48,11 @@
         "title": "compile_circuitArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "compile_circuitDictOutput",
+        "type": "object"
+      },
       "server": "compiler",
       "verdict": "keep",
       "trust_property": "Pass portfolio with per-pass equivalence evidence + chained compile receipt",
@@ -73,6 +78,11 @@
         "title": "lower_circuitArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "lower_circuitDictOutput",
+        "type": "object"
+      },
       "server": "compiler",
       "verdict": "keep",
       "trust_property": "Pinned-toolchain reference lowering; same boundary as transpile (parse refuses, never guesses)",
@@ -96,6 +106,11 @@
           "circuit_qasm"
         ],
         "title": "transpile_circuitArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "transpile_circuitDictOutput",
         "type": "object"
       },
       "server": "compiler",
@@ -148,6 +163,11 @@
         "title": "kill_loopArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "kill_loopDictOutput",
+        "type": "object"
+      },
       "server": "control",
       "verdict": "keep",
       "trust_property": "Operator override authority (control:override scope)",
@@ -190,6 +210,11 @@
           }
         },
         "title": "list_loopsArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "list_loopsDictOutput",
         "type": "object"
       },
       "server": "control",
@@ -241,6 +266,11 @@
         "title": "loop_statusArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "loop_statusDictOutput",
+        "type": "object"
+      },
       "server": "control",
       "verdict": "keep",
       "trust_property": "Tenant-scoped supervised-state read",
@@ -289,6 +319,11 @@
           "loop_id"
         ],
         "title": "pause_loopArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "pause_loopDictOutput",
         "type": "object"
       },
       "server": "control",
@@ -352,6 +387,11 @@
         "title": "register_loopArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "register_loopDictOutput",
+        "type": "object"
+      },
       "server": "control",
       "verdict": "keep",
       "trust_property": "Binds loop to session+tenant label (isolation root for all later overrides)",
@@ -402,6 +442,11 @@
         "title": "resume_loopArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "resume_loopDictOutput",
+        "type": "object"
+      },
       "server": "control",
       "verdict": "keep",
       "trust_property": "Operator override authority (control:override scope)",
@@ -431,6 +476,11 @@
           "step_desc"
         ],
         "title": "step_loopArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "step_loopDictOutput",
         "type": "object"
       },
       "server": "control",
@@ -483,6 +533,11 @@
           "approval_id"
         ],
         "title": "approve_approvalArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "approve_approvalDictOutput",
         "type": "object"
       },
       "server": "cost",
@@ -541,6 +596,11 @@
         "title": "codesign_claimArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "codesign_claimDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Server-derived C0-C7 circuit claim from session-owned exhaustive (eps=0) codesign_runs; Ed25519 sign-off requires commissioned admin/reviewer key.",
@@ -594,6 +654,11 @@
         "title": "codesign_evaluateArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "codesign_evaluateDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Deterministic Kickmix evaluation via kubonad; session-scoped SQLite receipt when session_id is supplied.",
@@ -624,6 +689,11 @@
           "entries"
         ],
         "title": "codesign_frontierArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "codesign_frontierDictOutput",
         "type": "object"
       },
       "server": "cost",
@@ -702,6 +772,11 @@
         "title": "codesign_rerunArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "codesign_rerunDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Governed Go rerun: session-scoped bearer auth, request_id idempotency, step/token/time/USD bounds, sealed trial; the MCP server holds no LLM key.",
@@ -734,6 +809,11 @@
         "title": "codesign_specArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "codesign_specDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Pure local specification lookup; no spend, no external network.",
@@ -760,6 +840,11 @@
           "run_id"
         ],
         "title": "codesign_verifyArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "codesign_verifyDictOutput",
         "type": "object"
       },
       "server": "cost",
@@ -803,6 +888,11 @@
           "owner"
         ],
         "title": "create_sessionArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "create_sessionDictOutput",
         "type": "object"
       },
       "server": "cost",
@@ -852,6 +942,11 @@
         "title": "estimate_costArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "estimate_costDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Priced pre-flight verdict against session ceiling (heuristic-labeled, never silent)",
@@ -883,6 +978,11 @@
         "title": "hold_approvalArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "hold_approvalDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Staged review state (prevents double-decision races)",
@@ -912,6 +1012,11 @@
           "amount_usd"
         ],
         "title": "quote_paymentArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "quote_paymentDictOutput",
         "type": "object"
       },
       "server": "cost",
@@ -950,6 +1055,11 @@
         "title": "reject_approvalArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "reject_approvalDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Refusal with reason (auditable no)",
@@ -986,6 +1096,11 @@
         "title": "request_approvalArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "request_approvalDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Opens the staged approval workflow with ledger trail",
@@ -1010,6 +1125,11 @@
           "session_id"
         ],
         "title": "session_burn_rateArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "session_burn_rateDictOutput",
         "type": "object"
       },
       "server": "cost",
@@ -1047,6 +1167,11 @@
         "title": "verify_paymentArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "verify_paymentDictOutput",
+        "type": "object"
+      },
       "server": "cost",
       "verdict": "keep",
       "trust_property": "Settles against stored quote only (no quote or amount mismatch refuses)",
@@ -1079,6 +1204,11 @@
         "title": "explain_findingArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "explain_findingDictOutput",
+        "type": "object"
+      },
       "server": "crypto_audit",
       "verdict": "keep",
       "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes (optional local-LLM explanation is opt-in and fallback-safe)",
@@ -1095,6 +1225,11 @@
         "title": "export_cbomArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "export_cbomDictOutput",
+        "type": "object"
+      },
       "server": "crypto_audit",
       "verdict": "keep",
       "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes (optional local-LLM explanation is opt-in and fallback-safe)",
@@ -1109,6 +1244,11 @@
       "inputSchema": {
         "properties": {},
         "title": "policy_summaryArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "policy_summaryDictOutput",
         "type": "object"
       },
       "server": "crypto_audit",
@@ -1143,6 +1283,11 @@
           "path"
         ],
         "title": "scan_repoArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "scan_repoDictOutput",
         "type": "object"
       },
       "server": "crypto_audit",
@@ -1184,6 +1329,11 @@
         "title": "verify_reportArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "verify_reportDictOutput",
+        "type": "object"
+      },
       "server": "crypto_audit",
       "verdict": "keep",
       "trust_property": "Advisory deterministic read-only crypto audit; redacted evidence, explicit coverage gaps, no execution/network/writes (optional local-LLM explanation is opt-in and fallback-safe)",
@@ -1219,6 +1369,11 @@
           "job_id"
         ],
         "title": "cancel_jobArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "cancel_jobDictOutput",
         "type": "object"
       },
       "server": "execution",
@@ -1260,6 +1415,11 @@
         "title": "close_sessionArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "close_sessionDictOutput",
+        "type": "object"
+      },
       "server": "execution",
       "verdict": "keep",
       "trust_property": "Terminal lifecycle close (releases holds)",
@@ -1296,6 +1456,11 @@
           "job_id"
         ],
         "title": "get_job_statusArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "get_job_statusDictOutput",
         "type": "object"
       },
       "server": "execution",
@@ -1336,6 +1501,11 @@
         "title": "get_resultArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "get_resultDictOutput",
+        "type": "object"
+      },
       "server": "execution",
       "verdict": "keep",
       "trust_property": "Continuation read (async jobs are blind without it)",
@@ -1351,6 +1521,11 @@
       "inputSchema": {
         "properties": {},
         "title": "list_provider_registryArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "list_provider_registryDictOutput",
         "type": "object"
       },
       "server": "execution",
@@ -1397,6 +1572,11 @@
         "title": "run_zne_jobArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_zne_jobDictOutput",
+        "type": "object"
+      },
       "server": "execution",
       "verdict": "keep",
       "trust_property": "Metered mitigation execution (unitary folding + Richardson) with spend binding",
@@ -1439,6 +1619,11 @@
           "session_id"
         ],
         "title": "session_statusArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "session_statusDictOutput",
         "type": "object"
       },
       "server": "execution",
@@ -1599,6 +1784,11 @@
           "circuit_qasm"
         ],
         "title": "submit_jobArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "submit_jobDictOutput",
         "type": "object"
       },
       "server": "execution",
@@ -1765,6 +1955,11 @@
           "qubo_matrix"
         ],
         "title": "submit_qubo_jobArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "submit_qubo_jobDictOutput",
         "type": "object"
       },
       "server": "execution",
@@ -2145,6 +2340,11 @@
         "title": "query_recordsArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "query_recordsDictOutput",
+        "type": "object"
+      },
       "server": "provenance",
       "verdict": "keep",
       "trust_property": "Label-scoped reads (tenant isolation at read time)",
@@ -2198,6 +2398,11 @@
           "payload"
         ],
         "title": "write_recordArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "write_recordDictOutput",
         "type": "object"
       },
       "server": "provenance",
@@ -2272,6 +2477,11 @@
         "title": "audit_chemistry_circuitArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "audit_chemistry_circuitDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Adversarial static audit only: unitary QASM directive refusals, spectral bounds, classical anchor match, and claim consistency; no QPU execution",
@@ -2313,6 +2523,11 @@
           "problem"
         ],
         "title": "build_chemistry_publicationArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "build_chemistry_publicationDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -2361,6 +2576,11 @@
           "points"
         ],
         "title": "check_active_space_consistencyArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "check_active_space_consistencyDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -2424,6 +2644,11 @@
           "qpu_seconds_per_shot"
         ],
         "title": "compare_chemistry_costArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "compare_chemistry_costDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -2502,6 +2727,11 @@
         "title": "estimate_chemistry_resourcesArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "estimate_chemistry_resourcesDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Classical-only QPE/VQE/SQD resource estimator with explicit formulas/assumptions; estimate_only=true, never a hardware result",
@@ -2543,6 +2773,11 @@
           "problem"
         ],
         "title": "export_chemistryArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "export_chemistryDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -2618,6 +2853,11 @@
         "title": "fit_chemistry_mlipArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "fit_chemistry_mlipDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Pure-NumPy GraphMLIP advisory screening; validated graphs; no Torch/network; anchored=false until reference energies provided",
@@ -2669,6 +2909,11 @@
           }
         },
         "title": "get_chemistry_bundleArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "get_chemistry_bundleDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -2740,6 +2985,11 @@
         "title": "get_classical_anchorArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "get_classical_anchorDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bridge-backed PySCF RHF/FCI anchor read; fails closed when kubonad or bridge is unavailable (never invents energies).",
@@ -2771,6 +3021,11 @@
         "title": "get_research_graphArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "get_research_graphDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Byte-budgeted, resumable (since_seq) read-only session research graph summary.",
@@ -2796,6 +3051,11 @@
           "session_id"
         ],
         "title": "get_session_autonomyArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "get_session_autonomyDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -2825,6 +3085,11 @@
         "title": "list_hypothesesArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "list_hypothesesDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Read-only session hypothesis & Elo tournament listing.",
@@ -2850,6 +3115,11 @@
           "goal"
         ],
         "title": "plan_discoveryArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "plan_discoveryDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -2909,6 +3179,11 @@
         "title": "propose_hypothesisArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "propose_hypothesisDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Persists a candidate hypothesis into the session ledger; evidence-gated before collapse.",
@@ -2952,6 +3227,11 @@
         "title": "recall_memoryArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "recall_memoryDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Tenant- and session-scoped hybrid lexical+semantic memory read.",
@@ -2978,6 +3258,11 @@
           "recorded_result"
         ],
         "title": "replay_chemistry_resultArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "replay_chemistry_resultDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3019,6 +3304,11 @@
           "content"
         ],
         "title": "retain_memoryArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "retain_memoryDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3072,6 +3362,11 @@
           "ligand_smiles"
         ],
         "title": "run_chem_bio_leadArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chem_bio_leadDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3161,6 +3456,11 @@
         "title": "run_chemistry_aimdArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chemistry_aimdDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bounded gas-phase NVE/Langevin AIMD (RHF/ROHF, adiabatic TDA/TDHF, or closed-shell singlet SA-CASSCF FSSH surface hopping with derivative couplings/ETFs and energy-conserving hops, optional deterministic multi-trajectory ensemble <=8 and Langevin thermostat; classic simulation only, claimable=false).",
@@ -3198,6 +3498,11 @@
         "title": "run_chemistry_harnessArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chemistry_harnessDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bounded deterministic DraftPlan DAG (<=3 stages, closed actions), plan-hash drift refusal, safety screen, provenance aggregation; zero LLM calls/QPU spend",
@@ -3223,6 +3528,11 @@
           "problem"
         ],
         "title": "run_chemistry_nmrArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chemistry_nmrDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3252,6 +3562,11 @@
         "title": "run_chemistry_pbc_dftArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chemistry_pbc_dftDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bounded k-point periodic Gaussian-basis DFT/HF band gap (closed-shell, <=6 atoms, <=16 k-points; not plane-wave); claimable=false.",
@@ -3277,6 +3592,11 @@
           "spec"
         ],
         "title": "run_chemistry_plane_wave_dftArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chemistry_plane_wave_dftDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3321,6 +3641,11 @@
         "title": "run_chemistry_qpeArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chemistry_qpeDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Executable bounded active-space QPE circuit simulation (<=4 system qubits, <=12 evaluation qubits, Gershgorin phase window, exact unitary synthesis + Aer); simulator only, claimable=false.",
@@ -3361,6 +3686,11 @@
           "problem"
         ],
         "title": "run_chemistry_qseArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chemistry_qseDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3413,6 +3743,11 @@
         "title": "run_chemistry_worker_batchArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_chemistry_worker_batchDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bounded chemistry active-space worker batch (<=16 requests, <=8 local subprocess/HPC-command workers, timeout/byte caps) plus optional distributed matrix-free Lanczos row-block diagonalization; fail-closed transport; no hardware claim.",
@@ -3448,6 +3783,11 @@
           "problem"
         ],
         "title": "run_classical_challengerArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_classical_challengerDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3503,6 +3843,11 @@
           "steps"
         ],
         "title": "run_discoveryArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_discoveryDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3570,6 +3915,11 @@
           "kind"
         ],
         "title": "run_experimentArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_experimentDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3650,6 +4000,11 @@
         "title": "run_fragment_embeddingArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_fragment_embeddingDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Fragment-localized Boys embedding CASCI/CCSD or closed-shell/open-shell single-/multi-fragment DMET (one-shot/self-consistent; FCI/CCSD closed-shell, exact spin-orbital FCI open-shell; democratic energy; bounded caps; PCM DMET absent).",
@@ -3719,6 +4074,11 @@
         "title": "run_qec_chemistryArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_qec_chemistryDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Stim repetition-code logical-vs-physical energy simulation; offline simulation only, claimable=false, no hardware claim",
@@ -3781,6 +4141,11 @@
         "title": "run_skqdArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_skqdDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bounded offline circuit-level SKQD (<=8 qubits, <=512 Pauli terms, Lie-Trotter time evolution from HF + S-CORE diagonalization) with explicit CASCI anchor and measured/hardware/claimable semantics; simulator only",
@@ -3840,6 +4205,11 @@
         "title": "run_sqdriftArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_sqdriftDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Bounded SqDRIFT stochastic compilation trajectory sampling; explicit steps/seed/exact reference, no hardware/claimable claim",
@@ -3872,6 +4242,11 @@
         "title": "run_vibrational_analysisArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "run_vibrational_analysisDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Harmonic finite-difference RHF/ROHF Hessian for 2-3 atoms; gas phase; imaginary modes reported; no anharmonic/experiment claim",
@@ -3901,6 +4276,11 @@
           "text"
         ],
         "title": "screen_chemistry_safetyArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "screen_chemistry_safetyDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3937,6 +4317,11 @@
           "problem"
         ],
         "title": "select_active_spaceArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "select_active_spaceDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -3984,6 +4369,11 @@
         "title": "verify_chemistry_publicationArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "verify_chemistry_publicationDictOutput",
+        "type": "object"
+      },
       "server": "science",
       "verdict": "keep",
       "trust_property": "Verifies deterministic chemistry publication bundles and detached dual Ed25519+ML-DSA-65 signed envelopes; refuses tamper/invalid signatures.",
@@ -4013,6 +4403,11 @@
           "manuscript_id"
         ],
         "title": "verify_manuscriptArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "verify_manuscriptDictOutput",
         "type": "object"
       },
       "server": "science",
@@ -4068,6 +4463,11 @@
         "title": "world_anchorArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "world_anchorDictOutput",
+        "type": "object"
+      },
       "server": "world",
       "verdict": "keep",
       "trust_property": "Evidence-gated writes; annotation-only, no spend, no self-mint",
@@ -4110,6 +4510,11 @@
           "intent"
         ],
         "title": "world_gazeArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "world_gazeDictOutput",
         "type": "object"
       },
       "server": "world",
@@ -4155,6 +4560,11 @@
         "title": "world_handoffArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "world_handoffDictOutput",
+        "type": "object"
+      },
       "server": "world",
       "verdict": "keep",
       "trust_property": "Peer+pose-required handoff sealed as annotation",
@@ -4185,6 +4595,11 @@
           "session_id"
         ],
         "title": "world_lookArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "world_lookDictOutput",
         "type": "object"
       },
       "server": "world",
@@ -4221,6 +4636,11 @@
         "title": "world_probeArguments",
         "type": "object"
       },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "world_probeDictOutput",
+        "type": "object"
+      },
       "server": "world",
       "verdict": "keep",
       "trust_property": "Estimate-only; never executes, reserves, or spends",
@@ -4248,6 +4668,11 @@
           "session_id"
         ],
         "title": "world_replayArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "world_replayDictOutput",
         "type": "object"
       },
       "server": "world",
@@ -4283,6 +4708,11 @@
           "reason"
         ],
         "title": "world_summonArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "additionalProperties": true,
+        "title": "world_summonDictOutput",
         "type": "object"
       },
       "server": "world",

@@ -53,6 +53,7 @@ class KubonaGateway:
         policy: PolicyEngine | None = None,
         ledger=None,
         audit_path=None,
+        audit_link: Callable[[dict], dict] | None = None,
     ):
         self.auth = auth or DevAuthProvider()
         self.transport = transport or InProcessTransport({})
@@ -63,6 +64,7 @@ class KubonaGateway:
         self._approval: dict[str, ApprovalPacketBuilder] = {}
         self._approval_secret: bytes | None = None
         self._audit_path = audit_path  # optional persistent JSONL audit export
+        self._audit_link = audit_link  # optional authoritative ledger-link sink
         nonce_path = None
         if audit_path is not None:
             from pathlib import Path as _Path
@@ -208,13 +210,48 @@ class KubonaGateway:
                 return self._resolve_approval(sub, server, tool, args, tools[tool],
                                               approval_response, request_state)
         result = tools[tool](**args)
+        import uuid as _uuid
         entry = {
+            "call_id": _uuid.uuid4().hex,
             "server": server, "tool": tool, "args_keys": sorted(args),
             "sub": principal.sub if principal else "anon",
             "tenant": caller["tenant"] if caller is not None else "ambient",
         }
         if principal is not None and getattr(principal, "principal_id", ""):
             entry["principal_id"] = principal.principal_id
+        # Link the gateway audit record to the authoritative Go hash-chained
+        # ledger when the Go plane is active (or an explicit link sink was
+        # injected). The call result is already computed; a failed link is
+        # never hidden (counter + explicit ledger_error) but cannot corrupt
+        # the already-executed tool result.
+        link = self._audit_link
+        if link is None:
+            from kubona.mcp import go_plane as _gp
+            if _gp.resolve_plane() == _gp.PLANE_GO:
+                def link(payload):
+                    return _gp.write_record("mcp_tool_call", payload, "public")
+        if link is not None:
+            try:
+                linked = link({
+                    "call_id": entry["call_id"], "server": server, "tool": tool,
+                    "args_keys": sorted(args), "sub": entry["sub"], "tenant": entry["tenant"],
+                    **({"principal_id": entry["principal_id"]} if "principal_id" in entry else {}),
+                })
+                if isinstance(linked, dict) and linked.get("ok"):
+                    if linked.get("record_hash"):
+                        entry["ledger_record_hash"] = str(linked.get("record_hash"))[:128]
+                    if linked.get("record_id"):
+                        entry["ledger_record_id"] = str(linked.get("record_id"))[:128]
+                    if linked.get("event_id") is not None:
+                        entry["ledger_event_id"] = linked.get("event_id")
+                else:
+                    err = linked.get("error") if isinstance(linked, dict) else "unparseable link response"
+                    entry["ledger_error"] = str(err or "ledger link refused")[:240]
+                    self._audit_failures += 1
+                    logger.warning("kubona gateway ledger audit link refused: %s", entry["ledger_error"])
+            except Exception as e:
+                entry["ledger_error"] = f"{type(e).__name__}: {e}"[:240]
+                self._sink_failed("ledger audit link", e)
         self._audit.append(entry)
         if self._audit_path is not None:  # persistent audit export (JSONL, append-only)
             try:

@@ -16,6 +16,8 @@ import {
   createSignedSpendMandateWithCustody,
   fetchJob,
   fetchQecNotebook,
+  fetchQecProofTools,
+  fetchQecRunCard,
   fetchQecRuns,
   fetchSessionDiscoveryClaims,
   ingestQecSpool,
@@ -27,12 +29,14 @@ import {
   runHardwarePreflight,
   signDiscoveryClaimWithCustody,
   signSessionDiscoveryClaim,
+  verifyQecRunProof,
   verifySpendMandate,
   type HardwarePreflightResult,
   type HardwarePrepareResult,
   type HaveWeTriedResult,
   type Job,
   type QecNotebookEntry,
+  type QecProofToolsStatus,
   type QecRunRecord,
 } from '@/domain/research';
 
@@ -332,9 +336,23 @@ export function QecDiscoveryStudio({
     violations: Array<{ line: number; reason: string; text: string }>;
     warnings?: string[];
     ignored_numeric_lines?: number;
+    parsed_claims?: Array<{
+      line: number;
+      kind: string;
+      field: string;
+      value: unknown;
+      raw: string;
+      run_id: string;
+      verified: boolean;
+      reason?: string;
+    }>;
+    suggestions?: Array<{ line: number; text: string; suggested: string }>;
     error?: string;
   } | null>(null);
   const [lintBusy, setLintBusy] = useState(false);
+  const [proofVerifyBusy, setProofVerifyBusy] = useState<string | null>(null);
+  const [proofVerifyResult, setProofVerifyResult] = useState<Record<string, unknown> | null>(null);
+  const [proofTools, setProofTools] = useState<QecProofToolsStatus | null>(null);
 
   // Gate-7 claim creation & signing state
   const [claimTitle, setClaimTitle] = useState('');
@@ -376,11 +394,12 @@ export function QecDiscoveryStudio({
       setQecRuns([]);
       setNotebookEntries([]);
       setDiscoveryClaims([]);
+      setProofTools(null);
       return;
     }
     setLoadingLedger(true);
     try {
-      const [runs, notebook, claims] = await Promise.all([
+      const [runs, notebook, claims, toolsRes] = await Promise.all([
         fetchQecRuns({
           session_id: sessionId,
           code_family: runFilterFamily || undefined,
@@ -389,6 +408,7 @@ export function QecDiscoveryStudio({
         }),
         fetchQecNotebook(campaignId, 100, sessionId),
         fetchSessionDiscoveryClaims(sessionId),
+        fetchQecProofTools(sessionId),
       ]);
       setQecRuns(runs);
       if (!runFilterFamily && !runFilterQuery.trim()) {
@@ -396,6 +416,7 @@ export function QecDiscoveryStudio({
       }
       setNotebookEntries(notebook);
       setDiscoveryClaims(claims);
+      setProofTools(toolsRes.ok ? toolsRes.data : null);
     } finally {
       setLoadingLedger(false);
     }
@@ -550,6 +571,47 @@ export function QecDiscoveryStudio({
     } finally {
       setHwtBusy(false);
     }
+  };
+
+  const handleVerifyQecProof = async (runId: string, bundle: Record<string, unknown>, fallbackRunId?: string) => {
+    const targetRun = runId || fallbackRunId || '';
+    if (!targetRun) {
+      setErrorMsg('Select a recorded qec_run or job before verifying a DRAT proof on the server.');
+      return;
+    }
+    setProofVerifyBusy(targetRun);
+    setProofVerifyResult(null);
+    setErrorMsg(null);
+    try {
+      const res = await verifyQecRunProof(targetRun, bundle);
+      if (!res.ok) {
+        setErrorMsg(`DRAT proof verification refused: ${res.error}`);
+        return;
+      }
+      setProofVerifyResult(res.data as unknown as Record<string, unknown>);
+      setStatusMsg(res.data.proof_verified
+        ? `DRAT proof verified on server (${res.data.status}) · proof ${String(res.data.proof_sha256 ?? 'not reported').slice(0, 16)} · audit ${res.data.audit_record_id ?? 'not recorded'}`
+        : `DRAT proof NOT verified (${res.data.status}) · ${res.data.error || 'solver unavailable or rejected the proof'}`);
+    } finally {
+      setProofVerifyBusy(null);
+    }
+  };
+
+  const handleDownloadBenchmarkCard = async (runId: string) => {
+    setErrorMsg(null);
+    const res = await fetchQecRunCard(runId);
+    if (!res.ok) {
+      setErrorMsg(`Benchmark card refused: ${res.error}`);
+      return;
+    }
+    const blob = new Blob([JSON.stringify(res.card, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `qec-benchmark-card-${runId.replace(/[^a-zA-Z0-9_.-]+/g, '_')}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg(`Benchmark card ${res.card.card_sha256.slice(0, 16)}… ${res.card.signed ? 'signed Ed25519' : 'UNSIGNED (no reviewer key)'} · policy ${res.card.claim_policy_version} · claimable=${String(res.card.claimable)}`);
   };
 
   const handleLintReport = async (overrideMarkdown?: string) => {
@@ -1580,6 +1642,9 @@ export function QecDiscoveryStudio({
                             <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleLintRun(run)}>
                               Lint Run
                             </Button>
+                            <Button size="compact" variant="ghost" className="whitespace-nowrap shrink-0" onClick={() => void handleDownloadBenchmarkCard(run.run_id)}>
+                              Signed card
+                            </Button>
                             <Button
                               size="compact"
                               variant="ghost"
@@ -1718,14 +1783,27 @@ export function QecDiscoveryStudio({
                   {!selected.dratSha && selected.dratProofStatus && (
                     <Badge tone="warning">DRAT {selected.dratProofStatus}{selected.dratVerified === false ? ' (not machine-verified)' : ''}</Badge>
                   )}
+                  {proofTools && (
+                    <Badge tone={proofTools.proof_verification_available ? 'success' : 'warning'}>
+                      {proofTools.proof_verification_available
+                        ? `DRAT checker available (${proofTools.solver ?? 'solver'} + ${proofTools.checker ?? 'checker'})`
+                        : 'DRAT checker unavailable · obligation_only'}
+                    </Badge>
+                  )}
                   {(() => {
                     const rawRes = (selected.job.result_json ?? {}) as Record<string, unknown>;
                     const drat = rawRes.drat_proof_obligation ?? rawRes.drat_certificate ?? rawRes.drat_bundle;
                     if (!drat) return null;
+                    const dratObj = drat as Record<string, unknown>;
+                    const matchedRun = qecRuns.find((r) => r.n === selected.n && r.k === selected.k && r.d_proved > 0)?.run_id
+                      ?? qecRuns.find((r) => r.n === selected.n && r.k === selected.k && r.d_circ != null)?.run_id
+                      ?? '';
                     return (
+                      <>
                       <Button
                         size="compact"
                         variant="secondary"
+                        pending={proofVerifyBusy === matchedRun}
                         onClick={() => {
                           const blob = new Blob([JSON.stringify(drat, null, 2)], { type: 'application/json' });
                           const url = URL.createObjectURL(blob);
@@ -1738,12 +1816,46 @@ export function QecDiscoveryStudio({
                       >
                         Download DRAT {selected.dratProofStatus === 'obligation_only' ? 'Proof Obligation' : 'Bundle'}
                       </Button>
+                      <Button
+                        size="compact"
+                        variant="secondary"
+                        disabled={!matchedRun || proofVerifyBusy !== null}
+                        title={!matchedRun ? 'Link this job to a recorded qec_run before server verification.' : proofTools && !proofTools.proof_verification_available ? (proofTools.remediation || 'DRAT checker unavailable; server verification will report solver_unavailable honestly.') : 'Run the optional CaDiCaL/Kissat + drat-trim checker in the bridge and seal the result in the ledger.'}
+                        onClick={() => void handleVerifyQecProof(matchedRun, dratObj)}
+                      >
+                        Verify DRAT proof on server
+                      </Button>
+                      </>
                     );
                   })()}
+                  {proofVerifyResult && (
+                    <div
+                      role="status"
+                      data-testid="qec-proof-verification"
+                      className={`w-full rounded-inset border px-2 py-1.5 text-caption ${proofVerifyResult.proof_verified === true ? 'border-success-edge bg-success-wash text-success-ink' : 'border-warning-edge bg-warning-wash text-warning-ink'}`}
+                    >
+                      Proof verification: verified={String(proofVerifyResult.proof_verified === true)} · status {String(proofVerifyResult.status ?? 'unknown')} · proof {String(proofVerifyResult.proof_sha256 ?? 'null')}
+                      {proofVerifyResult.solver ? ` · solver ${String(proofVerifyResult.solver)}` : ''}
+                      {proofVerifyResult.checker ? ` · checker ${String(proofVerifyResult.checker)}` : ''}
+                      {proofVerifyResult.error ? ` · ${String(proofVerifyResult.error)}` : ''}
+                      {proofVerifyResult.audit_record_hash ? ` · ledger ${String(proofVerifyResult.audit_record_hash).slice(0, 16)}` : ''}
+                    </div>
+                  )}
                   {selected.independentChecked && <Badge tone="success">Indep GF(2) verified</Badge>}
                   {selected.codetablesStatus && <Badge tone="neutral">CodeTables: {selected.codetablesStatus}</Badge>}
                 </div>
               </div>
+              {proofTools && !proofTools.proof_verification_available && (
+                <p role="status" data-testid="qec-proof-tools" className="rounded-inset border border-warning-edge bg-warning-wash px-2 py-1.5 text-caption text-warning-ink">
+                  Proof verification toolchain unavailable ({proofTools.status || 'solver_unavailable'}): proofs remain obligation_only until the checker runs.
+                  {proofTools.remediation ? ` Remediation: ${proofTools.remediation}` : ''}
+                </p>
+              )}
+              {proofTools && proofTools.proof_verification_available && (
+                <p role="status" data-testid="qec-proof-tools" className="rounded-inset border border-success-edge bg-success-wash px-2 py-1.5 text-caption text-success-ink">
+                  Proof verification toolchain available: {proofTools.solver ?? 'solver'} + {proofTools.checker ?? 'checker'} (bounded timeout).
+                </p>
+              )}
 
               {(() => {
                 const matchedProvedRun =
@@ -1993,6 +2105,22 @@ export function QecDiscoveryStudio({
                     <div role="status" data-testid="report-lint-warnings" className="rounded-inset border border-warning-edge bg-warning-wash px-2 py-1.5 text-warning-ink space-y-0.5">
                       {warnings.map((w, idx) => (
                         <div key={idx}>Warning: {w}</div>
+                      ))}
+                    </div>
+                  )}
+                  {(lintResult.parsed_claims?.length ?? 0) > 0 && (
+                    <div data-testid="report-lint-parsed-claims" className="text-label-secondary space-y-0.5">
+                      {lintResult.parsed_claims!.map((claim, idx) => (
+                        <div key={idx} className={claim.verified ? 'text-success-ink' : 'text-warning-ink'}>
+                          Line {claim.line} · {claim.kind}/{claim.field} = {JSON.stringify(claim.value)} · run {claim.run_id || '—'} · {claim.verified ? 'verified' : (claim.reason || 'unverified')}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(lintResult.suggestions?.length ?? 0) > 0 && (
+                    <div data-testid="report-lint-suggestions" className="rounded-inset border border-info-edge bg-info-wash px-2 py-1.5 text-info-ink space-y-0.5">
+                      {lintResult.suggestions!.map((s, idx) => (
+                        <div key={idx}>Line {s.line}: {s.suggested}</div>
                       ))}
                     </div>
                   )}

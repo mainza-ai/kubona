@@ -88,7 +88,7 @@ CANCEL_SPEND_POLICY = (
 _APPROVED_SUBMIT_TOOLS = frozenset({"submit_job", "submit_qubo_job"})
 
 
-def _fidelity_gate(capability, circuit) -> dict:
+def _fidelity_gate(capability, circuit) -> dict[str, Any]:
     """Predict-then-admit fidelity check. Returns a verdict dict with
     admitted: bool. Refusals carry the reason + receipt hash (reusable
     negative result), never a silent downgrade."""
@@ -200,7 +200,7 @@ def _extract_actual_usd(result) -> float | None:
     return value
 
 
-def _maybe_settle_job(job) -> dict | None:
+def _maybe_settle_job(job) -> dict[str, Any] | None:
     """Mirror the Go CAS-settle semantics on the Python rail: on EVERY terminal
     (completed/failed/cancelled) with reported usage below the reservation,
     release the difference back to the session. Measured usage always wins;
@@ -272,7 +272,7 @@ def _maybe_settle_job(job) -> dict | None:
 
 
 def _paid_dispatch_authorized(*, tool: str, session, session_id: str,
-                              cost_usd: float, approval_id: str | None) -> dict | None:
+                              cost_usd: float, approval_id: str | None) -> dict[str, Any] | None:
     """Fail-closed paid-dispatch gate (Phase-0). Returns None when the spend
     is authorized; otherwise the refusal envelope (ok False + error).
 
@@ -343,7 +343,7 @@ def _paid_dispatch_authorized(*, tool: str, session, session_id: str,
     return None
 
 
-def _submit_packet_builder(*, tool: str, principal, args: dict) -> dict | None:
+def _submit_packet_builder(*, tool: str, principal, args: dict) -> dict[str, Any] | None:
     """Shared core for the gateway approval packet builders: returns None to
     auto-allow (free tier, dry run, a valid governance approval already
     presented, or anything the tool itself will refuse before spend), else a
@@ -451,7 +451,7 @@ def submit_qubo_job(qubo_matrix: list[list[float]] | str, n_samples: int = 64,
                     idempotency_key: str | None = None,
                     idempotency_body_hash: str | None = None,
                     approval_id: str | None = None,
-                    caller: dict | None = None) -> dict:
+                    caller: dict | None = None) -> dict[str, Any]:
     """Submit a QUBO matrix to the annealing provider (`dwave-annealing`).
 
     Supports credential-free local solving (exact enumeration for n<=16,
@@ -634,7 +634,7 @@ def submit_qubo_job(qubo_matrix: list[list[float]] | str, n_samples: int = 64,
             return {"ok": False, "error": f"spend refused at dispatch: {e}",
                     "session_id": session_id}
 
-    def _run_qubo() -> dict:
+    def _run_qubo() -> dict[str, Any]:
         try:
             return exec_plugin.solve_qubo(Q, n_samples=n_samples, seed=seed, backend=backend)
         except Exception as e:
@@ -701,7 +701,7 @@ def submit_job(circuit_qasm: str, provider: str = "local-simulator", shots: int 
                idempotency_key: str | None = None,
                idempotency_body_hash: str | None = None,
                approval_id: str | None = None,
-               caller: dict | None = None) -> dict:
+               caller: dict | None = None) -> dict[str, Any]:
     """Submit a circuit through the cost-governance gate, threaded to a session.
 
     Plane discipline (E-01): with the authoritative Go plane configured, the
@@ -749,7 +749,7 @@ def _submit_job_local(circuit_qasm: str, provider: str = "local-simulator", shot
                       idempotency_key: str | None = None,
                       idempotency_body_hash: str | None = None,
                       approval_id: str | None = None,
-                      caller: dict | None = None) -> dict:
+                      caller: dict | None = None) -> dict[str, Any]:
     """Local in-process execution implementation (only used under KUBONA_MCP_PLANE=local)."""
     provider_lease_id = _CALL_PROVIDER_LEASE.get()
     capability = load_provider(provider)
@@ -1073,7 +1073,7 @@ def _submit_job_local(circuit_qasm: str, provider: str = "local-simulator", shot
     return out
 
 
-def submit_job_with_provider_lease(*args, provider_lease_id: str = "", **kwargs) -> dict:
+def submit_job_with_provider_lease(*args, provider_lease_id: str = "", **kwargs) -> dict[str, Any]:
     """Internal bridge entry: bind a short-lived provider lease to the local
     execution rail without adding a lease-id parameter to the MCP tool schema.
 
@@ -1147,7 +1147,7 @@ def _refresh_deferred_hardware_job(job):
     return job, None
 
 
-def get_job_status(job_id: str, caller: dict | None = None) -> dict:
+def get_job_status(job_id: str, caller: dict | None = None) -> dict[str, Any]:
     """Status read comes from the PERSISTED store (survives restart).
     When a running hardware job carries a pinned `hardware_job_id`, polls
     the vendor SDK non-blockingly to advance terminal state.
@@ -1219,7 +1219,7 @@ def get_job_status(job_id: str, caller: dict | None = None) -> dict:
     return out
 
 
-def get_result(job_id: str, caller: dict | None = None) -> dict:
+def get_result(job_id: str, caller: dict | None = None) -> dict[str, Any]:
     """Ownership-gated like get_job_status (unknown and unowned share the
     envelope; gated before poll/settle)."""
     plane = go_plane.resolve_plane()
@@ -1265,7 +1265,7 @@ def get_result(job_id: str, caller: dict | None = None) -> dict:
     return out
 
 
-def cancel_job(job_id: str, caller: dict | None = None) -> dict:
+def cancel_job(job_id: str, caller: dict | None = None) -> dict[str, Any]:
     """Cancel a queued/running job and attempt vendor recall.
 
     Ownership-gated before the fence, vendor recall, and refund: unowned
@@ -1375,7 +1375,7 @@ def cancel_job(job_id: str, caller: dict | None = None) -> dict:
     return out
 
 
-def request_provider_recall(job_id: str, caller: dict | None = None) -> dict:
+def request_provider_recall(job_id: str, caller: dict | None = None) -> dict[str, Any]:
     """Vendor-side recall for a Kubona job (R-33). Cooperative fence first
     (always applies); then, if the job's meta carries a hardware_job_id
     pinned at dispatch, the provider's cancel() is attempted. Recall is
@@ -1434,7 +1434,7 @@ def request_provider_recall(job_id: str, caller: dict | None = None) -> dict:
 
 
 def run_zne_job(circuit_qasm: str, shots: int = 8000, noise_rate: float = 0.02,
-                scales: str = "1,3,5", seed: int = 7) -> dict:
+                scales: str = "1,3,5", seed: int = 7) -> dict[str, Any]:
     """First mitigation: run ZNE (unitary folding + Richardson) on a circuit.
 
     Returns raw vs. mitigated expectation of Z on qubit 0 — the eval harness's
@@ -1462,7 +1462,7 @@ def run_zne_job(circuit_qasm: str, shots: int = 8000, noise_rate: float = 0.02,
 
 
 def session_status(session_id: str, jobs_limit: int = 100,
-                   caller: dict | None = None) -> dict:
+                   caller: dict | None = None) -> dict[str, Any]:
     """Session state with a bounded job-id page.
 
     The store may accumulate thousands of job ids; returning them all is an
@@ -1494,7 +1494,7 @@ def session_status(session_id: str, jobs_limit: int = 100,
     return out
 
 
-def close_session(session_id: str, caller: dict | None = None) -> dict:
+def close_session(session_id: str, caller: dict | None = None) -> dict[str, Any]:
     """Close a session.
 
     Ownership-gated: unowned sessions return the unknown envelope (no
@@ -1518,7 +1518,7 @@ def close_session(session_id: str, caller: dict | None = None) -> dict:
         return {"ok": False, "error": f"unknown session_id {session_id!r}"}
 
 
-def list_provider_registry() -> dict:
+def list_provider_registry() -> dict[str, Any]:
     reg = {}
     for name, cap in list_providers().items():
         reg[name] = {"modality": cap.modality.value, "status": cap.status, "pricing": cap.pricing.model}

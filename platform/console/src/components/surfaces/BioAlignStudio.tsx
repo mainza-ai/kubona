@@ -1081,6 +1081,17 @@ export function BioAlignStudio({
     });
   }, [result, activeHit, falsifier, briefGeneratedAt, activeJob?.id]);
 
+  const unsavedFalsifier = Boolean(falsifier.trim() && !hypothesisStatus);
+  useEffect(() => {
+    if (!unsavedFalsifier || typeof window === 'undefined') return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [unsavedFalsifier]);
+
   const handleCopyBrief = async () => {
     if (!validationBrief) return;
     try {
@@ -1823,6 +1834,11 @@ export function BioAlignStudio({
                     {hypothesisError}
                   </p>
                 )}
+                {unsavedFalsifier && (
+                  <p role="status" data-testid="bio-falsifier-unsaved" className="rounded-inset border border-warning-edge bg-warning-wash px-2 py-1.5 text-caption text-warning-ink">
+                    Unsaved local draft — reload or navigation discards this falsifier unless you choose Save as hypothesis draft.
+                  </p>
+                )}
                 <p className="text-caption text-muted">
                   The brief stays a local draft and copying it writes no claim. Save as hypothesis draft persists only a
                   proposed hypothesis through the governed session rail; it creates no claim, discovery, or experimental finding.
@@ -1870,6 +1886,21 @@ export function BioAlignStudio({
                         <dd className="break-all">
                           query masked {String(selectedRecord.confidence_mask.masked ?? 0)} residue(s) · server policy {String(selectedRecord.confidence_mask.method ?? '—')}
                         </dd>
+                        {Array.isArray(selectedRecord.confidence_mask.masked_residue_labels)
+                          && selectedRecord.confidence_mask.masked_residue_labels.length > 0 && (
+                          <>
+                            <dt className="font-code text-muted">Masked residues</dt>
+                            <dd className="break-all font-code" data-testid="bio-masked-residues">
+                              {(selectedRecord.confidence_mask.masked_residue_labels as unknown[])
+                                .filter((label): label is string => typeof label === 'string' && label.length > 0)
+                                .slice(0, 32)
+                                .join(', ')}
+                              {Number(selectedRecord.confidence_mask.masked_residue_count ?? 0) > 32
+                                ? ` … (+${Number(selectedRecord.confidence_mask.masked_residue_count) - 32} more)`
+                                : ''}
+                            </dd>
+                          </>
+                        )}
                       </>
                     )}
                   </dl>

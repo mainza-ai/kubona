@@ -99,6 +99,11 @@ def test_e08_qec_uniform_evidence_and_drat_obligation_truthfulness(tmp_path, mon
     assert bad["ok"] is False and any("threshold_mismatch" in v["reason"] for v in bad["violations"])
     warn = lint_report_numbers("Our distance 3 code had stability 92% over 10 runs.\n", {})
     assert warn["ok"] is True and warn["claims_checked"] == 0 and warn["warnings"]
+    assert warn["parsed_claims"] == [] and len(warn["suggestions"]) == 1
+    assert "run_id" in warn["suggestions"][0]["suggested"]
+    parsed = lint_report_numbers("ler=0.0012 run_id=r1\n", runs)
+    assert parsed["parsed_claims"][0]["kind"] == "ler" and parsed["parsed_claims"][0]["verified"] is True
+    assert parsed["parsed_claims"][0]["run_id"] == "r1"
 
 
 def test_e02_mcp_result_contract_error_mapping_and_health_resource(monkeypatch):

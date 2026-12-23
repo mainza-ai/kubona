@@ -9,6 +9,8 @@ equivalence evidence and compile receipts).
 
 from __future__ import annotations
 
+from typing import Any
+
 import asyncio
 
 from mcp.server.mcpserver import MCPServer
@@ -26,7 +28,7 @@ mcp = MCPServer(
 )
 
 
-def transpile_circuit(circuit_qasm: str) -> dict:
+def transpile_circuit(circuit_qasm: str) -> dict[str, Any]:
     """Validate and canonicalize an OpenQASM 2 circuit into Kubona's IR."""
     circuit = parse_qasm2(circuit_qasm)
     return {
@@ -42,14 +44,14 @@ def transpile_circuit(circuit_qasm: str) -> dict:
 from kubona.qir import lower as qir_lower
 
 
-def lower_circuit(circuit_qasm: str) -> dict:
+def lower_circuit(circuit_qasm: str) -> dict[str, Any]:
     """Lower a circuit to QIR-like IR via the reference pipeline (Phase 1)."""
     return qir_lower(circuit_qasm)
 
 
 def compile_circuit(circuit_qasm: str, target: str = "local",
                     two_qubit_error: float | None = None,
-                    constraints: dict | None = None) -> dict:
+                    constraints: dict | None = None) -> dict[str, Any]:
     """Run the compiler pass portfolio: feature-based pass selection with
     per-pass equivalence evidence and a chained compile receipt."""
     from kubona.qir.portfolio import compile as portfolio_compile

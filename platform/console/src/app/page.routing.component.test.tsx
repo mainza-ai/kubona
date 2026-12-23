@@ -191,10 +191,13 @@ describe('Home shell routing', () => {
     expect(screen.container.textContent).toContain('backend');
   });
 
-  it('renders the multi-lab anonymous gate without session data', async () => {
+  it('renders the multi-lab anonymous gate without session data and shows active lab', async () => {
     installFetch('multiLabAnonymous');
     const screen = await renderHome();
     await settle(screen);
+    const lab = screen.container.querySelector('[data-testid="active-lab-banner"]')?.textContent ?? '';
+    expect(lab).toContain('Active lab:');
+    expect(lab).toContain('tenant-scoped');
   });
 
   it('renders the sessions-unavailable banner on a 401', async () => {

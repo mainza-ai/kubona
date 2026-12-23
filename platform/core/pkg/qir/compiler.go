@@ -3,6 +3,7 @@ package qir
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	kcrypto "github.com/mainza-ai/kubona/core/pkg/crypto"
 )
 
 // CircuitSummary holds compiled QIR circuit analysis metrics
@@ -36,13 +39,21 @@ type CircuitSummary struct {
 	PreviewEstimate bool `json:"preview_estimate"`
 	// LLVMValidated is true only if the emitted IR was round-tripped through
 	// a real LLVM verifier; textual QIR-like previews stay false.
-	LLVMValidated bool   `json:"llvm_validated"`
-	Validation    string `json:"validation"`
+	LLVMValidated bool `json:"llvm_validated"`
+	// LLVMBitcodeSHA256 is present only when an explicit llvm-as verifier
+	// emitted and validated LLVM bitcode for the module.
+	LLVMBitcodeSHA256 string `json:"llvm_bitcode_sha256,omitempty"`
+	Validation        string `json:"validation"`
 }
 
 // Compiler manages lowering of OpenQASM circuits to QIR BaseProfile LLVM IR
 type Compiler struct {
 	QIRCoreBinaryPath string
+	// LLVMVerifierPath is an optional explicit LLVM toolchain binary
+	// (`llvm-as` or `opt`) configured via KUBONA_LLVM_VERIFIER. Textual
+	// previews stay llvm_validated=false unless this verifier actually
+	// accepts the emitted module.
+	LLVMVerifierPath string
 }
 
 func resolveQIRCoreBinary() string {
@@ -92,6 +103,74 @@ func resolveQIRCoreBinary() string {
 func NewCompiler() *Compiler {
 	return &Compiler{
 		QIRCoreBinaryPath: resolveQIRCoreBinary(),
+		LLVMVerifierPath:  strings.TrimSpace(os.Getenv("KUBONA_LLVM_VERIFIER")),
+	}
+}
+
+// applyLLVMValidation runs the explicitly configured LLVM verifier on the
+// emitted module. Failure or absence leaves LLVMValidated=false with a
+// truthful validation note; it never promotes a textual preview to verified.
+func (c *Compiler) applyLLVMValidation(ctx context.Context, s *CircuitSummary) {
+	if c == nil || s == nil || strings.TrimSpace(c.LLVMVerifierPath) == "" || strings.TrimSpace(s.LLVMIR) == "" {
+		return
+	}
+	vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	base := strings.ToLower(filepath.Base(c.LLVMVerifierPath))
+	if strings.Contains(base, "llvm-as") {
+		tmp, err := os.CreateTemp("", "kubona-qir-*.bc")
+		if err != nil {
+			s.Validation = "LLVM bitcode validation unavailable: " + err.Error()
+			return
+		}
+		path := tmp.Name()
+		_ = tmp.Close()
+		defer func() { _ = os.Remove(path) }()
+		cmd := exec.CommandContext(vctx, c.LLVMVerifierPath, "-o", path, "-")
+		cmd.Stdin = strings.NewReader(s.LLVMIR)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			msg := strings.TrimSpace(string(out))
+			if len(msg) > 240 {
+				msg = msg[:240]
+			}
+			s.LLVMValidated = false
+			s.Validation = "llvm-as rejected module: " + err.Error() + " " + msg
+			return
+		}
+		raw, rerr := os.ReadFile(path)
+		if rerr != nil || len(raw) == 0 {
+			s.LLVMValidated = false
+			s.Validation = "llvm-as produced no bitcode"
+			return
+		}
+		sum := kcrypto.HashSHA256(raw)
+		s.LLVMBitcodeSHA256 = hex.EncodeToString(sum[:])
+		s.LLVMValidated = true
+		if s.PreviewEstimate {
+			s.Validation = "llvm-as validated bitcode; circuit metrics remain source-parsed fallback estimates"
+		} else {
+			s.Validation = "llvm-as validated LLVM bitcode"
+		}
+		return
+	}
+	cmd := exec.CommandContext(vctx, c.LLVMVerifierPath, "-passes=verify", "-disable-output", "-")
+	cmd.Stdin = strings.NewReader(s.LLVMIR)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if len(msg) > 240 {
+			msg = msg[:240]
+		}
+		s.LLVMValidated = false
+		s.Validation = "LLVM verifier rejected module: " + err.Error() + " " + msg
+		return
+	}
+	s.LLVMValidated = true
+	if s.PreviewEstimate {
+		s.Validation = "LLVM verifier accepted module; circuit metrics remain source-parsed fallback estimates"
+	} else {
+		s.Validation = "LLVM verifier accepted module"
 	}
 }
 
@@ -200,7 +279,7 @@ func (c *Compiler) Analyze(qasm string) (*CircuitSummary, error) {
 				if strings.TrimSpace(llvm) == "" {
 					llvm, _ = c.LowerToLLVM(qasm)
 				}
-				return &CircuitSummary{
+				summary := &CircuitSummary{
 					NumQubits: raw.QubitAllocations,
 					Depth:     raw.GateDepth,
 					GateCount: raw.TotalGates,
@@ -215,7 +294,9 @@ func (c *Compiler) Analyze(qasm string) (*CircuitSummary, error) {
 					PreviewEstimate:  false,
 					LLVMValidated:    false,
 					Validation:       "rust-qir-core textual QIR preview (not LLVM-verified)",
-				}, nil
+				}
+				c.applyLLVMValidation(context.Background(), summary)
+				return summary, nil
 			}
 		}
 	}
@@ -231,7 +312,7 @@ func (c *Compiler) Analyze(qasm string) (*CircuitSummary, error) {
 		return nil, err
 	}
 
-	return &CircuitSummary{
+	summary := &CircuitSummary{
 		NumQubits:        parsed.numQubits,
 		Depth:            parsed.gateCount,
 		GateCount:        parsed.gateCount,
@@ -243,7 +324,9 @@ func (c *Compiler) Analyze(qasm string) (*CircuitSummary, error) {
 		PreviewEstimate:  true,
 		LLVMValidated:    false,
 		Validation:       "unvalidated Go preview estimate (no Rust qir-core or LLVM verifier executed)",
-	}, nil
+	}
+	c.applyLLVMValidation(context.Background(), summary)
+	return summary, nil
 }
 
 // Closed lowered set (W1.9): the Go fallback lowers exactly these gates.

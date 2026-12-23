@@ -602,6 +602,62 @@
         }
       }
     },
+    "/api/evals/llm/bootstrap": {
+      "delete": {
+        "operationId": "cancelLLMEvalBootstrap",
+        "tags": [
+          "evals"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: llm.eval.bootstrap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/llm.eval.bootstrap"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "fetchLLMEvalBootstrap",
+        "tags": [
+          "evals"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: llm.eval.bootstrap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/llm.eval.bootstrap"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "startLLMEvalBootstrap",
+        "tags": [
+          "evals"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: llm.eval.bootstrap",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/llm.eval.bootstrap"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/loops/{loopId}/steers/{steerId}": {
       "delete": {
         "operationId": "cancelLoopSteer",
@@ -2346,6 +2402,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/prediction.evaluate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sessions/{sessionId}/manuscripts/{id}/deposit/execute": {
+      "post": {
+        "operationId": "executeManuscriptDeposit",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: manuscripts.depositExecute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/manuscripts.depositExecute"
                 }
               }
             }
@@ -4488,6 +4582,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/proposal.mint"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/runs/proof-tools": {
+      "get": {
+        "operationId": "fetchQecProofTools",
+        "tags": [
+          "qec"
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.proof_tools",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.proof_tools"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/runs/{runId}/card": {
+      "post": {
+        "operationId": "fetchQecRunCard",
+        "tags": [
+          "qec"
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.run.card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.run.card"
                 }
               }
             }
@@ -7544,13 +7688,30 @@
                     }
                   },
                   "n_eval": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 12,
+                    "description": "Number of QPE evaluation qubits (phase resolution window_width/2^n_eval)."
                   },
                   "shots": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 128,
+                    "maximum": 50000,
+                    "description": "Aer simulator shots for the QPE circuit."
                   },
                   "seed": {
-                    "type": "integer"
+                    "type": "integer",
+                    "description": "Deterministic Aer/transpiler seed."
+                  },
+                  "target_accuracy_mha": {
+                    "type": "number",
+                    "minimum": 0.01,
+                    "maximum": 1000,
+                    "description": "Worst-case phase-bin accuracy target in mHa; when n_eval is omitted the backend auto-selects the minimum n_eval meeting it and refuses an explicitly under-resolved n_eval."
+                  },
+                  "preflight": {
+                    "type": "boolean",
+                    "description": "When true compute only the certified Gershgorin phase-window resolution/accuracy advisor (no circuit execution, no energy estimate, claimable=false)."
                   }
                 },
                 "required": [
@@ -9329,6 +9490,44 @@
         }
       }
     },
+    "/api/sessions/{sessionId}/manuscripts/{id}/deposit/validate": {
+      "post": {
+        "operationId": "validateManuscriptDeposit",
+        "tags": [
+          "sessions"
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: manuscripts.depositValidate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/manuscripts.depositValidate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chemistry/publication/verify": {
       "post": {
         "operationId": "verifyChemistryPublication",
@@ -9498,6 +9697,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/manuscripts.signatureVerification"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/qec/runs/{runId}/verify-proof": {
+      "post": {
+        "operationId": "verifyQecRunProof",
+        "tags": [
+          "qec"
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Response contract: qec.run.verify_proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/qec.run.verify_proof"
                 }
               }
             }
@@ -11468,6 +11697,11 @@
             "type": "object",
             "required": [],
             "properties": {}
+          },
+          "dependency_graph": {
+            "type": "object",
+            "required": [],
+            "properties": {}
           }
         }
       },
@@ -11700,6 +11934,21 @@
               }
             }
           }
+        }
+      },
+      "llm.eval.bootstrap": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "run": {}
         }
       },
       "llm.eval.status": {
@@ -15025,6 +15274,130 @@
           "manifest": {}
         }
       },
+      "manuscripts.depositValidate": {
+        "type": "object",
+        "required": [
+          "ok",
+          "valid",
+          "dry_run",
+          "schema",
+          "errors",
+          "warnings"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "datacite_rules": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "manuscript_id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "required": [],
+            "properties": {}
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "code",
+                "message"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error_count": {
+            "type": "number"
+          },
+          "warning_count": {
+            "type": "number"
+          }
+        }
+      },
+      "manuscripts.depositExecute": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "already_published": {
+            "type": "boolean"
+          },
+          "manuscript_id": {
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string"
+          },
+          "deposit_id": {
+            "type": "string"
+          },
+          "doi": {},
+          "record_url": {
+            "type": "string"
+          },
+          "sandbox": {
+            "type": "boolean"
+          },
+          "ledger_receipt": {
+            "type": "string"
+          },
+          "no_new_upload": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "manuscripts.annotations": {
         "type": "object",
         "required": [
@@ -16322,6 +16695,101 @@
           "run": {}
         }
       },
+      "qec.proof_tools": {
+        "type": "object",
+        "required": [
+          "ok",
+          "solver_available",
+          "checker_available",
+          "proof_verification_available"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "solver_available": {
+            "type": "boolean"
+          },
+          "checker_available": {
+            "type": "boolean"
+          },
+          "proof_verification_available": {
+            "type": "boolean"
+          },
+          "solver": {},
+          "checker": {},
+          "status": {
+            "type": "string"
+          },
+          "required": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "remediation": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "qec.run.card": {
+        "type": "object",
+        "required": [
+          "ok",
+          "card"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "card": {}
+        }
+      },
+      "qec.run.verify_proof": {
+        "type": "object",
+        "required": [
+          "ok",
+          "run_id",
+          "proof_verified",
+          "status"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "proof_verified": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "proof_sha256": {},
+          "audit_record_id": {
+            "type": "string"
+          },
+          "audit_record_hash": {
+            "type": "string"
+          },
+          "audit_event_id": {
+            "type": "number"
+          }
+        }
+      },
       "qec.have_we_tried": {
         "type": "object",
         "required": [
@@ -16394,6 +16862,14 @@
           },
           "ignored_numeric_lines": {
             "type": "number"
+          },
+          "parsed_claims": {
+            "type": "array",
+            "items": {}
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {}
           }
         }
       },

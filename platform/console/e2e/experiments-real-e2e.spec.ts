@@ -239,3 +239,18 @@ test('EXP-14 real Tribunal Room UI streams a four-turn live cloud deliberation',
   expect(finalAssistant?.proposal_json).toBeTruthy();
   expect(finalAssistant?.content ?? '').toMatch(/consensus/i);
 });
+
+test('offline browser shows the explicit offline banner and recovers online without stale success', async ({ page, context }) => {
+  // E2E-visible offline posture: the banner is rendered from the real online/
+  // offline events; writes remain disabled/refused while the network is off.
+  await page.goto('/');
+  await expectReady(page);
+  await expect(page.getByTestId('offline-banner')).toHaveCount(0);
+  await context.setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await expect(page.getByTestId('offline-banner')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('offline-banner')).toContainText(/reads keep the last visible state/i);
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByTestId('offline-banner')).toHaveCount(0, { timeout: 10_000 });
+});

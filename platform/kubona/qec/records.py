@@ -405,6 +405,63 @@ def lint_report_numbers(
         warnings.append(
             f"numeric QEC terms found on {ignored_numeric_lines} line(s) but no recognized ler/logical_error_rate/threshold=value claim pattern matched; claims_checked=0"
         )
+    parsed_claims: list[dict[str, Any]] = []
+    suggestions: list[dict[str, Any]] = []
+    number_re = re.compile(r"[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?", re.IGNORECASE)
+    for idx, line in enumerate(report_markdown.splitlines(), start=1):
+        m_num = _LER_RE.search(line)
+        m_thr = _THRESHOLD_RE.search(line)
+        if not m_num and not m_thr:
+            if _NUMERIC_QEC_TERMS_RE.search(line):
+                num = number_re.search(line)
+                suggested = (
+                    f"LER = {num.group(0)} run_id = <recorded qec_run_id>" if num
+                    else "LER = <recorded value> run_id = <recorded qec_run_id>"
+                )
+                suggestions.append({
+                    "line": idx, "text": line.strip(),
+                    "suggested": suggested + " (or remove unsupported numeric QEC prose)",
+                })
+            continue
+        m_ref = _RUN_ID_RE.search(line)
+        rid = m_ref.group(1) if m_ref else ""
+        rec = runs_by_id.get(rid) if rid else None
+        base_reason = "" if rec is not None else ("missing_run_id_citation" if not m_ref else f"unknown_run_id:{rid}")
+        if m_num:
+            claim = {
+                "line": idx, "kind": "ler", "field": "logical_error_rate",
+                "value": float(m_num.group(1)), "raw": m_num.group(0), "run_id": rid, "verified": False,
+            }
+            if rec is None:
+                claim["reason"] = base_reason
+            else:
+                recorded = float(rec.get("logical_error_rate", rec.get("ler", float("nan"))))
+                tol = max(1e-6, abs(recorded) * rel_tol) if math.isfinite(recorded) else 0.0
+                if math.isfinite(recorded) and abs(float(m_num.group(1)) - recorded) <= tol:
+                    claim["verified"] = True
+                else:
+                    claim["reason"] = "value_mismatch"
+            parsed_claims.append(claim)
+        if m_thr:
+            claim = {
+                "line": idx, "kind": "threshold", "field": "threshold",
+                "value": float(m_thr.group(1)), "raw": m_thr.group(0), "run_id": rid, "verified": False,
+            }
+            if rec is None:
+                claim["reason"] = base_reason
+            elif rec.get("threshold") is None:
+                claim["reason"] = "no_recorded_threshold"
+            else:
+                try:
+                    recorded_f = float(rec.get("threshold"))
+                except (TypeError, ValueError):
+                    recorded_f = float("nan")
+                tol = max(1e-6, abs(recorded_f) * rel_tol) if math.isfinite(recorded_f) else 0.0
+                if math.isfinite(recorded_f) and abs(float(m_thr.group(1)) - recorded_f) <= tol:
+                    claim["verified"] = True
+                else:
+                    claim["reason"] = "threshold_mismatch"
+            parsed_claims.append(claim)
     return {
         "ok": len(violations) == 0,
         "claims_checked": checked,
@@ -412,4 +469,6 @@ def lint_report_numbers(
         "violations": violations,
         "warnings": warnings,
         "ignored_numeric_lines": ignored_numeric_lines,
+        "parsed_claims": parsed_claims,
+        "suggestions": suggestions,
     }

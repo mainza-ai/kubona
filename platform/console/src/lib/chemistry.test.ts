@@ -22,6 +22,7 @@ import {
   orbitalEnergyLevels,
   parseGeometryPreview,
   parseOrbitalView,
+  parseQpeControls,
   postChemistryJson,
   projectMolecularGeometry,
   projectOrbitalCloud3D,
@@ -432,5 +433,25 @@ describe('periodic PBC and plane-wave cell helpers', () => {
     expect(buildPlaneWaveDftSpec({ ...basePw, atomsText: '' }).ok).toBe(false);
     expect(formatEv(null)).toBe('—');
     expect(formatEv(1.3606)).toBe('1.3606 eV');
+  });
+});
+
+describe('QPE control parsing', () => {
+  it('validates n_eval, optional target accuracy, shots and seed bounds', () => {
+    const ok = parseQpeControls({ nEval: '10', targetAccuracyMha: '1.6', shots: '1024', seed: '7' });
+    expect(ok).toEqual({ ok: true, value: { n_eval: 10, target_accuracy_mha: 1.6, shots: 1024, seed: 7 } });
+    const noTarget = parseQpeControls({ nEval: '8', targetAccuracyMha: '', shots: '512', seed: '-3' });
+    expect(noTarget.ok).toBe(true);
+    if (noTarget.ok) expect(noTarget.value.target_accuracy_mha).toBeNull();
+    for (const nEval of ['2', '13', '1.5', 'x']) {
+      expect(parseQpeControls({ nEval, targetAccuracyMha: '', shots: '512', seed: '7' }).ok).toBe(false);
+    }
+    for (const target of ['0', '-1', '1001', 'NaN', 'abc']) {
+      expect(parseQpeControls({ nEval: '8', targetAccuracyMha: target, shots: '512', seed: '7' }).ok).toBe(false);
+    }
+    for (const shots of ['127', '50001', '1.5', 'x']) {
+      expect(parseQpeControls({ nEval: '8', targetAccuracyMha: '', shots, seed: '7' }).ok).toBe(false);
+    }
+    expect(parseQpeControls({ nEval: '8', targetAccuracyMha: '', shots: '512', seed: 'abc' }).ok).toBe(false);
   });
 });

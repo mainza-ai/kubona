@@ -24,6 +24,8 @@ export {
   stageManuscriptDeposit,
   submitFormalVerification,
   updateManuscriptDraft,
+  validateManuscriptDeposit,
+  executeManuscriptDeposit,
   verifyManuscript,
   verifyManuscriptDetachedSignature,
 } from '@/lib/api';
@@ -32,6 +34,9 @@ export type {
   LacunaSearchRecord,
   ManuscriptCompletenessCheck,
   ManuscriptCompletenessReport,
+  ManuscriptDepositExecution,
+  ManuscriptDepositValidation,
+  ManuscriptDepositValidationIssue,
   ManuscriptDetail,
   ManuscriptDetachedSignature,
   ManuscriptDiffReport,

@@ -110,4 +110,45 @@ describe('createPollingStore', () => {
     expect(store.getSnapshot().data).toEqual({ n: 2 });
     unsubscribe();
   });
-});
+
+
+  it('pauses network polling while the browser is offline and resumes on the online event', async () => {
+    vi.useFakeTimers();
+    const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    let online = true;
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { get onLine() { return online; } },
+    });
+    const fakeWindow = new EventTarget();
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: fakeWindow });
+    try {
+      const load = vi.fn(async () => ({ n: 1 }));
+      const store = createPollingStore(load, { intervalMs: 1000 });
+      const unsubscribe = store.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(store.getSnapshot().status).toBe('ready');
+      online = false;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(store.getSnapshot().status).toBe('stale');
+      expect(store.getSnapshot().error).toContain('offline');
+      expect(store.getSnapshot().data).toEqual({ n: 1 });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(load).toHaveBeenCalledTimes(1);
+      online = true;
+      fakeWindow.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(store.getSnapshot().status).toBe('ready');
+      unsubscribe();
+    } finally {
+      if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+      else delete (globalThis as Record<string, unknown>).navigator;
+      if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+      else delete (globalThis as Record<string, unknown>).window;
+    }
+  });
+})

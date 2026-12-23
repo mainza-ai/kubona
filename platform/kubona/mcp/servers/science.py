@@ -68,7 +68,7 @@ def _token() -> str | None:
     return outbound_token()
 
 
-def _unconfigured() -> dict:
+def _unconfigured() -> dict[str, Any]:
     return {
         "ok": False,
         "error_code": "server_misconfigured",
@@ -80,7 +80,7 @@ def _unconfigured() -> dict:
 
 
 def _request(method: str, path: str, *, params: dict | None = None,
-             payload: dict | None = None, timeout: int = 30) -> dict:
+             payload: dict | None = None, timeout: int = 30) -> dict[str, Any]:
     token = _token()
     if not token:
         return _unconfigured()
@@ -142,7 +142,7 @@ def get_classical_anchor(
     basis: str = "sto-3g",
     bond_distance: float | None = None,
     bond_length: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Compute a PySCF classical reference anchor (RHF/FCI) via kubonad + bridge.
 
     Always call this before claiming a quantum energy, gap, or advantage.
@@ -192,7 +192,7 @@ def run_experiment(
     params: dict[str, Any] | None = None,
     budget_usd: float | None = None,
     request_id: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Run a structured Kubona experiment via POST /api/experiments.
 
     Supported kinds mirror the Go rail exactly: vqe, pes, qaoa, spin_chain,
@@ -233,7 +233,7 @@ def run_experiment(
     return _request("POST", "/api/experiments", payload=body, timeout=120)
 
 
-def plan_discovery(goal: str) -> dict:
+def plan_discovery(goal: str) -> dict[str, Any]:
     """Generate a pre-registered discovery plan via POST /api/discovery/plan."""
     g = (goal or "").strip()
     if not g:
@@ -248,7 +248,7 @@ def run_discovery(
     step_timeout_s: int = 0,
     request_id: str = "",
     allow_failure: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Execute a pre-registered discovery plan via POST /api/discovery/run."""
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -268,7 +268,7 @@ def run_discovery(
     return _request("POST", "/api/discovery/run", payload=body, timeout=120)
 
 
-def list_hypotheses(session_id: str) -> dict:
+def list_hypotheses(session_id: str) -> dict[str, Any]:
     """List persisted hypotheses and Elo rankings for a session."""
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -283,7 +283,7 @@ def propose_hypothesis(
     falsifier: str = "",
     count: int = 3,
     use_llm: bool = True,
-) -> dict:
+) -> dict[str, Any]:
     """Register a manual hypothesis (statement+rationale) or generate hypotheses (goal+use_llm)."""
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -318,7 +318,7 @@ def propose_hypothesis(
     )
 
 
-def get_research_graph(session_id: str, since_seq: int = 0) -> dict:
+def get_research_graph(session_id: str, since_seq: int = 0) -> dict[str, Any]:
     """Read the byte-budgeted research graph summary (resumable via since_seq)."""
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -336,7 +336,7 @@ def recall_memory(
     query: str,
     bank: str = "",
     limit: int = 10,
-) -> dict:
+) -> dict[str, Any]:
     """Recall tenant-scoped scientific memory (hybrid lexical + semantic)."""
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -356,7 +356,7 @@ def retain_memory(
     content: str,
     bank: str = "world-facts",
     confidence: float = 0.8,
-) -> dict:
+) -> dict[str, Any]:
     """Persist a verified scientific finding into tenant-scoped memory."""
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -376,7 +376,7 @@ def retain_memory(
     )
 
 
-def verify_manuscript(session_id: str, manuscript_id: str) -> dict:
+def verify_manuscript(session_id: str, manuscript_id: str) -> dict[str, Any]:
     """Run numeric & citation verification on a session manuscript before signoff."""
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -390,7 +390,7 @@ def verify_manuscript(session_id: str, manuscript_id: str) -> dict:
     )
 
 
-def get_session_autonomy(session_id: str) -> dict:
+def get_session_autonomy(session_id: str) -> dict[str, Any]:
     """Inspect session agentic mode (agentic_enabled/locked), stage policy, and pending approvals."""
     if err := _validate_id(session_id, "session_id"):
         return {"ok": False, "error_code": "bad_request", "error": err}
@@ -407,7 +407,7 @@ def get_session_autonomy(session_id: str) -> dict:
     }
 
 
-def run_classical_challenger(session_id: str, problem: dict[str, Any], request_id: str = "") -> dict:
+def run_classical_challenger(session_id: str, problem: dict[str, Any], request_id: str = "") -> dict[str, Any]:
     """Run the classical PySCF challenger ladder for one canonical chemistry problem.
 
     Advisory/classical evidence only (measured=false, claimable=false). Every
@@ -419,7 +419,7 @@ def run_classical_challenger(session_id: str, problem: dict[str, Any], request_i
     return run_experiment(session_id, "classical_challenger", params=problem, request_id=request_id)
 
 
-def select_active_space(session_id: str, problem: dict[str, Any], request_id: str = "") -> dict:
+def select_active_space(session_id: str, problem: dict[str, Any], request_id: str = "") -> dict[str, Any]:
     """Compute deterministic active-space candidates and diagnostics for a problem.
 
     Advisory only (claimable=false): returns MP2 natural-orbital and canonical
@@ -435,7 +435,7 @@ def export_chemistry(
     problem: dict[str, Any],
     format: str = "qcschema",
     energy_hartree: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Export a canonical chemistry problem as real FCIDUMP or QCSchema projection.
 
     Refuses TREXIO when the optional package is unavailable instead of emitting
@@ -456,7 +456,7 @@ def get_chemistry_bundle(
     result: dict[str, Any] | None = None,
     manifest: list[dict[str, Any]] | None = None,
     expected_manifest_hash: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Verify and retrieve a bounded chemistry artifact bundle (base64 contents)."""
     payload: dict[str, Any] = {}
     if isinstance(result, dict):
@@ -478,7 +478,7 @@ def compare_chemistry_cost(
     cpu_usd_per_hour: float = 0.0,
     qpu_usd_per_second: float = 0.0,
     qpu_overhead_seconds: float = 0.0,
-) -> dict:
+) -> dict[str, Any]:
     """First-pass deterministic classical-vs-QPU cost/break-even estimate.
 
     Inputs are explicit caller fixtures; default local prices are 0.0. This is
@@ -501,7 +501,7 @@ def check_active_space_consistency(
     points: list[dict[str, Any]],
     expected_policy_hash: str = "",
     approval: dict[str, Any] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Check active-space policy hashes across points; report protocol_diff on change."""
     if not isinstance(points, list) or not points:
         return {"ok": False, "error_code": "bad_request", "error": "points must be a non-empty list"}
@@ -518,7 +518,7 @@ def run_chemistry_qse(
     max_operators: int = 48,
     n_roots: int = 4,
     s_min: float = 1e-8,
-) -> dict:
+) -> dict[str, Any]:
     """Offline active-space QSE multi-root spectrum (classical determinant emulation).
 
     Bounded to ncas<=4 (dim<=64); returns exact-vs-QSE root errors and expansion
@@ -539,7 +539,7 @@ def run_fragment_embedding(
     solver: str = "casci",
     dmet_mode: str = "",
     impurity_solver: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Fragment-localized embedding (Boys CASCI/CCSD, opt-in DMET with FCI/CCSD impurity, or multi-fragment DMET via fragment_groups/fragments in the problem; open-shell DMET via exact spin-orbital FCI)."""
     if not isinstance(problem, dict):
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
@@ -565,7 +565,7 @@ def run_fragment_embedding(
     return _request("POST", "/api/chemistry/embedding", payload=payload, timeout=120)
 
 
-def run_vibrational_analysis(problem: dict[str, Any], displacement_angstrom: float = 0.005) -> dict:
+def run_vibrational_analysis(problem: dict[str, Any], displacement_angstrom: float = 0.005) -> dict[str, Any]:
     """Harmonic finite-difference RHF/ROHF vibrational analysis (2-3 atoms, gas phase)."""
     if not isinstance(problem, dict):
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a JSON object"}
@@ -574,7 +574,7 @@ def run_vibrational_analysis(problem: dict[str, Any], displacement_angstrom: flo
     }, timeout=120)
 
 
-def run_chemistry_nmr(problem: dict[str, Any]) -> dict:
+def run_chemistry_nmr(problem: dict[str, Any]) -> dict[str, Any]:
     """Bounded GIAO-RHF nuclear magnetic shielding for a small closed-shell gas-phase molecule (<=4 atoms, <=20 AOs)."""
     if not isinstance(problem, dict) or not problem:
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
@@ -588,7 +588,7 @@ def run_chem_bio_lead(
     chain: str = "",
     contact_cutoff_angstrom: float = 4.5,
     context: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Ligand+protein contact context + heuristic ADMET profile (computational lead only).
 
     Never a binding/activity/safety claim; safety-screened; overclaim lock fields
@@ -617,7 +617,7 @@ def fit_chemistry_mlip(
     model: str = "graph_mlip",
     n_qubits: int = 4,
     ridge: float = 1e-6,
-) -> dict:
+) -> dict[str, Any]:
     """GraphMLIP or bounded quantum-kernel QML screening; advisory until anchored."""
     if not isinstance(train_graphs, list) or not train_graphs:
         return {"ok": False, "error_code": "bad_request", "error": "train_graphs must be a non-empty list"}
@@ -636,7 +636,7 @@ def run_chemistry_harness(
     plan: dict[str, Any],
     goal_text: str = "",
     expected_plan_hash: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Validate and execute a bounded deterministic chemistry DraftPlan (<=3 stages, closed actions)."""
     if not isinstance(plan, dict):
         return {"ok": False, "error_code": "bad_request", "error": "plan must be a JSON object"}
@@ -657,7 +657,7 @@ def run_qec_chemistry(
     logical_state: str = "1",
     pauli_coefficients: dict[str, float] | None = None,
     constant_energy: float = 0.0,
-) -> dict:
+) -> dict[str, Any]:
     """QEC-chemistry repetition-code logical vs physical energy simulation (Stim, offline).
 
     Simulates bit-flip noise and majority decoding; reports logical/physical energy
@@ -680,7 +680,7 @@ def run_sqdrift(
     trajectories: int = 16,
     seed: int = 7,
     initial_state: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Bounded SqDRIFT stochastic compilation sampling (<=4 qubits, offline).
 
     Returns trajectory-sampled energy vs exact time-evolved reference; no
@@ -705,7 +705,7 @@ def run_skqd(
     time_values: list[float] | None = None,
     trotter_reps: int = 1,
     max_subspace_dim: int = 256,
-) -> dict:
+) -> dict[str, Any]:
     """Bounded offline circuit-level SKQD time-evolution sampling + S-CORE subspace diagonalization (<=8 qubits, no hardware)."""
     if not isinstance(problem, dict) or not problem:
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
@@ -726,7 +726,7 @@ def audit_chemistry_circuit(
     claimable: bool = False,
     measured: bool = True,
     hardware: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Adversarial static audit of an OpenQASM 2.0 VQE circuit and Hamiltonian claims (no QPU spend)."""
     payload: dict[str, Any] = {
         "qasm": str(qasm or ""), "pauli_coefficients": pauli_coefficients if isinstance(pauli_coefficients, dict) else {},
@@ -739,7 +739,7 @@ def audit_chemistry_circuit(
     return _request("POST", "/api/chemistry/circuit-audit", payload=payload, timeout=60)
 
 
-def replay_chemistry_result(recorded_result: dict) -> dict:
+def replay_chemistry_result(recorded_result: dict) -> dict[str, Any]:
     """Replay a recorded chemistry result via its artifact manifest + canonical problem and verify hashes/values."""
     if not isinstance(recorded_result, dict) or not recorded_result:
         return {"ok": False, "error_code": "bad_request", "error": "recorded_result must be a non-empty object"}
@@ -751,7 +751,7 @@ def run_chemistry_qpe(
     n_eval: int = 10,
     shots: int = 2048,
     seed: int = 7,
-) -> dict:
+) -> dict[str, Any]:
     """Executable bounded active-space QPE circuit simulation (Gershgorin phase window, exact unitary synthesis, Aer)."""
     if not isinstance(problem, dict) or not problem:
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
@@ -773,7 +773,7 @@ def run_chemistry_aimd(
     n_trajectories: int = 1,
     thermostat: str = "none",
     friction_per_fs: float = 0.1,
-) -> dict:
+) -> dict[str, Any]:
     """Bounded Born-Oppenheimer NVE/Langevin AIMD (ground RHF/ROHF, adiabatic TDA/TDHF root 1-4, or gas-phase closed-shell SA-CASSCF FSSH surface hopping; optional deterministic multi-trajectory FSSH ensemble <=8 and Langevin thermostat; 2-3 atoms, <=16 steps)."""
     if not isinstance(problem, dict) or not problem:
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
@@ -821,14 +821,14 @@ def run_chemistry_aimd(
     return _request("POST", "/api/chemistry/aimd", payload=payload, timeout=180)
 
 
-def run_chemistry_pbc_dft(problem: dict[str, Any]) -> dict:
+def run_chemistry_pbc_dft(problem: dict[str, Any]) -> dict[str, Any]:
     """Bounded k-point periodic Gaussian-basis DFT/HF band gap (closed-shell, <=6 atoms, <=16 k-points; not plane-wave)."""
     if not isinstance(problem, dict) or not problem:
         return {"ok": False, "error_code": "bad_request", "error": "problem must be a non-empty chemistry problem object"}
     return _request("POST", "/api/chemistry/pbc-dft", payload={**problem}, timeout=180)
 
 
-def run_chemistry_plane_wave_dft(spec: dict[str, Any]) -> dict:
+def run_chemistry_plane_wave_dft(spec: dict[str, Any]) -> dict[str, Any]:
     """Bounded plane-wave Kohn-Sham LDA/LSDA solver with local plus optional caller-supplied nonlocal s-wave Gaussian projectors, spin/Fermi-Dirac options, and neutral-cell Ewald total/free energy (<=192 plane waves)."""
     if not isinstance(spec, dict) or not spec:
         return {"ok": False, "error_code": "bad_request", "error": "plane-wave spec must be a non-empty object"}
@@ -840,7 +840,7 @@ def build_chemistry_publication(
     problem: dict[str, Any],
     title: str = "",
     description: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Build a deterministic chemistry publication bundle with provenance/anchor/overclaim checks."""
     if not isinstance(result, dict) or not result:
         return {"ok": False, "error_code": "bad_request", "error": "result must be a non-empty object"}
@@ -854,7 +854,7 @@ def build_chemistry_publication(
 def verify_chemistry_publication(
     bundle: dict[str, Any] | None = None,
     signed_bundle: dict[str, Any] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Verify a publication bundle or detached dual-signed publication envelope (Ed25519+ML-DSA-65)."""
     if isinstance(signed_bundle, dict) and signed_bundle:
         return _request("POST", "/api/chemistry/publication/verify", payload={"signed_bundle": signed_bundle}, timeout=60)
@@ -869,7 +869,7 @@ def run_chemistry_worker_batch(
     timeout_s: float = 30.0,
     worker_mode: str = "local",
     distributed_lanczos: bool = False,
-) -> dict:
+) -> dict[str, Any]:
     """Run a bounded parallel batch of active-space diagonalization worker requests (local subprocesses or optional HPC command adapter; optional distributed matrix-free Lanczos over row blocks)."""
     if not isinstance(requests, list) or not requests or len(requests) > 16:
         return {"ok": False, "error_code": "bad_request", "error": "requests must be a list of 1..16 objects"}
@@ -914,7 +914,7 @@ def estimate_chemistry_resources(
     pauli_term_count: int = 8,
     batches: int = 1,
     max_subspace_dim: int = 64,
-) -> dict:
+) -> dict[str, Any]:
     """Classical-only resource estimate for QPE, VQE, or SQD chemistry algorithms.
 
     Returns explicit estimates + assumptions (estimate_only=true, claimable=false);
@@ -962,7 +962,7 @@ def estimate_chemistry_resources(
     }
 
 
-def screen_chemistry_safety(text: str, action: str = "") -> dict:
+def screen_chemistry_safety(text: str, action: str = "") -> dict[str, Any]:
     """Screen a chemistry request/plan with the C4.9 hazard/action/precursor gate.
 
     Returns block/escalate/allow verdicts with versioned policy metadata; no raw

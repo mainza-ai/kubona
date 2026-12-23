@@ -137,6 +137,7 @@ export type Capabilities = {
   "harnesses": string[];
   "budget": Record<string, unknown>;
   "flags": Record<string, unknown>;
+  "dependency_graph"?: Record<string, unknown>;
 };
 
 export type Skills = {
@@ -200,6 +201,12 @@ export type ClaimProvenance = {
   "general_knowledge": boolean;
   "complete": boolean;
 };
+};
+
+export type LlmEvalBootstrap = {
+  "ok": boolean;
+  "active"?: boolean;
+  "run"?: unknown;
 };
 
 export type LlmEvalStatus = {
@@ -1224,6 +1231,43 @@ export type ManuscriptsDeposit = {
   "manifest": unknown;
 };
 
+export type ManuscriptsDepositValidate = {
+  "ok": boolean;
+  "valid": boolean;
+  "dry_run": boolean;
+  "schema": string;
+  "datacite_rules"?: string;
+  "source"?: string;
+  "manuscript_id"?: string;
+  "session_id"?: string;
+  "metadata"?: Record<string, unknown>;
+  "errors": {
+  "field": string;
+  "code": string;
+  "message": string;
+}[];
+  "warnings": string[];
+  "error_count"?: number;
+  "warning_count"?: number;
+};
+
+export type ManuscriptsDepositExecute = {
+  "ok": boolean;
+  "state"?: string;
+  "replayed"?: boolean;
+  "already_published"?: boolean;
+  "manuscript_id"?: string;
+  "content_hash"?: string;
+  "deposit_id"?: string;
+  "doi"?: unknown;
+  "record_url"?: string;
+  "sandbox"?: boolean;
+  "ledger_receipt"?: string;
+  "no_new_upload"?: boolean;
+  "error"?: string;
+  "message"?: string;
+};
+
 export type ManuscriptsAnnotations = {
   "annotations": unknown[];
 };
@@ -1623,6 +1667,37 @@ export type QecRunRecord = {
   "run": unknown;
 };
 
+export type QecProofTools = {
+  "ok": boolean;
+  "schema"?: string;
+  "solver_available": boolean;
+  "checker_available": boolean;
+  "proof_verification_available": boolean;
+  "solver"?: unknown;
+  "checker"?: unknown;
+  "status"?: string;
+  "required"?: string[];
+  "missing"?: string[];
+  "remediation"?: string;
+  "error"?: string;
+};
+
+export type QecRunCard = {
+  "ok": boolean;
+  "card": unknown;
+};
+
+export type QecRunVerifyProof = {
+  "ok": boolean;
+  "run_id": string;
+  "proof_verified": boolean;
+  "status": string;
+  "proof_sha256"?: unknown;
+  "audit_record_id"?: string;
+  "audit_record_hash"?: string;
+  "audit_event_id"?: number;
+};
+
 export type QecHaveWeTried = {
   "ok": boolean;
   "result": unknown;
@@ -1646,6 +1721,8 @@ export type QecReportLint = {
   "violations"?: unknown;
   "warnings"?: string[];
   "ignored_numeric_lines"?: number;
+  "parsed_claims"?: unknown[];
+  "suggestions"?: unknown[];
 };
 
 export type ContextRestartDrill = {

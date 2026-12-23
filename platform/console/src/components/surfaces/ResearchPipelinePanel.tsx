@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { QecDiscoveryStudio } from './QecDiscoveryStudio';
+import { createManuscript } from '@/domain/publication';
 import { buildFallbackDagLayout, parseDagInputs, type DagLayoutResult } from '@/components/sovereign/proof-dag-layout';
 import type { ProofDagWorkerRequest, ProofDagWorkerResponse } from '@/components/sovereign/proof-dag.worker';
 import {
@@ -394,6 +395,28 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
     setBusy(null);
   };
 
+  const handleDraftManuscriptFromPlan = async (plan: ExperimentPlanRecord) => {
+    setBusy(`draft-plan-${plan.id}`);
+    setError(null);
+    setNotice(null);
+    const requestId = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `plan-ms-${Date.now()}`;
+    const res = await createManuscript(sessionId, {
+      request_id: requestId,
+      title: plan.statement,
+      document_type: 'academic_preprint',
+      review_track: 'empirical_simulation',
+      evidence_refs: [`plan:${plan.id}`],
+    });
+    if (!res.ok) {
+      setError(res.error || 'Manuscript draft from plan refused');
+    } else {
+      setNotice(`Created manuscript draft ${res.data.manuscript.id} with completed plan ${plan.id} evidence. Open Publication to verify and review it.`);
+    }
+    setBusy(null);
+  };
+
   const handleExecutePlan = async (id: string) => {
     setBusy(`exec-${id}`);
     setError(null);
@@ -688,6 +711,16 @@ export function ResearchPipelinePanel({ sessionId }: { sessionId: string | null 
                     {(p.status === 'approved' || p.status === 'proposed') && (
                       <Button size="compact" variant="primary" pending={busy === `exec-${p.id}`} onClick={() => void handleExecutePlan(p.id)}>
                         Execute plan
+                      </Button>
+                    )}
+                    {p.status === 'completed' && p.job_id && (
+                      <Button
+                        size="compact"
+                        variant="secondary"
+                        pending={busy === `draft-plan-${p.id}`}
+                        onClick={() => void handleDraftManuscriptFromPlan(p)}
+                      >
+                        Draft manuscript from plan
                       </Button>
                     )}
                   </div>

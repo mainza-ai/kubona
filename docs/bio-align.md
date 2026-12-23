@@ -177,3 +177,8 @@ not reproduced here). The tracked CC0 fixtures live under
 `platform/tests/fixtures/bioalign/` (`1mbo.cif`, `1ash.cif`, matching SHA-256
 hashes and provenance README) and `tests/test_bioalign.py` asserts those metrics,
 non-claimability and deterministic replay.
+
+## 2026-12-23 BioAlign UX/evidence hardening
+
+- Server `confidence_mask` metadata now includes `masked_residue_count`, bounded `masked_residue_indices`, and `masked_residue_labels` (max 64) alongside existing counts/method; Observation Deck provenance renders the masked residue labels inline (up to 32 shown plus remainder) without changing the alignment result contract.
+- The local falsifier draft shows an explicit `Unsaved local draft` warning and registers a `beforeunload` guard while non-empty and unsaved; once **Save as hypothesis draft** succeeds the warning clears. The draft remains memory-only — no browser storage — and only the governed hypothesis rail persists it.

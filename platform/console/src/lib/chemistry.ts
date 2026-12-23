@@ -811,6 +811,56 @@ export function parseGeometryPreview(draft: ChemistryDraft): { points: GeometryP
   return { points, note: points.length ? `${points.length} atoms parsed from atom string.` : 'Atom geometry has no valid coordinate entries.' };
 }
 
+
+// QPE operator control bounds mirrored from the Python backend contract
+// (MIN/MAX_QPE_EVALUATION_QUBITS, shots range, target_accuracy_mha range).
+// The server remains authoritative; these client checks fail closed before
+// dispatch and prevent silently sending an invalid/under-resolved request.
+export const QPE_N_EVAL_LIMITS = { min: 3, max: 12 } as const;
+export const QPE_SHOTS_LIMITS = { min: 128, max: 50000 } as const;
+export const QPE_TARGET_ACCURACY_MHA_LIMITS = { min: 0.01, max: 1000 } as const;
+
+export interface QpeControls {
+  n_eval: number;
+  target_accuracy_mha: number | null;
+  shots: number;
+  seed: number;
+}
+
+export function parseQpeControls(input: {
+  nEval: string;
+  targetAccuracyMha: string;
+  shots: string;
+  seed: string;
+}): { ok: true; value: QpeControls } | { ok: false; error: string } {
+  const rawN = input.nEval.trim();
+  if (!/^\d+$/.test(rawN)) return { ok: false, error: 'QPE n_eval must be an integer' };
+  const nEval = Number(rawN);
+  if (!Number.isSafeInteger(nEval) || nEval < QPE_N_EVAL_LIMITS.min || nEval > QPE_N_EVAL_LIMITS.max) {
+    return { ok: false, error: `QPE n_eval must be in [${QPE_N_EVAL_LIMITS.min},${QPE_N_EVAL_LIMITS.max}]` };
+  }
+  const rawTarget = input.targetAccuracyMha.trim();
+  let target: number | null = null;
+  if (rawTarget !== '') {
+    const parsed = Number(rawTarget);
+    if (!Number.isFinite(parsed) || parsed < QPE_TARGET_ACCURACY_MHA_LIMITS.min || parsed > QPE_TARGET_ACCURACY_MHA_LIMITS.max) {
+      return { ok: false, error: `QPE target accuracy must be in [${QPE_TARGET_ACCURACY_MHA_LIMITS.min},${QPE_TARGET_ACCURACY_MHA_LIMITS.max}] mHa` };
+    }
+    target = parsed;
+  }
+  const rawShots = input.shots.trim();
+  if (!/^\d+$/.test(rawShots)) return { ok: false, error: 'QPE shots must be an integer' };
+  const shots = Number(rawShots);
+  if (!Number.isSafeInteger(shots) || shots < QPE_SHOTS_LIMITS.min || shots > QPE_SHOTS_LIMITS.max) {
+    return { ok: false, error: `QPE shots must be in [${QPE_SHOTS_LIMITS.min},${QPE_SHOTS_LIMITS.max}]` };
+  }
+  const rawSeed = input.seed.trim();
+  if (!/^-?\d+$/.test(rawSeed)) return { ok: false, error: 'QPE seed must be an integer' };
+  const seed = Number(rawSeed);
+  if (!Number.isSafeInteger(seed)) return { ok: false, error: 'QPE seed must be a safe integer' };
+  return { ok: true, value: { n_eval: nEval, target_accuracy_mha: target, shots, seed } };
+}
+
 /** Bounded chemistry POST helper (same-origin/API_BASE via apiFetch). */
 export async function postChemistryJson(
   path: string,

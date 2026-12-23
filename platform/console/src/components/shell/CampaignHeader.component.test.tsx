@@ -33,12 +33,14 @@ describe('CampaignHeader in a real browser', () => {
         } as never}
         statusText="ready"
         mode="multi_lab"
+        labId="lab-alpha"
         onOpenCampaigns={onOpenCampaigns}
       />,
     );
 
     expect(document.body.textContent).toContain('$0.00 / $0.00');
     expect(document.body.textContent).toContain('Multi-lab');
+    expect(document.querySelector('[data-testid="active-lab-indicator"]')?.textContent).toContain('lab lab-alpha');
 
     // Open edit popover, verify validation, Escape dismisses it.
     await screen.getByRole('button', { name: 'Edit campaign title, cap, or archive' }).click();

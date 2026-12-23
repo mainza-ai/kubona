@@ -2344,6 +2344,35 @@ export interface CapabilitiesPayload {
   harnesses?: string[];
   budget?: Record<string, number>;
   flags?: Record<string, boolean>;
+  dependency_graph?: DependencyReadinessGraph;
+}
+
+export interface DependencyReadinessNode {
+  id: string;
+  kind: string;
+  available?: boolean | null;
+  status: string;
+  detail: string;
+  remediation: string;
+  [key: string]: unknown;
+}
+
+export interface DependencyReadinessCapability {
+  id: string;
+  label: string;
+  available: boolean;
+  status: string;
+  requires: string[];
+  missing: string[];
+  remediation: string[];
+}
+
+export interface DependencyReadinessGraph {
+  schema: string;
+  generated_at: string;
+  probe_policy: string;
+  nodes: DependencyReadinessNode[];
+  capabilities: DependencyReadinessCapability[];
 }
 
 export async function fetchCanvasLayout(sessionId: string): Promise<Record<string, unknown> | null> {
@@ -2481,7 +2510,7 @@ export async function saveCanvasLayout(sessionId: string, layout: Record<string,
 }
 export async function fetchCapabilities(): Promise<CapabilitiesPayload | null> {
   try {
-    return (await requestOperation('fetchCapabilities')) as CapabilitiesPayload;
+    return (await requestOperation('fetchCapabilities')) as unknown as CapabilitiesPayload;
   } catch (err) {
     console.error('Failed to fetch capabilities:', err);
     return null;
@@ -2646,6 +2675,107 @@ export async function fetchLLMEvalStatus(
   } catch (err) {
     console.error('Failed to fetch eval status:', err);
     return null;
+  }
+}
+
+export interface LLMEvalBootstrapInput {
+  role?: string;
+  provider: string;
+  model: string;
+  max_tokens?: number;
+  timeout_s?: number;
+  budget_usd?: number;
+  reasoning_effort?: string;
+  structured_output?: boolean;
+  confirm: true;
+  restart?: boolean;
+}
+
+export interface LLMEvalBootstrapReport {
+  role: string;
+  provider: string;
+  model: string;
+  fixtures_sha256: string;
+  evaluated_at: string;
+  total: number;
+  unscored: number;
+  brier: number;
+  ece: number;
+  labels: string[];
+}
+
+export interface LLMEvalBootstrapRun {
+  run_id: string;
+  role: string;
+  provider: string;
+  model: string;
+  status: 'running' | 'completed' | 'failed' | 'cancelled' | 'cancelling' | string;
+  total: number;
+  completed: number;
+  completed_fixtures: string[];
+  current_fixture: string;
+  calls: number;
+  spent_usd: number;
+  max_tokens: number;
+  timeout_s: number;
+  budget_usd: number;
+  reasoning_effort?: string;
+  structured_output?: boolean;
+  started_at: string;
+  finished_at: string;
+  error: string;
+  resumable: boolean;
+  report?: LLMEvalBootstrapReport;
+}
+
+export interface LLMEvalBootstrapResponse {
+  ok: boolean;
+  active?: boolean;
+  run: LLMEvalBootstrapRun | null;
+}
+
+export async function startLLMEvalBootstrap(
+  input: LLMEvalBootstrapInput,
+): Promise<{ ok: true; data: LLMEvalBootstrapResponse } | { ok: false; error: string; status: number }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/evals/llm/bootstrap`, {
+      method: 'POST', cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(input),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`), status: res.status };
+    return { ok: true, data: contract('llm.eval.bootstrap', payload) as unknown as LLMEvalBootstrapResponse };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err), status: 0 };
+  }
+}
+
+export async function fetchLLMEvalBootstrap(
+  runId?: string,
+): Promise<{ ok: true; data: LLMEvalBootstrapResponse } | { ok: false; error: string; status: number }> {
+  try {
+    const qs = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
+    const res = await apiFetch(`${API_BASE}/api/evals/llm/bootstrap${qs}`, { cache: 'no-store', headers: authHeaders() });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`), status: res.status };
+    return { ok: true, data: contract('llm.eval.bootstrap', payload) as unknown as LLMEvalBootstrapResponse };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err), status: 0 };
+  }
+}
+
+export async function cancelLLMEvalBootstrap(
+  runId?: string,
+): Promise<{ ok: true; data: LLMEvalBootstrapResponse } | { ok: false; error: string; status: number }> {
+  try {
+    const qs = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
+    const res = await apiFetch(`${API_BASE}/api/evals/llm/bootstrap${qs}`, { method: 'DELETE', cache: 'no-store', headers: authHeaders() });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`), status: res.status };
+    return { ok: true, data: contract('llm.eval.bootstrap', payload) as unknown as LLMEvalBootstrapResponse };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err), status: 0 };
   }
 }
 
@@ -5566,6 +5696,110 @@ export async function stageManuscriptDeposit(
   }
 }
 
+export interface ManuscriptDepositValidationIssue {
+  field: string;
+  code: string;
+  message: string;
+}
+
+export interface ManuscriptDepositValidation {
+  ok: boolean;
+  valid: boolean;
+  dry_run: boolean;
+  schema: string;
+  datacite_rules: string;
+  source: string;
+  manuscript_id: string;
+  session_id: string;
+  metadata: Record<string, unknown>;
+  errors: ManuscriptDepositValidationIssue[];
+  warnings: string[];
+  error_count: number;
+  warning_count: number;
+}
+
+export interface ManuscriptDepositExecution {
+  ok: boolean;
+  state?: string;
+  replayed?: boolean;
+  already_published?: boolean;
+  manuscript_id?: string;
+  content_hash?: string;
+  deposit_id?: string;
+  doi?: string | null;
+  record_url?: string;
+  sandbox?: boolean;
+  ledger_receipt?: string;
+  no_new_upload?: boolean;
+  error?: string;
+  message?: string;
+}
+
+export async function validateManuscriptDeposit(
+  sessionId: string,
+  id: string,
+  options?: { track?: 'formal' | 'empirical'; metadata?: Record<string, unknown> },
+): Promise<ManuscriptResult<ManuscriptDepositValidation>> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/deposit/validate`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          ...(options?.track ? { track: options.track } : {}),
+          ...(options?.metadata ? { metadata: options.metadata } : {}),
+        }),
+      },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return manuscriptFailure(res, payload);
+    return { ok: true, data: contract('manuscripts.depositValidate', payload) as unknown as ManuscriptDepositValidation };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 280), status: 0 };
+  }
+}
+
+export async function executeManuscriptDeposit(
+  sessionId: string,
+  id: string,
+  options: {
+    confirm: true;
+    publish?: boolean;
+    track?: 'formal' | 'empirical';
+    metadata?: Record<string, unknown>;
+    operatorToken: string;
+  },
+): Promise<ManuscriptResult<ManuscriptDepositExecution>> {
+  try {
+    const token = options.operatorToken.trim();
+    if (!token) return { ok: false, error: 'operator bearer is required for external deposit execution', status: 0 };
+    const res = await apiFetch(
+      `${API_BASE}/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(id)}/deposit/execute`,
+      {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          ...authHeaders({ 'Content-Type': 'application/json' }),
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          confirm: options.confirm === true,
+          ...(options.publish !== undefined ? { publish: options.publish } : {}),
+          ...(options.track ? { track: options.track } : {}),
+          ...(options.metadata ? { metadata: options.metadata } : {}),
+        }),
+      },
+    );
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return manuscriptFailure(res, payload);
+    return { ok: true, data: contract('manuscripts.depositExecute', payload) as unknown as ManuscriptDepositExecution };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err).slice(0, 280), status: 0 };
+  }
+}
+
 export function manuscriptArtifactUrl(sessionId: string, id: string, name: string): string {
   // Keep the project's path separators: "sections/results.tex" is a route,
   // not a single encoded segment (pdfTeX project paths are nested).
@@ -6943,6 +7177,139 @@ export async function recordQecRun(
   }
 }
 
+export interface QecProofVerification {
+  ok: boolean;
+  run_id: string;
+  proof_verified: boolean;
+  status: string;
+  proof_sha256: string | null;
+  trimmed_proof_sha256?: string | null;
+  cnf_sha256?: string | null;
+  solver?: string | null;
+  checker?: string | null;
+  error?: string;
+  limitations?: string;
+  audit_record_id?: string;
+  audit_record_hash?: string;
+  audit_event_id?: number;
+}
+
+export async function verifyQecRunProof(
+  runId: string,
+  bundle: Record<string, unknown>,
+  timeoutS = 30,
+): Promise<{ ok: true; data: QecProofVerification } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/runs/${encodeURIComponent(runId)}/verify-proof`, {
+      method: 'POST', cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ bundle, timeout_s: timeoutS }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    return { ok: true, data: contract('qec.run.verify_proof', payload) as unknown as QecProofVerification };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export interface QecBenchmarkCard {
+  schema: string;
+  run_id: string;
+  session_id: string;
+  kind: string;
+  code_name?: string;
+  code_family?: string;
+  code_canonical_hash?: string;
+  n: number;
+  k: number;
+  d: number;
+  d_proved: number;
+  d_kind: string;
+  d_circ?: number;
+  noise_model?: string;
+  decoder?: string;
+  rounds?: number;
+  shots: number;
+  errors: number;
+  ler: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  ci_level?: number;
+  claimable: boolean;
+  claim_policy_version: string;
+  evidence_class: string;
+  limitations: string;
+  provenance_tier?: string;
+  quarantine?: string;
+  generated_at: string;
+  card_sha256: string;
+  signed: boolean;
+  signature_algorithm?: string;
+  signature_domain?: string;
+  signer_pubkey_hex?: string;
+  signature_hex?: string;
+  signature_note?: string;
+  proof_status?: string;
+  proof_verified?: boolean;
+  proof_sha256?: string | null;
+  proof_obligation_sha256?: string | null;
+  ledger_receipt?: string | null;
+  result_receipt?: Record<string, unknown> | null;
+  result_sha256?: string | null;
+  [key: string]: unknown;
+}
+
+export async function fetchQecRunCard(
+  runId: string,
+): Promise<{ ok: true; card: QecBenchmarkCard } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/api/qec/runs/${encodeURIComponent(runId)}/card`, {
+      method: 'POST', cache: 'no-store',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({}),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    const checked = contract('qec.run.card', payload) as { ok: boolean; card: QecBenchmarkCard };
+    return { ok: true, card: checked.card };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
+export interface QecProofToolsStatus {
+  ok: boolean;
+  schema?: string;
+  solver_available: boolean;
+  checker_available: boolean;
+  proof_verification_available: boolean;
+  solver?: string | null;
+  checker?: string | null;
+  status?: string;
+  required?: string[];
+  missing?: string[];
+  remediation?: string;
+  error?: string;
+}
+
+export async function fetchQecProofTools(
+  sessionId?: string,
+): Promise<{ ok: true; data: QecProofToolsStatus } | { ok: false; error: string }> {
+  try {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
+    const res = await apiFetch(`${API_BASE}/api/qec/runs/proof-tools${qs}`, {
+      method: 'GET', cache: 'no-store',
+      headers: authHeaders(),
+    });
+    const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) return { ok: false, error: String(payload.message ?? payload.error ?? `HTTP ${res.status}`) };
+    return { ok: true, data: contract('qec.proof_tools', payload) as unknown as QecProofToolsStatus };
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) };
+  }
+}
+
 export async function checkHaveWeTried(query: {
   session_id?: string;
   campaign_id?: string;
@@ -7018,6 +7385,23 @@ export async function appendQecNotebook(entry: {
   }
 }
 
+export interface QecReportParsedClaim {
+  line: number;
+  kind: string;
+  field: string;
+  value: unknown;
+  raw: string;
+  run_id: string;
+  verified: boolean;
+  reason?: string;
+}
+
+export interface QecReportLintSuggestion {
+  line: number;
+  text: string;
+  suggested: string;
+}
+
 export async function lintQecReport(reportMarkdown: string, sessionId?: string): Promise<{
   ok: boolean;
   claims_checked: number;
@@ -7025,6 +7409,8 @@ export async function lintQecReport(reportMarkdown: string, sessionId?: string):
   violations: Array<{ line: number; reason: string; text: string }>;
   warnings: string[];
   ignored_numeric_lines: number;
+  parsed_claims: QecReportParsedClaim[];
+  suggestions: QecReportLintSuggestion[];
   error?: string;
 }> {
   try {
@@ -7039,7 +7425,7 @@ export async function lintQecReport(reportMarkdown: string, sessionId?: string):
     });
     const payload = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      return { ok: false, claims_checked: 0, violation_count: 0, violations: [], warnings: [], ignored_numeric_lines: 0, error: String(payload.message ?? `HTTP ${res.status}`) };
+      return { ok: false, claims_checked: 0, violation_count: 0, violations: [], warnings: [], ignored_numeric_lines: 0, parsed_claims: [], suggestions: [], error: String(payload.message ?? `HTTP ${res.status}`) };
     }
     const checked = contract('qec.report_lint', payload) as {
       ok: boolean;
@@ -7048,17 +7434,21 @@ export async function lintQecReport(reportMarkdown: string, sessionId?: string):
       violations?: Array<{ line: number; reason: string; text: string }>;
       warnings?: string[];
       ignored_numeric_lines?: number;
+      parsed_claims?: QecReportParsedClaim[];
+      suggestions?: QecReportLintSuggestion[];
     };
     return {
       ok: checked.ok,
       claims_checked: checked.claims_checked,
       violation_count: checked.violation_count,
       violations: Array.isArray(checked.violations) ? checked.violations : [],
+      parsed_claims: Array.isArray(checked.parsed_claims) ? checked.parsed_claims : [],
+      suggestions: Array.isArray(checked.suggestions) ? checked.suggestions : [],
       warnings: Array.isArray(checked.warnings) ? checked.warnings.map(String) : [],
       ignored_numeric_lines: typeof checked.ignored_numeric_lines === 'number' ? checked.ignored_numeric_lines : 0,
     };
   } catch (err) {
-    return { ok: false, claims_checked: 0, violation_count: 0, violations: [], warnings: [], ignored_numeric_lines: 0, error: String(err instanceof Error ? err.message : err) };
+    return { ok: false, claims_checked: 0, violation_count: 0, violations: [], warnings: [], ignored_numeric_lines: 0, parsed_claims: [], suggestions: [], error: String(err instanceof Error ? err.message : err) };
   }
 }
 
