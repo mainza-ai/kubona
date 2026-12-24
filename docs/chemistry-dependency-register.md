@@ -13,7 +13,7 @@ added by the C0/C1 chemistry work.
 | `quimb` | `1.10.0` | `chemistry` | Apache-2.0 | tensor-network helpers (existing rail) | optional for chemistry modules |
 | `qiskit` | `2.6.2` | `qiskit` | Apache-2.0 | circuit construction/statevector, QASM | pinned by main suite |
 | `qiskit-aer` | `0.18.4` | `qiskit` | Apache-2.0 | local shot sampling simulator | no QPU spend |
-| `qiskit-ibm-runtime` | `0.52.1` | `qiskit` | Apache-2.0 | IBM hardware provider (C3+ gated) | not exercised by new offline paths |
+| `qiskit-ibm-runtime` | `0.53.0` | `qiskit` | Apache-2.0 | IBM hardware provider (C3+ gated) | not exercised by new offline paths |
 | `qiskit-nature` | `0.8.0` | `qiskit` | Apache-2.0 | UCCSD/HartreeFock/Jordan-Wigner/ActiveSpaceTransformer | active-space VQE/excited-state paths |
 | `qiskit-nature-pyscf` | `0.4.0` | `qiskit` | Apache-2.0 | `PySCFDriver` integration | bridge/tests |
 | `numpy` / `scipy` | `2.4.6` (<3.12) / `2.5.5` (>=3.12); `1.15.3` / `1.18.1` | core | BSD | numerics/optimization | single locked resolution |

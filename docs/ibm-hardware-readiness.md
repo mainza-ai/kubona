@@ -1,6 +1,6 @@
 # IBM Quantum Heron Hardware Readiness
 
-This document describes the **current** IBM Quantum Heron (`ibm_fez`, `ibm_marrakesh`, `ibm_kingston`) hardware execution, governance, error-mitigation, and pre-flight architecture shipped across Python (`qiskit 2.6.2`, `qiskit-ibm-runtime 0.52.1`), Go (`kubonad`), and the Next.js Observatory Console.
+This document describes the **current** IBM Quantum Heron (`ibm_fez`, `ibm_marrakesh`, `ibm_kingston`) hardware execution, governance, error-mitigation, and pre-flight architecture shipped across Python (`qiskit 2.6.2`, `qiskit-ibm-runtime 0.53.0`), Go (`kubonad`), and the Next.js Observatory Console.
 
 For the 2026-11-25/26 empirical R2 hardware runs (ZNE axis audit and same-batch CDR runs `C1`–`C4`), see [`wiki/concepts/hardware-validation-r2-2026-11-25.md`](../wiki/concepts/hardware-validation-r2-2026-11-25.md) and [`wiki/concepts/ibm-heron-hardware-readiness-2026-12-14.md`](../wiki/concepts/ibm-heron-hardware-readiness-2026-12-14.md).
 

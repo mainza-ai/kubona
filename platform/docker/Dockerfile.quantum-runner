@@ -48,7 +48,7 @@ RUN pip install --no-cache-dir \
     "qiskit-aer==0.18.4" \
     "qiskit-algorithms==0.4.0" \
     "pennylane==0.45.1" \
-    "qiskit-ibm-runtime==0.52.1" \
+    "qiskit-ibm-runtime==0.53.0" \
     "matplotlib==3.11.2"
 
 # Create non-root unprivileged research sandbox user (UID 1000)

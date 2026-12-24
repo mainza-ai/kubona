@@ -22,7 +22,7 @@ Go orchestrator `kubonad` (:8080, 127.0.0.1 default)
    │  research kernel, QEC/lab/mission rails, LLM/atlas provider boundary
    ├─ gRPC over Unix-domain socket (bearer token + HMAC session assertion)
    │     ▼
-   │  Python bridge `platform/bridge` — Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1,
+   │  Python bridge `platform/bridge` — Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.53.0,
    │  PySCF 2.15.0, PennyLane, Stim, RDKit, quimb, manuscript/TeX pipeline
    ├─ HTTP (loopback; optional TLS listeners/proxy)
    │     ▼

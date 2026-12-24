@@ -40,7 +40,7 @@ kubona = "kubona.run:_cli"
 
 [project.optional-dependencies]
 dev = ["pytest==9.2.0", "pytest-asyncio==1.5.0", "pytest-cov==7.1.0"]
-qiskit = ["qiskit==2.6.2", "qiskit-aer==0.18.4", "qiskit-ibm-runtime==0.52.1", "qiskit-nature==0.8.0", "qiskit-nature-pyscf==0.4.0"]
+qiskit = ["qiskit==2.6.2", "qiskit-aer==0.18.4", "qiskit-ibm-runtime==0.53.0", "qiskit-nature==0.8.0", "qiskit-nature-pyscf==0.4.0"]
 chemistry = ["pyscf==2.15.1", "rdkit==2026.9.3", "quimb==1.10.0"]
 providers = [
     # Pinned == : the suite-verified set (2026-10-28). Each pin names the
@@ -76,7 +76,7 @@ providers = [
 ]
 # langgraph: tests/test_langgraph_shim.py (VQE StateGraph end-to-end, runs
 # for real once the extra is installed — skipped without it).
-orchestration = ["langgraph==1.2.24"]
+orchestration = ["langgraph==1.3.6"]
 # Zero-GPL QEC scientific core (Phase 0.5 / G1): Apache-2.0 & MIT only
 # (rustworkx replaces GPL python-igraph; CaDiCaL/Kissat via python-sat).
 qec = [
