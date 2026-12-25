@@ -745,7 +745,11 @@ func (c *HubClient) runDownload(ctx context.Context, task *HFDownloadTask, baseU
 
 	resp, err := dlClient.Do(req)
 	if err != nil {
-		c.setTerminal(task, "failed", fmt.Sprintf("download request failed: %v", err))
+		if ctx.Err() != nil {
+			c.setTerminal(task, "cancelled", "download cancelled")
+		} else {
+			c.setTerminal(task, "failed", fmt.Sprintf("download request failed: %v", err))
+		}
 		return
 	}
 	defer resp.Body.Close()
@@ -970,12 +974,15 @@ func (c *HubClient) CancelDownload(taskID string) error {
 		c.mu.Unlock()
 		return &TerminalTaskError{TaskID: taskID, Status: status}
 	}
+	task.Status = "cancelled"
+	task.Error = ""
+	snapshot := *task
+	c.persistTask(&snapshot)
 	cancel := task.cancelFunc
 	c.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
 	}
-	c.setTerminal(task, "cancelled", "")
 	return nil
 }

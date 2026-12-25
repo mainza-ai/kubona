@@ -93,7 +93,11 @@ func TestWitnessAppendOnlyReceiptsAndEquivocationRefusals(t *testing.T) {
 		t.Fatalf("growth without proof must refuse: %v", err)
 	}
 	badProof := proofReq(l1, 1)
-	badProof.Proof[0] = "00" + badProof.Proof[0][2:]
+	if strings.HasPrefix(badProof.Proof[0], "00") {
+		badProof.Proof[0] = "ff" + badProof.Proof[0][2:]
+	} else {
+		badProof.Proof[0] = "00" + badProof.Proof[0][2:]
+	}
 	if _, err := client.SubmitCheckpoint(ctx, cp2, badProof); err == nil || !strings.Contains(err.Error(), "consistency proof invalid") {
 		t.Fatalf("tampered proof must refuse: %v", err)
 	}
