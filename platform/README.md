@@ -16,8 +16,8 @@ Browser (:3000 console, loopback)
    │ HTTP/SSE (cookie session or explicit break-glass token; optional TLS proxy)
    ▼
 Go orchestrator `kubonad` (:8080, 127.0.0.1 default)
-   ├─ SQLite WAL ledger (schema 36: hash chain, dual signatures, Merkle transparency,
-   │  at-rest envelope metadata, optional SLH-DSA checkpoint co-signatures)
+   ├─ SQLite WAL ledger (schema 37: hash chain, dual signatures, Merkle transparency,
+   │  at-rest envelope metadata, optional SLH-DSA checkpoint co-signatures, normalized QEC runs)
    ├─ jobs/admission, cost governance, mandates, tenants/grants/UCAN, agents, A2A,
    │  research kernel, QEC/lab/mission rails, LLM/atlas provider boundary
    ├─ gRPC over Unix-domain socket (bearer token + HMAC session assertion)
@@ -31,7 +31,7 @@ Go orchestrator `kubonad` (:8080, 127.0.0.1 default)
       Hugging Face, Zenodo, OpenAlex/EPO/Lacuna sidecars, alert webhooks
 ```
 
-Rust crates in `platform/crates` provide the zero-dependency QIR compiler core (`qir-core`) and information-flow lattice primitives (`ifc-core`). `platform/console` is the Next.js 16 / React 19 Sovereign Observatory Console.
+Rust crates in `platform/crates` provide the zero-dependency QIR compiler core (`qir-core`), information-flow lattice primitives (`ifc-core`), and protein structural alignment accelerator (`bioalign-core`). `platform/console` is the Next.js 16 / React 19 Sovereign Observatory Console.
 
 ## Repository layout
 
@@ -41,7 +41,7 @@ Rust crates in `platform/crates` provide the zero-dependency QIR compiler core (
 | `kubona/` | Python runtime: MCP gateway/servers, `crypto` facades, providers, QEC/lab/mission/research, ML self-reliance spine, sampler, crypto audit agent, governance, identity |
 | `bridge/` | Python gRPC compute bridge (simulators, Qiskit Runtime/QEM, PySCF anchors, QEC/Stim, lattice/DMRG, manuscripts) |
 | `console/` | Next.js + React + Tailwind Sovereign Console with WebCrypto custody, workbench, results/pipeline/publication/mission surfaces, crypto posture/audit panel |
-| `crates/` | Rust `qir-core` (OpenQASM→QIR LLVM/JSON lowering) and `ifc-core` (confidentiality lattice) |
+| `crates/` | Rust `qir-core` (OpenQASM→QIR LLVM/JSON lowering), `ifc-core` (confidentiality lattice), and `bioalign-core` (BioAlign v2 C-alpha structural alignment accelerator) |
 | `contracts/` | Shared JSON contracts: experiment results, OpenAPI/inventory snapshots, rate cards, MCP catalog, event taxonomy, crypto vectors/policy pack/CBOM link, provider TLS baseline, dependency-audit exceptions |
 | `docker/` | Production Compose stack (`compose.prod.yml`), optional profiles (`backup`, `openbao`, `tls-proxy`, `sandbox`, `qec-worker`), `compose.sandbox.yml` overlay, dormant separate Hindsight pgvector compose file, digest-pinned Dockerfiles |
 | `docs/` | Public engineering/governance docs (`contribution-governance.md`, `security-review.md`) |
@@ -96,7 +96,7 @@ Kubona mounts **9 reviewed MCP servers / 96 tools** (`contracts/mcp-catalog.json
 - Facade-only crypto: Go `core/pkg/crypto`, Python `kubona/crypto`, TypeScript `console/src/lib/crypto`; direct primitive imports outside facades fail CI.
 - Hybrid TLS 1.3 (`X25519MLKEM768`) with optional Caddy `tls-proxy`, Go/Python downgrade telemetry, and provider TLS capability matrix/probe.
 - Hybrid X25519+ML-KEM-768 envelopes for backups/artifacts/sensitive manuscript fields/experiment exports; legacy plaintext/`age` rows remain readable.
-- Dual Ed25519+ML-DSA-65 signatures with trust-anchored verification, schema-33 Merkle transparency log/checkpoints, external witness service, and SLH-DSA-SHA2-128s archival/release/checkpoint co-signatures (schema 36); schema 36 makes non-shot `qec_runs` LER/CI nullable.
+- Dual Ed25519+ML-DSA-65 signatures with trust-anchored verification, schema-33 Merkle transparency log/checkpoints, external witness service, and SLH-DSA-SHA2-128s archival/release/checkpoint co-signatures; schema 36–37 make non-shot `qec_runs` LER/CI nullable and normalize `qec_runs` kind/code metadata.
 - Keyring lifecycle (`kubonad keyring`) with sealed `enc:v2` keys (0600), active/verify-only/revoked rotation, public-key cross-check.
 - Opaque owner-bound `kbt_` agent principals/tokens with per-principal rate and UTC-day budgets + audit; OAuth JWTs delegate to vetted PyJWT (legacy EdDSA) and jwskate (RFC 9964 ML-DSA-65) with dual-verify rollout.
 - Optional OpenBao profile for secrets and short-lived QPU provider credential leases; advisory deterministic crypto audit agent (`crypto_audit` MCP, CLI, API, Console panel).

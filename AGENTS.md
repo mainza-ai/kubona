@@ -159,7 +159,7 @@ bar before it lands. "Works" is necessary and insufficient.
   live in both directions wherever behavior branches, and record
   reversals in the wiki so nobody re-applies them.
 
-## Current state (2026-12-17)
+## Current state (2026-12-24)
 
 - **Posture & vision:** Kubona is an early-stage (`v0`) local-private foundation targeting
   universal quantum problem coverage (chemistry, materials, condensed matter, optimization,
@@ -183,9 +183,10 @@ bar before it lands. "Works" is necessary and insufficient.
   use lazy `b.iter_ops()` rather than per-trajectory `b.emit()`.
 - **Runtime rails:** Go orchestrator (`pkg/api`, `pkg/ledger`, `pkg/jobs`, `pkg/research`
   `PRA-01`–`PRA-24`, `pkg/skills`, `pkg/evals`, `pkg/agents`, `pkg/llm`), Python quantum
-  bridge (`kubona` + `bridge` with Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.52.1, PySCF, Stim,
-  RDKit, PennyLane, quimb), Rust `qir-core` + `ifc-core` (plus normalized Python QIR
-  fallback), Next.js 16 / React 19 Observatory Console, and digest-pinned MCP servers.
+  bridge (`kubona` + `bridge` with Qiskit 2.6.2 / Aer 0.18.4 / Runtime 0.53.0 / `meteorjson 3.13.0` /
+  `langgraph 1.3.6` / `diskcache 5.6.4`, PySCF, Stim, RDKit, PennyLane, quimb), zero-dependency
+  Rust `qir-core` + `ifc-core` + `bioalign-core` (plus deterministic Python fallbacks),
+  Next.js 16 / React 19 Observatory Console, and digest-pinned MCP servers.
   Hybrid inference supports local oMLX/Ollama/Strata (`$0.00`) and opt-in cloud BYOK;
   with `KUBONA_LLM_PROVIDER` unset, kubonad prefers oMLX on macOS (when `OMLX_MODEL`
   is set) or Ollama on Windows/Linux (when `OLLAMA_MODEL` is set) and falls back to
@@ -216,10 +217,25 @@ bar before it lands. "Works" is necessary and insufficient.
   agent principals/tokens, OpenBao provider leases, hybrid `.kbenv` backups (legacy `.age`
   readable), and an advisory deterministic crypto audit agent. Composite ML-DSA JOSE/COSE is
   deferred (non-RFC, no standardized vetted library); QKD/QRNG are not required.
+- **BioAlign v2 & supply-chain posture:** BioAlign v2 landed with zero-dependency Rust
+  `bioalign-core` (wired into CI + `Dockerfile.bridge` with deterministic Python fallback),
+  5 modes (`align`, `search`, `multimer`, `local_motif`, `msta`), flexible hinge & `2M`
+  circular permutation DP, PAE domain segmentation, `lDDT-Cα`/Dali `S`/chirality/coiled-coil
+  diagnostics, 3Di prefilter, tenant-scoped gzip CAS (`/api/bio/structures`), fail-closed
+  opt-in RCSB/AFDB fetch (`/api/bio/fetch`), typed biological conjectures
+  (`/api/bio/conjectures`), pure-BioAlign Table D manuscript composition + wet-lab overclaim
+  lint, fast jump-ahead mmCIF Console UI, and opt-in `Dockerfile.bioalign-engines`
+  ([[bioalign-structural-alignment]], `docs/bio-align.md`). Supply-chain security: `orjson`
+  was eliminated from `platform/uv.lock` via `qiskit-ibm-runtime 0.53.0` / `samplomatic 0.22.0`
+  / `langgraph 1.3.6` → `meteorjson 3.13.0`, `diskcache` was upgraded `5.6.3 → 5.6.4`,
+  `.trivyignore` holds **0 active CVE ignores**, and GitHub Dependabot alerts are at **0 open**
+  (`#27` `Pillow 13.0.0` `PIL.ImageMath` dismissed `not_used` while retaining a bounded
+  `2027-03-15` CI expiry waiver in `platform/contracts/dependency-audit-exceptions.json`).
 - **Documentation & wiki:** `docs/README.md` indexes current operator guides (including
-  `docs/crypto/PQC_GUIDE.md` and `docs/testing.md`) and separately labelled dated records;
-  `README.md` is the product overview; `wiki/` (211 pages) holds the living blueprint with
-  [[post-quantum-cryptography-guide]] and [[cross-platform-sandbox-hosts]] as knowledge-graph
+  `docs/crypto/PQC_GUIDE.md`, `docs/bio-align.md`, and `docs/testing.md`) and separately
+  labelled dated records; `README.md` is the product overview; `wiki/` holds the living
+  blueprint (live page count in `docs/repo-counts.md`) with [[bioalign-structural-alignment]],
+  [[post-quantum-cryptography-guide]], and [[cross-platform-sandbox-hosts]] as knowledge-graph
   entries. Generated counts live in `docs/repo-counts.md`; never hand-maintain counts in prose.
 - **Formal verification (Lean):** Production default remains Lean **4.34.1** (archived
   comparator + `lean4export` + `landrun`). Opt-in **4.36.0** rail (`kubona-lean:4.36.0`)

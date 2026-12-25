@@ -1,7 +1,7 @@
 ---
 type: overview
 date: 2026-08-16
-updated: 2026-12-20
+updated: 2026-12-24
 tags: [kubona, synthesis, lean4]
 sources: [source-architecture-paper, source-gap-analysis-plan, source-cloudflare-economy,
   source-frontier-repo-audit-2026, source-agent-protocol-landscape-2026, source-openai-math-corpus,
@@ -624,11 +624,15 @@ evidence that a design decision has been made. [[questions]] Q-01 asks what the
 prototype's role should be; until that is answered, no phase gate here counts as a
 blueprint milestone.
 
-**Status census (current, 2026-12-17).** **211 pages**: `settled` 6 ·
-`adopted` 77 · `candidate` 15 · `tracked` 73 · `reference` 12 · `source` 18 ·
-`living` 10 · `open-question` 0 (`49` entities · `139` concepts · `18` sources ·
+**Status census (current, 2026-12-24).** **214 pages**: `settled` 6 ·
+`adopted` 78 · `candidate` 15 · `tracked` 75 · `reference` 12 · `source` 18 ·
+`living` 10 · `open-question` 0 (`49` entities · `142` concepts · `18` sources ·
 `5` meta). Vocabulary: [[index]] §status legend. Read it as *decidedness*, never
-as completion. Counts are generated; see [[index]].
+as completion. Counts are generated; see [[index]] and `docs/repo-counts.md`.
+
+> ⚑ Historical census (2026-12-17): 211 pages — `settled` 6 · `adopted` 77 ·
+> `candidate` 15 · `tracked` 73 · `reference` 12 · `source` 18 · `living` 10 ·
+> `open-question` 0 (`49` entities · `139` concepts · `18` sources · `5` meta).
 
 > ⚑ Historical census (2026-10-29): 154 pages — `settled` 6 · `adopted` 62 ·
 > `open-question` 0 · `candidate` 13 · `tracked` 47 · `reference` 9 ·
@@ -921,3 +925,8 @@ a real verifier is injected. Full register: [[implementation-gaps]].
 - Publication standards (E-04/E-05/E-06): Chemistry and manuscript exports use RO-Crate **1.2** with license/author/ORCID/cite-as/checksums + FAIR Signposting Link headers; dry-run Zenodo/DataCite validation and opt-in sandbox adapter with idempotent draft→uploading→uploaded→published ledger state; detached Ed25519+ML-DSA-65 artifact manifests (`main.pdf.sig` / `verify-signature`) and explicit build/sign response semantics.
 - Contract consistency (E-07/E-08/E-10/E-11): `/api/experiments/kinds` catalog (22 guided kinds, schemas/examples/cost/claimability), top-level result-envelope projection on job views, QEC uniform evidence fields + DRAT proof-obligation truthfulness + report-lint warnings/threshold checks/benchmark cards, research capabilities detail, mission/lab lifecycle schemas + stale-lease recovery + QEC import quarantine metadata (`KUBONA_ALLOW_EXTERNAL_QEC_RUNS=1`).
 - Experience/tooling (E-12/E-13/E-14/E-15/E-16/E-17/E-18/E-22): hardened disposable scenario scripts, literature offline fixture/cache discovery + dynamic 10-tool count, QIR preview/version refusal honesty, backup verified-vs-configured + contract/artifact env diagnostics, theme/mobile/reduced-motion a11y axes, real browser Chemistry publication + signed artifact verify flow, MCP 2025-11-25/2026-07-28 dual-era compatibility/polling tasks evaluation, provider health + NVIDIA alias reconciliation in `/api/llm/settings`.
+
+## 2026-12-23..24 BioAlign v2 & supply-chain hardening
+
+- **BioAlign v2 (`bioalign-core` + full structural-biology governance):** Landed the zero-dependency Rust `platform/crates/bioalign-core` accelerator (with deterministic Python fallback), 5 modes (`align`, `search`, `multimer`, `local_motif`, `msta`), flexible multi-domain hinge and `2M` circular permutation DP, AlphaFold/Boltz PAE domain segmentation, `lDDT-Cα`/Dali `S`/chirality/coiled-coil diagnostics, 3Di prefiltering, tenant-scoped gzip CAS (`/api/bio/structures`), air-gap-gated opt-in RCSB/AFDB fetch (`/api/bio/fetch`), typed biological conjectures (`/api/bio/conjectures`), pure-BioAlign Table D manuscript composition + wet-lab overclaim lint, fast jump-ahead mmCIF Console UI, and opt-in `Dockerfile.bioalign-engines` ([[bioalign-structural-alignment]], `docs/bio-align.md`).
+- **Supply-chain & vulnerability closures:** Upgraded `qiskit-ibm-runtime 0.52.1 → 0.53.0` (`samplomatic 0.22.0`), `langgraph 1.2.24 → 1.3.6` (`langgraph-sdk 0.4.17`, `langsmith 0.18.3`), `diskcache 5.6.3 → 5.6.4`, and `Dockerfile.quantum-runner`, migrating completely off `orjson` to `meteorjson 3.13.0`. Retired `.trivyignore` to **0 active CVE ignores**, pruned 5 resolved exceptions from `platform/contracts/dependency-audit-exceptions.json`, and closed all 4 `orjson` Dependabot alerts on `main` (`#22/#24/#25/#26` fixed; `#27` `Pillow 13.0.0` `PIL.ImageMath` dismissed `not_used` with bounded `2027-03-15` CI expiry gate; see [[risks]]). Live repository counts remain authoritative in `docs/repo-counts.md`.

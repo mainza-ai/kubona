@@ -11,9 +11,7 @@ studying Anthropic's Apache-2.0
 [`anthropics/via-align`](https://github.com/anthropics/via-align) research artifact
 (v0.3.1, commit `429759f549cd9c59c501ae5212abb82da886b916`), and surveying recent
 protein-structure/homology and agentic-discovery literature via the Lacuna research
-MCP. The local research dossier (article analysis, via-align deep dive, Lacuna
-citations, Kubona gap analysis, integration plan, empirical results) lives in the
-gitignored `dev-docs/bio-align/` folder as required.
+MCP.
 
 ## What it does
 
@@ -86,7 +84,7 @@ Content-Type: application/json
 }
 ```
 
-For ranked search, use `"mode": "search"` and `"targets": [ ... ]` (1–8 structure
+For ranked search, use `"mode": "search"` and `"targets": [ ... ]` (1–64 structure
 objects, unique ids). Results are written to the job's `result_json` and returned by
 the normal job / export rails (`GET /api/jobs/{id}`, experiment-export). MCP agents
 call the existing `run_experiment` tool with `kind: "bio_align"`.
@@ -153,21 +151,24 @@ the bridge.
 - Not a byte-for-byte or algorithmic reproduction of via-align's neural/vector search
   engine, fitted log-odds weights, or calibrated Z-score; those weights and the
   million-chain index are not in this tree.
-- No filesystem path inputs, no network fetch, no arbitrary executable invocation:
-  inputs are inline, bounded text only.
+- No filesystem path inputs or arbitrary executable invocation: inputs are bounded
+  inline text, `gzip_b64`, or tenant-scoped CAS `structure_ref` hashes; network
+  accession fetch (`/api/bio/fetch`) is disabled by default and requires explicit
+  `KUBONA_BIO_ALLOW_FETCH=1` with air-gap off.
 - No experimental validation, wet-lab execution, or laboratory notebook claim.
-- No all-atom alignment, ligand/water/nucleic-acid handling, multi-model ensembles,
-  symmetry handling, or general remote-homology statistical calibration.
+- No ligand/water/nucleic-acid docking, multi-model ensembles, crystallographic
+  symmetry expansion, or general remote-homology Z-score calibration.
 
 ## Verification
 
 ```bash
+cargo test --manifest-path platform/crates/bioalign-core/Cargo.toml
 cd platform
 .venv/bin/python -m pytest tests/test_bioalign.py -q
 .venv/bin/python -m pytest bridge/test_bioalign.py -q
 .venv/bin/python -m pytest tests/test_mcp_agent_workflows.py tests/test_mcp_catalog.py -q
 cd core
-go test ./pkg/experimentresult ./pkg/api ./pkg/jobs ./pkg/agents -run 'BioAlign|SchemaKind|ExperimentKind|Decode|ExperimentResultVersionGate|Replan' -count=1
+go test ./pkg/experimentresult ./pkg/api ./pkg/jobs ./pkg/agents -run 'BioAlign|BioStructure|BioConjecture|SchemaKind|ExperimentKind|Decode|ExperimentResultVersionGate|Replan' -count=1
 ```
 
 Empirical check against the via-align CC0 examples: 1MBO chain A (153 residues) vs
