@@ -2,7 +2,7 @@
 type: concept
 name: Blood Native Control Plane & Compute Kernel
 date: 2026-12-31
-updated: 2026-12-31
+updated: 2027-01-01
 tags: [blood, control-plane, pqc, sqlite, formal-verification, kubona]
 sources: [source-architecture-paper, source-gap-analysis-plan]
 status: adopted
@@ -21,56 +21,75 @@ versioned contracts ([[integration-topology-and-licence-discipline]], [[security
 
 ## Architectural boundaries & non-negotiable invariants
 
-1. **Public `OPENSSL_EXPORT` AWS-LC PQC facade only (`platform/blood/kubona-crypto/`):**
+1. **Public `OPENSSL_EXPORT` AWS-LC PQC facade only (`platform/blood/kubona-crypto/` + `kubona-archivalsign/`):**
    Wraps AWS-LC `v5.19.0-1` using 100% public exported APIs for TLS 1.3 `X25519MLKEM768`
-   (`0x11EC`), RFC 9935 ML-KEM-768 hybrid envelopes, and RFC 9964 ML-DSA-65 signatures;
-   archival `SLH-DSA-SHA2-128s` co-signing stays on the isolated OpenSSL `3.5+` rail.
-   Blood's unaudited `tls.Unaudited` and `pkg/http` keyed-BLAKE3 signed cookies are forbidden
-   by CI policy lint (`scripts/blood-parity-check.sh` and `.github/workflows/ci.yml`).
+   (`0x11EC`), RFC 9935 ML-KEM-768 hybrid envelopes, `.kbenv` backup envelopes, sealed
+   `enc:v2` `0600` keyring custody, RFC 9964 ML-DSA-65 signatures, and schema-33 dual
+   `Ed25519+ML-DSA-65` signing. Archival FIPS 205 `SLH-DSA-SHA2-128s` co-signing lives in
+   isolated `kubona-archivalsign` (`OpenSSL 3.5+`). Blood's unaudited `tls.Unaudited` and
+   `pkg/http` keyed-BLAKE3 signed cookies are forbidden by `scripts/crypto-import-lint.py`
+   (0 violations), `scripts/blood-crypto-audit.sh`, and CI.
 2. **Bidirectional Go ↔ Blood schema-37 SQLite compatibility (`kubona-sqlite`, `kubona-ledger`, `kubona-jobs`):**
    Pure-Blood `pkg/bsqlite` rejects `auto_vacuum=INCREMENTAL` and expression indexes on Go
    schema-37 databases; Kubona therefore binds system `libsqlite3` via a narrow C FFI shim
    paired with POSIX `flock(<db>.lock)` single-writer discipline. Go `kubonad` and Blood
-   `kubonad-blood` share schema-37 databases losslessly (`ledger_events`, `transparency_leaves`,
-   nullable schema-36/37 `qec_runs`, `sessions`, `jobs`, `loops`, and the fail-closed
-   `jobs_outcome_unknown_nodelete` trigger), proven by
-   `TestGoBloodSchema37BidirectionalHandoff` in `platform/core/pkg/ledger/blood_handoff_test.go`.
-3. **Byte-exact provenance & UCAN codecs (`kubona-canonical`, `kubona-ucan`):**
+   `kubonad-blood` share schema-37 databases losslessly (`ledger_events`, schema-33
+   `ledger_event_signatures`, `transparency_leaves`, `transparency_checkpoints`, schema-34
+   `manuscript_artifacts`, nullable schema-36/37 `qec_runs`, `sessions`, `jobs`, `loops`, and
+   `jobs_identity_immutable`/`jobs_outcome_unknown_nodelete` triggers), verified by
+   `TestGoBloodSchema37BidirectionalHandoff` and `TestGoBloodSchema37CrossOpenSoak1000Plus1000`
+   (1,000 Go + 1,000 Blood mixed writes) in `platform/core/pkg/ledger/blood_handoff_test.go`.
+3. **Byte-exact provenance, epistemic & UCAN codecs (`kubona-canonical`, `kubona-grammar`, `kubona-ucan`, `kubona-research`):**
    `kubona-canonical` (`caps: []`) enforces fail-closed `NaN`/`Inf` rejection, lexicographic
    key ordering, and raw UTF-8 matching `platform/contracts/evidence-vectors.json`.
-   `kubona-ucan` (`caps: []`) preserves IEEE-754 float64 (`0xfb`) for IPFS DAG-CBOR UCAN 1.0
-   CIDv1 parity (avoiding `pkg/cbor` float16 narrowing).
+   `kubona-grammar` (`caps: []`) validates `kubona.chemistry.problem/v1` and BioAlign v2
+   epistemic invariants fail-closed. `kubona-ucan` (`caps: []`) preserves IEEE-754 float64
+   (`0xfb`) for IPFS DAG-CBOR UCAN 1.0 CIDv1 parity. `kubona-research` (`caps: []`) encodes
+   `PRA-01`–`PRA-24`, double-computed replay-verified `kubona.pra.receipt/v1` sealing,
+   Table D wet-lab overclaim linting, and typed BioAlign conjectures.
 4. **Trap-free production discipline & hardened deployment:**
    Because uncaught Blood traps abort the process (`exit 101`), production binaries deploy
    non-root (UID `1000`), `--read-only`, `--cap-drop ALL`, `no-new-privileges`, `RLIMIT_CORE=0`,
    and `BLOOD_RT_SCRUB=1` (`platform/docker/Dockerfile.kubonad-blood`,
    `platform/docker/compose.blood.yml`).
 5. **Formal verification & crash-consistency proofs (`kubona-verify`):**
-   Exhaustive `pkg/verify` state-machine proofs verify `Q-59` budget holds and keyring custody
-   irreversibility; `SimDisk`/`SimFs` property tests exercise randomized power-loss schedules.
+   All 4 exhaustive `pkg/verify` state-machine models are proven (`Q-59` budget holds,
+   keyring custody irreversibility, UCAN tenant isolation & attenuation monotonicity, and
+   Go/Blood single-writer `flock` mutual exclusion & hash chain), alongside `SimDisk`/`SimFs`
+   power-loss crash-consistency property tests.
 
-## Phased implementation status (prototype & dual-rail verification)
+## Phased implementation status (Phases 0–5 implemented & dual-rail verified)
 
 Live workspace package and test counts are tracked automatically in `docs/repo-counts.md`
-(`scripts/repo-counts.py --check`). Current verified capabilities in `platform/blood/`:
+(`scripts/repo-counts.py --check`). All engineering deliverables across Phases 0–5 live in
+`platform/blood/` (26 packages):
 
-- **Phase 0–1 (Deterministic cores & contracts):** `kubona-canonical`, `kubona-ucan`,
-  `kubona-proto`, `kubona-sqlite`, `kubona-crypto`, `kubona-verify`, `kubona-ifc-core`,
-  `kubona-qir-core`/`kubona-qir-cli` (drop-in `KUBONA_QIR_CORE`, 6/6 `test_qir.py` parity),
-  and `kubona-bioalign-core`/`kubona-bioalign-cli` (drop-in `KUBONA_BIOALIGN_BIN`, 25/25
-  `test_bioalign.py` parity).
-- **Phase 2 (AI edge & operator TUI):** `kubona-llm`/`kubona-llm-cli` (OpenCode Go cloud
-  inference + `pkg/decimal` cost accounting), `kubona-mcp` (stdio JSON-RPC gateway), and
-  `kubona-tui` (`< 3 MB` HPC SSH flight recorder).
-- **Phase 3–4 (Control plane & autonomous research):** `kubona-ledger`, `kubona-jobs`,
-  `kubona-auth`, `kubona-bridge-client`/`kubona-bridge-cli` (`0600` UDS HTTP/2 gRPC to
-  Python `platform/bridge/server.py`), and `kubona-api` (`kubonad-blood` HTTP/SSE daemon +
-  hardened multi-arch container + `compose.blood.yml` overlay).
+- **Phase 0–1 (Deterministic cores, PQC & contracts):** `kubona-canonical`, `kubona-grammar`,
+  `kubona-ucan`, `kubona-proto`, `kubona-sqlite`, `kubona-crypto`, `kubona-archivalsign`,
+  `kubona-verify`, `kubona-ifc-core`, `kubona-qir-core`/`kubona-qir-cli`, and
+  `kubona-bioalign-core`/`kubona-bioalign-cli` behind unified `KUBONA_CORE_ENGINE=blood|rust|python`.
+  `scripts/blood-core-bench.py` verifies 100 random circuits + 10,000-gate stress QIR fuzz
+  exact parity (Blood `1.20x` Rust speed) and real `1mbo.cif` vs `1ash.cif` BioAlign v2
+  numerical parity (`<= 1e-6`, Blood `1.00x` Rust speed).
+- **Phase 2 (AI edge & operator TUI):** `kubona-llm`/`kubona-llm-cli` (6 BYOK/local providers
+  including OpenCode Go `deepseek-v4.1-flash`, live `text/event-stream` SSE streaming, and
+  `pkg/decimal` cost accounting), `kubona-mcp` (10 native Blood tools + all 96 reviewed Python
+  catalog tools = 106 stdio JSON-RPC tools with `0600` UDS proxy), and `kubona-tui` (interactive
+  HPC SSH flight recorder with live `--url` HTTP telemetry + `0x11EC` probe).
+- **Phase 3–4 (Control plane, research & Strangler proxy):** `kubona-ledger`, `kubona-jobs`,
+  `kubona-auth` (RFC 9964 `ML-DSA-65` + legacy `EdDSA` dual-verify, UCAN 1.0, RBAC, fail-closed
+  OpenBao KV-v2 client), `kubona-research` (`PRA-01`–`PRA-24`), `kubona-bridge-client`/`cli`
+  (all 20/20 `kubona.proto` RPCs + live server-streaming `StreamExperiment` over `0600` UDS),
+  and `kubona-api` (`kubonad-blood` v0.5.0: 48 native HTTP/SSE routes + opt-in
+  `KUBONA_GO_UPSTREAM_URL` Strangler reverse-proxy fallback for non-migrated Console routes).
 - **Phase 5 (Cutover drill & Blood-native scientific differentiators):** Dual-rail shadow
   replay + timed atomic cutover (`0.17 s` Go→Blood) and instant rollback (`0.16 s` Blood→Go)
   on a shared schema-37 DB (`scripts/blood-shadow-diff.py`), pure-Blood Apache Parquet
   columnar export preserving schema-36/37 `NULL` QEC metrics + deterministic Mermaid SVG 1.1
-  provenance DAGs + bounded Lua 5.1 scientific post-processing (`kubona-analytics`), and
-  Wasm32 browser compute module (`kubona-wasm` → `kubona_compute.wasm`). Remaining production
-  cutover gates: full 378-operation OpenAPI/Console parity soak and 14-day green CI before
-  Go/Rust retirement.
+  provenance DAGs + bounded Lua 5.1 post-processing (`kubona-analytics`), Wasm32 browser
+  compute module (`kubona-wasm` → `191 KB` `kubona_compute.wasm`, wired into the Observatory
+  Console via `platform/console/src/lib/blood-wasm.ts` with `0.0 KiB` first-load budget
+  impact), and `scripts/blood-crypto-audit.sh`.
+- **Remaining non-code operational gate before Go/Rust retirement:** 14-day wall-clock green
+  hosted CI soak on `develop`/`main` and operator cutover signoff before retiring
+  `platform/core/` Go and `platform/crates/` Rust.

@@ -119,8 +119,17 @@ for line in p.stdout.strip().splitlines():
     res = obj.get("result", {})
     if rid == 2:
         tools = [t["name"] for t in res.get("tools", [])]
-        assert len(tools) == 10, f"unexpected tools ({len(tools)}): {tools}"
-        print(f"  mcp tools/list ({len(tools)} tools):", tools)
+        tset = set(tools)
+        required_native = {
+            "kubona_evidence_id", "kubona_ifc_can_flow", "kubona_qir_analyze",
+            "kubona_pqc_tls_status", "kubona_bioalign_tokenize", "kubona_bioalign_align",
+            "kubona_lua_eval", "kubona_provenance_diagram", "kubona_parquet_qec_check",
+            "kubona_job_transition_check",
+        }
+        required_catalog = {"compile_circuit", "get_classical_anchor", "export_cbom", "world_anchor"}
+        assert required_native.issubset(tset), f"missing native tools: {required_native - tset}"
+        assert required_catalog.issubset(tset) and len(tools) >= 106, f"expected >=106 catalog+native tools, got {len(tools)}"
+        print(f"  mcp tools/list: {len(tools)} tools (10 native Blood + {len(tools) - 10} reviewed Python catalog)")
         seen.add(2)
     elif rid in range(3, 13):
         assert not res.get("isError", False), f"tool {rid} error: {res}"
@@ -131,9 +140,9 @@ assert seen == set(range(2, 13)), f"missing tool responses: {seen}"
 print("OK: Blood kubona-mcp stdio JSON-RPC (all 10 tools) passed")
 PY
 
-echo "=== [5/7] Live bidirectional Go <-> Blood schema-37 DB handoff ==="
-(cd "${ROOT}/platform/core" && KUBONAD_BLOOD_BIN="${API_BIN}" go test -v -count=1 ./pkg/ledger -run TestGoBloodSchema37BidirectionalHandoff)
-echo "OK: Bidirectional Go <-> Blood schema-37 DB handoff passed"
+echo "=== [5/7] Live bidirectional Go <-> Blood schema-37 DB handoff + 1,000+1,000 soak ==="
+(cd "${ROOT}/platform/core" && KUBONAD_BLOOD_BIN="${API_BIN}" go test -v -count=1 ./pkg/ledger -run TestGoBloodSchema37)
+echo "OK: Bidirectional Go <-> Blood schema-37 handoff & 2,000-event soak passed"
 
 echo "=== [6/7] Live Blood UDS-exclusive HTTP/2 gRPC <-> Python PySCF bridge + kubonad-blood /api/quantum/anchor ==="
 BRIDGE_BIN="${TMP_DIR}/kubona-bridge-client"
@@ -162,6 +171,7 @@ if [ ! -S "${SOCK}" ]; then
 fi
 
 KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="${BRIDGE_TOKEN}" "${BRIDGE_BIN}"
+KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="${BRIDGE_TOKEN}" "${BRIDGE_BIN}" --stream
 
 set +e
 KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="wrong-token" "${BRIDGE_BIN}" >/dev/null 2>&1
@@ -254,6 +264,20 @@ print(f"  /api/bio/structures CAS sha256={bio_up['sha256'][:16]}... stored={bio_
 st, d = call("GET", "/api/integrity")
 assert st == 200 and d["sqlite_ok"] and d["event_count"] == 1, d
 
+# Phase 4-5 endpoints: PRA-01..24, replay-verified receipt, BioAlign Table D lint, dual-signed checkpoint
+st, pra = call("GET", "/api/research/pra")
+assert st == 200 and pra["count"] == 24, (st, pra)
+st, p_seal = call("POST", "/api/research/pra/seal", {
+    "pra_id": "PRA-24", "session_id": "sess-e2e", "tenant_id": "lab-a",
+    "input_json": '{"b":2,"a":1}', "output_json": '{"fci":-1.1373}'
+}, auth=True)
+assert st == 201 and p_seal["replay_verified"] is True, (st, p_seal)
+st, lint_r = call("POST", "/api/manuscripts/lint-bio", {"text": "Experimentally validated in vivo confirmed.", "has_wet_lab_evidence": False})
+assert st == 200 and lint_r["ok"] is False and lint_r["violation_count"] == 2, (st, lint_r)
+st, cp_r = call("POST", "/api/transparency/checkpoints", {"kid": "kid_ci_1", "slhdsa_cosig_json": ""}, auth=True)
+assert st == 201 and cp_r["alg"] == "Ed25519+ML-DSA-65" and cp_r["size"] >= 2, (st, cp_r)
+print(f"  /api/research/pra rules={pra['count']} | /api/transparency/checkpoints size={cp_r['size']} alg={cp_r['alg']}")
+
 # Phase 5 endpoints: Apache Parquet export, deterministic Mermaid SVG, bounded Lua 5.1 sandbox
 def call_raw(method, path, body=None, auth=False):
     h = {"Content-Type": "application/json"}
@@ -321,9 +345,10 @@ if run_llm == 1:
     jsonschema.validate(json.loads(d["problem_json"]), schema)
     print(f"  /api/llm/chemistry-problem model={d['served_model']} latency={d['latency_ms']}ms cost=${d['list_cost_usd']}")
 PY
-echo "OK: Blood <-> Python PySCF UDS gRPC bridge & kubonad-blood E2E endpoints passed"
+"${TUI_BIN}" --snapshot --url http://127.0.0.1:18942
+echo "OK: Blood <-> Python PySCF UDS gRPC bridge, 48-route kubonad-blood & live TUI passed"
 
-echo "=== [7/7] Standalone Cloud OpenCode Go LLM CLI + Kubona JSON Schema validation ==="
+echo "=== [7/7] Standalone Cloud OpenCode Go LLM CLI (unary + SSE stream) + Kubona JSON Schema validation ==="
 if [ "${RUN_CLOUD_LLM}" -eq 1 ]; then
   if [ -z "${OPENCODE_API_KEY:-}" ]; then
     echo "FAIL: --cloud-llm requested but OPENCODE_API_KEY is unset" >&2
@@ -333,6 +358,7 @@ if [ "${RUN_CLOUD_LLM}" -eq 1 ]; then
   OUT_JSON="${TMP_DIR}/chem-problem.json"
   (cd "${ROOT}/platform/blood" && "${BLOOD}" build kubona_llm_cli.main -o "${LLM_BIN}")
   KUBONA_LLM_OUT_PATH="${OUT_JSON}" "${LLM_BIN}"
+  "${LLM_BIN}" --stream
   "${PY_BIN}" -c "
 import json, jsonschema
 schema = json.load(open('${ROOT}/platform/contracts/chemistry-problem-v1.schema.json'))

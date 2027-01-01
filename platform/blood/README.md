@@ -17,43 +17,52 @@ BLOOD="$(./scripts/install-blood.sh --print-bin)"
 # Include live OpenCode Go cloud LLM schema verification (requires OPENCODE_API_KEY)
 ./scripts/blood-parity-check.sh --cloud-llm
 
+# Run Phase 1 differential fuzz & real-crystal (1mbo vs 1ash) Blood vs Rust benchmark
+platform/.venv/bin/python scripts/blood-core-bench.py
+
+# Run Phase 5 crypto audit readiness gate (CBOM, facade lint, AWS-LC PQC, SLH-DSA)
+./scripts/blood-crypto-audit.sh
+
 # Run hardened kubonad-blood alongside Kubona's Python scientific bridge via Compose overlay
 docker compose --env-file .env \
   -f platform/docker/compose.prod.yml \
   -f platform/docker/compose.blood.yml up --build -d kubonad-blood bridge
 ```
 
-## Workspace Packages (23 Packages)
+## Workspace Packages (26 Packages)
 
 | Package | Phase | Role | Capabilities / FFI |
 | :--- | :---: | :--- | :--- |
 | `kubona-canonical` | 0 | Strict canonical JSON (`NaN`/`Inf` fail-closed, lexicographic keys, raw UTF-8) matching `platform/contracts/evidence-vectors.json` | Pure Blood (`caps: []`) |
+| `kubona-grammar` | 0 | Fail-closed validator for `kubona.chemistry.problem/v1` and BioAlign v2 epistemic invariants (`claimable=false`, `experimental_validation="not_assessed"`) | Pure Blood (`caps: []`) |
+| `kubona-research` | 4 | Complete `PRA-01`–`PRA-24` research catalog, double-computed replay-verified `kubona.pra.receipt/v1` sealing, BioAlign Table D wet-lab overclaim linter, and typed biological conjecture builder | Pure Blood (`caps: []`) |
 | `kubona-ucan` | 0 | UCAN 1.0 IPFS DAG-CBOR codec (`0xfb` float64 canonical encoding, CIDv1 SHA-256 roundtrip) | Pure Blood (`caps: []`) |
 | `kubona-proto` | 0 | `bproto --grpc` generated protobuf/gRPC types from immutable `platform/bridge/proto/kubona.proto` | Pure Blood (`caps: []`) |
 | `kubona-sqlite` | 0 | Hardened `sqlite3` C FFI + POSIX `flock(<db>.lock)` compatible with Go `kubonad` schema-37 DBs | `allow_ffi: true` (`kubona_sql_*`), `.Fs` |
-| `kubona-crypto` | 0 | Single crypto facade over 100% public `OPENSSL_EXPORT` AWS-LC `v5.19.0-1` (`X25519+ML-KEM-768`, `ML-DSA-65`, `X25519MLKEM768` TLS 1.3 `0x11EC`, sealed `enc:v2` `0600` keyring, `.kbenv` backup envelopes), indexed in `kubona-cbom.cdx.json` & enforced by `scripts/crypto-import-lint.py` | `allow_ffi: true` (`kubona_pqc_*`) |
-| `kubona-ledger` | 3 | Bidirectional Go-compatible schema-37 single-writer ledger (`flock`, hash chain, RFC 6962 / Kubona Merkle transparency matching `crypto-vectors.json`, nullable `qec_runs` `NULL` invariant, `VACUUM INTO`) | `.Fs`, `.Random`, SQLite + AWS-LC FFI |
-| `kubona-jobs` | 4 | Schema-37 durable job queue (`sessions`, `jobs`, `loops`), fail-closed state machine, and `jobs_outcome_unknown_nodelete` trigger enforcement | `.Fs`, `.Random`, SQLite FFI |
-| `kubona-auth` | 3 | RFC 9964 ML-DSA-65 JWS/JWT verification (fail-closed `alg`), constant-time `kbt_` agent principal verification, UCAN 1.0 DAG-CBOR, public-read vs edge-auth-write policy | `.Fs`, `.Random`, AWS-LC FFI |
-| `kubona-bridge-client` | 0/3 | Reusable `0600` UDS-exclusive HTTP/2 gRPC client library (`H2Conn` + `std.sys.Unix`) covering **all 20/20 `kubona.proto` RPCs** including server-streaming `StreamExperiment` (CI proto-drift guarded) | `.Clock`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler` |
-| `kubona-bridge-cli` | 0/3 | Standalone CLI smoke wrapper for `kubona-bridge-client` | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty` |
-| `kubona-llm` | 0/2 | Reusable cloud OpenCode Go (`deepseek-v4.1-flash`, `x-opencode-session`) / BYOK HTTPS client library with `reasoning_content` separation and `pkg/decimal` cost accounting | `.Clock`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `tls.awslc` |
-| `kubona-llm-cli` | 0/2 | Standalone CLI wrapper verifying OpenCode Go against `chemistry-problem-v1.schema.json` | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
+| `kubona-crypto` | 0 | Single crypto facade over 100% public `OPENSSL_EXPORT` AWS-LC `v5.19.0-1` (`X25519+ML-KEM-768`, `ML-DSA-65`, dual `Ed25519+ML-DSA-65`, `X25519MLKEM768` TLS 1.3 `0x11EC`, sealed `enc:v2` `0600` keyring, `.kbenv` backup envelopes), indexed in `kubona-cbom.cdx.json` & enforced by `scripts/crypto-import-lint.py` | `allow_ffi: true` (`kubona_pqc_*`), `.Fs`, `.Random` |
+| `kubona-archivalsign` | 0/3 | Isolated FIPS 205 `SLH-DSA-SHA2-128s` archival checkpoint/release co-signing rail over OpenSSL `3.5+` (fail-closed if unavailable) | `.Env`, `.Fs`, `.Process` |
+| `kubona-ledger` | 3 | Bidirectional Go-compatible schema-37 single-writer ledger (`flock`, hash chain, schema-33 dual-signed events + Merkle checkpoints, schema-34 `manuscript_artifacts`, nullable `qec_runs` `NULL` invariant, `VACUUM INTO`; verified across `1,000 + 1,000` Go↔Blood soak) | `.Fs`, `.Random`, SQLite + AWS-LC FFI |
+| `kubona-jobs` | 4 | Schema-37 durable job queue (`sessions`, `jobs`, `loops`), fail-closed state machine, and `jobs_identity_immutable`/`jobs_outcome_unknown_nodelete` trigger parity | `.Fs`, `.Random`, SQLite FFI |
+| `kubona-auth` | 3 | RFC 9964 `ML-DSA-65` + legacy `EdDSA` dual-verify JWTs, constant-time `kbt_` agent principal verification, UCAN 1.0 delegation + tenant/scope attenuation, 5-role tenant RBAC, fail-closed OpenBao KV-v2 lease client, public-read vs edge-auth-write policy | `.Clock`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, AWS-LC FFI |
+| `kubona-bridge-client` | 0/3 | Reusable `0600` UDS-exclusive HTTP/2 gRPC client library (`H2Conn` + `std.sys.Unix`) covering **all 20/20 `kubona.proto` RPCs** including live server-streaming `StreamExperiment` (CI proto-drift guarded) | `.Clock`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler` |
+| `kubona-bridge-cli` | 0/3 | Standalone CLI smoke wrapper for `kubona-bridge-client` (unary PySCF anchor + `--stream` live `StreamExperiment`) | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty` |
+| `kubona-llm` | 0/2 | Multi-provider cloud & local LLM client (`OpenCodeGo`, `OpenAI`, `Anthropic`, `Gemini`, `OpenRouter`, `LocalOpenAICompat`) with live `text/event-stream` SSE streaming, `reasoning_content` separation, and `pkg/decimal` cost accounting | `.Clock`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `tls.awslc` |
+| `kubona-llm-cli` | 0/2 | Standalone CLI wrapper verifying OpenCode Go unary and `--stream` SSE completions against `kubona-grammar` (`chemistry-problem-v1.schema.json`) | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
 | `kubona-ifc-core` | 1 | Pure Blood deterministic information-flow taint lattice (9/9 Rust `ifc-core` test parity) | Pure Blood (`caps: []`) |
 | `kubona-qir-core` | 1 | Pure Blood QASM 2/3 → QIR BaseProfile LLVM IR compiler library (`caps: []`) | Pure Blood (`caps: []`) |
-| `kubona-qir-cli` | 1 | Standalone drop-in CLI for `KUBONA_QIR_CORE` (294 KB release binary, 6/6 `test_qir.py` parity) | `.Env`, `.Fs`, `.Stdio` |
+| `kubona-qir-cli` | 1 | Standalone drop-in CLI for `KUBONA_CORE_ENGINE=blood` / `KUBONA_QIR_CORE` (100 random circuits + 10k-gate stress fuzz exact match, `1.20x` Rust speed) | `.Env`, `.Fs`, `.Stdio` |
 | `kubona-bioalign-core` | 1 | Pure Blood BioAlign v2 structural alignment library (`caps: []`, Kabsch, lDDT-Cα, Dali S, 2M CP, hinge DP, motif, 3Di) | Pure Blood (`caps: []`) |
-| `kubona-bioalign-cli` | 1 | Standalone drop-in CLI for `KUBONA_BIOALIGN_BIN` (343 KB release binary, 25/25 `test_bioalign.py` parity in 0.48 s) | `.Env`, `.Stdio` |
+| `kubona-bioalign-cli` | 1 | Standalone drop-in CLI for `KUBONA_CORE_ENGINE=blood` / `KUBONA_BIOALIGN_BIN` (`1mbo.cif` vs `1ash.cif` parity `<= 1e-6`, `1.00x` Rust speed, 25/25 `test_bioalign.py`) | `.Env`, `.Stdio` |
 | `kubona-verify` | 1 | Exhaustive `pkg/verify` formal proofs (all 4 models: `Q-59` budget hold & ceiling, keyring custody irreversibility, UCAN tenant isolation & attenuation monotonicity, Go/Blood single-writer `flock` mutual exclusion & hash chain) + `SimDisk`/`SimFs` power-loss crash-consistency property tests | Test-only (`caps: []`) |
 | `kubona-analytics` | 5 | Pure-Blood Apache Parquet (`pkg/parquet`, preserving schema-36/37 NULL QEC metrics), deterministic Mermaid SVG 1.1 / ASCII provenance DAGs (`pkg/mermaid`), and step/memory-bounded Lua 5.1 post-processing sandbox (`pkg/lua`) | Pure Blood (`caps: []`) |
 | `kubona-wasm` | 5 | Wasm32 (`wasm32-unknown-unknown --emit cdylib`) browser compute module (`191 KB` `kubona_compute.wasm`) exporting QIR, BioAlign v2 TM-score, canonical JSON, and IFC checks, wired into the Observatory Console via `platform/console/src/lib/blood-wasm.ts` | Pure Blood (`caps: []`, `ffi: kubona_wasm_*`) |
-| `kubona-mcp` | 2/5 | Native Blood MCP stdio JSON-RPC gateway (`pkg/mcp`) exposing 10 schema-validated scientific & governance tools | `.Env`, `.Fs`, `.Random`, `.Stdio`, AWS-LC FFI |
-| `kubona-tui` | 2 | `< 3 MB` HPC SSH Flight Recorder (`pkg/tui`) with interactive panels, `--snapshot` headless CI mode, and live PQC `0x11EC` probe | `.Env`, `.Fs`, `.Random`, `.Stdio`, `.Tty`, AWS-LC FFI |
-| `kubona-api` | 4–5 | **`kubonad-blood`** native HTTP/SSE control-plane daemon (`pkg/http`, 32 routes) serving health/ready/integrity, CycloneDX 1.7 CBOM policy, MCP capabilities, SSE stream, IFC, events, sessions, jobs, loops, QIR, BioAlign v2 + SHA-256 structure CAS, UDS PySCF anchor, RDKit ADMET, Qiskit/simulator circuit execution, IBM status & preflight, canary, nullable QEC runs, OpenCode Go LLM, autonomous `/api/research/run`, Apache Parquet export, Mermaid SVG provenance, and bounded Lua 5.1 scripts | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
+| `kubona-mcp` | 2/5 | Native Blood MCP stdio JSON-RPC gateway (`pkg/mcp`) exposing **106 tools** (10 native Blood tools + all 96 reviewed Python catalog tools from `platform/contracts/mcp-catalog.json` proxied over `0600` UDS with optional schema-37 audit logging) | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, AWS-LC + SQLite FFI |
+| `kubona-tui` | 2 | `< 3 MB` HPC SSH Flight Recorder (`pkg/tui`) with interactive panels, `--url <base_url>` live HTTP telemetry attachment, `--snapshot` headless CI mode, and live PQC `0x11EC` probe | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, AWS-LC FFI |
+| `kubona-api` | 4–5 | **`kubonad-blood` v0.5.0** native HTTP/SSE control-plane daemon (`pkg/http`, **48 native routes** + opt-in `KUBONA_GO_UPSTREAM_URL` Strangler reverse-proxy fallback) with per-route body caps, security headers, CycloneDX 1.7 CBOM policy, dual-signed checkpoints, `PRA-01`–`PRA-24`, BioAlign Table D lint & conjectures, UDS Python scientific solvers, OpenCode Go autonomous research, Parquet/Mermaid/Lua analytics | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
 
 ## Engineering Bar
 
 - **Trap-free production code:** Use checked arithmetic and `.get(i)?` on untrusted indices; deploy binaries with `RLIMIT_CORE=0` and `BLOOD_RT_SCRUB=1`.
-- **No unaudited crypto:** Never import `tls.Unaudited` or `pkg/http` keyed-BLAKE3 signed cookies; all cryptographic operations route through `kubona-crypto`.
-- **Bidirectional storage parity:** `TestGoBloodSchema37BidirectionalHandoff` verifies Go `kubonad` and Blood `kubonad-blood` share schema-37 SQLite files seamlessly (`PRAGMA integrity_check = ok`, `PRAGMA foreign_key_check` clean, SQL `NULL` QEC metrics preserved).
+- **No unaudited crypto:** Never import `tls.Unaudited` or `pkg/http` keyed-BLAKE3 signed cookies; all cryptographic operations route through `kubona-crypto` (enforced by `scripts/blood-crypto-audit.sh`).
+- **Bidirectional storage parity:** `TestGoBloodSchema37BidirectionalHandoff` and `TestGoBloodSchema37CrossOpenSoak1000Plus1000` verify Go `kubonad` and Blood `kubonad-blood` share schema-37 SQLite files seamlessly across 2,000 mixed writes (`PRAGMA integrity_check = ok`, `PRAGMA foreign_key_check` clean, SQL `NULL` QEC metrics preserved).
 - **Zero scientific regression:** Python scientific solvers (`PySCF`, `Qiskit`, `Stim`, `RDKit`, `BioAlign`, `IBM Heron`) and `Lean 4` containers remain behind versioned contracts verified on every CI run.
