@@ -172,3 +172,30 @@ test "Sealed enc:v2 keyring (0600) and .kbenv backup roundtrip & tamper/AAD refu
         assert wrong_lbl is .Err(.AeadFailed)
     }
 }
+
+test "Schema-33 dual Ed25519+ML-DSA-65 signing requires BOTH AWS-LC signatures (fail-closed)" {
+    provide { std.sys.Host, PqcSys } {
+        let ed_seed: [u8; 32] = [0x11u8; 32]
+        let ml_seed: [u8; 32] = [0x22u8; 32]
+        let payload: [u8] = "{\"event\":\"checkpoint\",\"root\":\"7244ba09\"}"
+        let sig = dual_sign_domain("chain", ed_seed, ml_seed, payload) catch { _ => { assert false; return } }
+        assert dual_verify_domain("chain", payload, sig)
+
+        // Wrong domain must fail closed
+        assert !dual_verify_domain("other", payload, sig)
+
+        // Tampered payload must fail closed
+        let bad_payload: [u8] = "{\"event\":\"checkpoint\",\"root\":\"00000000\"}"
+        assert !dual_verify_domain("chain", bad_payload, sig)
+
+        // Tampered Ed25519 signature alone must fail closed even when ML-DSA-65 is intact
+        let bad_ed = DualSignature {
+            alg: sig.alg.clone(),
+            ed25519_pubkey_hex: sig.ed25519_pubkey_hex.clone(),
+            ed25519_signature_hex: "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            mldsa_pubkey_hex: sig.mldsa_pubkey_hex.clone(),
+            mldsa_signature_hex: sig.mldsa_signature_hex.clone(),
+        }
+        assert !dual_verify_domain("chain", payload, bad_ed)
+    }
+}

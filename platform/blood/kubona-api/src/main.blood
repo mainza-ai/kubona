@@ -847,8 +847,8 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                     _ => return http.Response.json(502, ErrorResp { ok: false, error: "cloud_llm_call_failed" }),
                 }
                 let clean = kubona_llm.extract_json_object(res.content)
-                let canon = kubona_canonical.canonicalize_json(clean) catch {
-                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "cloud_llm_invalid_json" }),
+                let vprob = kubona_grammar.validate_chemistry_problem_v1(clean) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "cloud_llm_invalid_chemistry_problem_v1" }),
                 }
                 let list_cost = kubona_llm.estimate_list_cost_usd(res.prompt_tokens, res.completion_tokens)
                 http.Response.json(200, LlmChemResp {
@@ -858,7 +858,7 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                     completion_tokens: res.completion_tokens,
                     latency_ms: res.latency_ms,
                     list_cost_usd: list_cost,
-                    problem_json: canon,
+                    problem_json: vprob.canonical_json,
                 })
             },
             10 => {
@@ -988,25 +988,13 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                     _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_llm_failed" }),
                 }
                 let clean = kubona_llm.extract_json_object(llm_res.content)
-                let canon_problem = kubona_canonical.canonicalize_json(clean) catch {
-                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_llm_invalid_json" }),
+                let vprob = kubona_grammar.validate_chemistry_problem_v1(clean) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_llm_schema_validation_failed" }),
                 }
-                let parsed = std.json.Value.parse(canon_problem) catch {
-                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_llm_parse_failed" }),
-                }
-                let sch = (parsed.get("schema") catch { _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_missing_schema" }) }).as_str() ?? ""
-                if sch != "kubona.chemistry.problem/v1" {
-                    return http.Response.json(502, ErrorResp { ok: false, error: "research_schema_mismatch" })
-                }
-                let sys_v = parsed.get("system") catch { _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_missing_system" }) }
-                let geom_v = sys_v.get("geometry") catch { _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_missing_geometry" }) }
-                let meth_v = parsed.get("method") catch { _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_missing_method" }) }
-                let prop_mol = (sys_v.get("formula") catch { _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_missing_formula" }) }).as_str() ?? input.formula
-                let prop_bond = match try geom_v.get("bond_distance_angstrom") {
-                    .Ok(v) => json_f64(v) ?? input.bond_distance_angstrom,
-                    .Err(_) => input.bond_distance_angstrom,
-                }
-                let prop_basis = (meth_v.get("basis") catch { _ => return http.Response.json(502, ErrorResp { ok: false, error: "research_missing_basis" }) }).as_str() ?? input.basis
+                let canon_problem = vprob.canonical_json
+                let prop_mol = vprob.formula
+                let prop_bond = vprob.bond_distance_angstrom
+                let prop_basis = vprob.basis
                 let list_cost = kubona_llm.estimate_list_cost_usd(llm_res.prompt_tokens, llm_res.completion_tokens)
                 let job_id = "job_${input.loop_id}_step1"
 

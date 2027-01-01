@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:1f799bec-a935-5c4e-b53c-04e0308ed920",
+  "serialNumber": "urn:uuid:38e9ea64-ac8a-5640-8f84-d9c09526129f",
   "version": 1,
   "metadata": {
     "timestamp": "2026-12-15T00:00:00Z",
@@ -14,13 +14,13 @@
       "type": "application",
       "bom-ref": "kubona-platform",
       "name": "kubona",
-      "version": "2548385961e2",
+      "version": "31f1a1663c08",
       "description": "Kubona quantum-computing and AI science platform (Go orchestrator, Python bridge/mesh, Next.js console, Rust compiler cores)."
     },
     "properties": [
       {
         "name": "kubona:sourceFingerprint",
-        "value": "sha256:2548385961e25831c3d6d5a495f03f15f7ab979de13f1f116027c4da77702b49"
+        "value": "sha256:31f1a1663c08a468be76883c11d1ba1c7f14d2bac7292af6a88a1444effd1c0a"
       },
       {
         "name": "kubona:method",
@@ -171,6 +171,10 @@
           },
           {
             "location": "platform/console/src/lib/recovery.ts",
+            "line": 1
+          },
+          {
+            "location": "platform/blood/kubona-crypto/src/dual_sign.blood",
             "line": 1
           }
         ]
@@ -895,6 +899,10 @@
           {
             "location": "platform/blood/kubona-crypto/src/crypto.blood",
             "line": 37
+          },
+          {
+            "location": "platform/blood/kubona-crypto/src/dual_sign.blood",
+            "line": 1
           }
         ]
       },
@@ -970,6 +978,10 @@
           },
           {
             "location": "platform/core/cmd/kubonad/transparency.go",
+            "line": 1
+          },
+          {
+            "location": "platform/blood/kubona-archivalsign/src/archival.blood",
             "line": 1
           }
         ]

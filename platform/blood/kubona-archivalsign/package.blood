@@ -1,0 +1,9 @@
+/// Isolated FIPS 205 `SLH-DSA-SHA2-128s` archival co-signing rail over OpenSSL 3.5+.
+/// Kept separate from `kubona-crypto` so `.Process` capability is never granted to the
+/// core cryptographic facade or its library consumers.
+Package {
+    name: "kubona_archivalsign"
+    src: "src"
+    caps: [.Env, .Fs, .Process]
+    deps: []
+}

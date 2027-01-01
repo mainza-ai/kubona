@@ -1,0 +1,57 @@
+/// Isolated FIPS 205 `SLH-DSA-SHA2-128s` archival checkpoint/release co-signing rail.
+/// Invokes pinned host/container OpenSSL 3.5+ (`openssl genpkey/pkeyutl`) and fails closed
+/// when `SLH-DSA-SHA2-128s` is unavailable.
+namespace kubona_archivalsign
+
+pub const ARCHIVAL_ALG: str = "SLH-DSA-SHA2-128s"
+
+pub enum ArchivalError {
+    OpenSslUnavailable,
+    KeygenFailed,
+    SignFailed,
+    VerifyFailed,
+}
+
+fn openssl_bin() -> str needs { std.sys.Env } {
+    std.sys.Env.var("KUBONA_OPENSSL_BIN") ?? "openssl"
+}
+
+/// Probe whether the configured OpenSSL binary supports `SLH-DSA-SHA2-128s` (OpenSSL 3.5+).
+pub fn is_slh_dsa_supported() -> bool needs { std.sys.Env, std.sys.Process } {
+    let cmd = std.sys.argv_command([openssl_bin(), "list", "-signature-algorithms"])
+    let out = std.sys.Process.run(cmd) catch { _ => return false }
+    out.stdout.contains(ARCHIVAL_ALG)
+}
+
+/// Generate a FIPS 205 `SLH-DSA-SHA2-128s` PEM keypair (`priv_pem_path` + `pub_pem_path`).
+pub fn slh_dsa_keygen(priv_pem_path: str, pub_pem_path: str)
+    needs { std.sys.Env, std.sys.Process }
+    fails { ArchivalError } {
+    let bin = openssl_bin()
+    let c1 = std.sys.argv_command([bin.clone(), "genpkey", "-algorithm", ARCHIVAL_ALG, "-out", priv_pem_path.clone()])
+    let _ = std.sys.Process.run(c1) catch { _ => fail ArchivalError.KeygenFailed }
+    let c2 = std.sys.argv_command([bin, "pkey", "-in", priv_pem_path.clone(), "-pubout", "-out", pub_pem_path.clone()])
+    let _ = std.sys.Process.run(c2) catch { _ => fail ArchivalError.KeygenFailed }
+}
+
+/// Sign `input_path` using `SLH-DSA-SHA2-128s` (`openssl pkeyutl -sign -rawin`) into `sig_path`.
+pub fn slh_dsa_sign_file(priv_pem_path: str, input_path: str, sig_path: str)
+    needs { std.sys.Env, std.sys.Process }
+    fails { ArchivalError } {
+    let cmd = std.sys.argv_command([
+        openssl_bin(), "pkeyutl", "-sign", "-rawin",
+        "-inkey", priv_pem_path.clone(), "-in", input_path.clone(), "-out", sig_path.clone()
+    ])
+    let _ = std.sys.Process.run(cmd) catch { _ => fail ArchivalError.SignFailed }
+}
+
+/// Verify `sig_path` over `input_path` using `SLH-DSA-SHA2-128s` public PEM; fails closed on any tamper.
+pub fn slh_dsa_verify_file(pub_pem_path: str, input_path: str, sig_path: str) -> bool
+    needs { std.sys.Env, std.sys.Process } {
+    let cmd = std.sys.argv_command([
+        openssl_bin(), "pkeyutl", "-verify", "-rawin",
+        "-pubin", "-inkey", pub_pem_path.clone(), "-in", input_path.clone(), "-sigfile", sig_path.clone()
+    ])
+    let _ = std.sys.Process.run(cmd) catch { _ => return false }
+    true
+}

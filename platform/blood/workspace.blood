@@ -7,10 +7,12 @@
 Workspace {
     members: [
         "kubona-canonical",
+        "kubona-grammar",
         "kubona-ucan",
         "kubona-proto",
         "kubona-sqlite",
         "kubona-crypto",
+        "kubona-archivalsign",
         "kubona-ledger",
         "kubona-jobs",
         "kubona-auth",

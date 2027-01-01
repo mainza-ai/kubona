@@ -1,0 +1,33 @@
+namespace kubona_archivalsign
+
+test "FIPS 205 SLH-DSA-SHA2-128s archival co-sign & tamper refusal over OpenSSL 3.5+" {
+    provide { std.sys.Host } {
+        if !is_slh_dsa_supported() {
+            // Older OpenSSL < 3.5 host: verify fail-closed refusal without fabricating success
+            assert !slh_dsa_verify_file("/nonexistent/pub.pem", "/nonexistent/in.txt", "/nonexistent/sig.bin")
+            return
+        }
+        let dir = "/tmp/kubona_archival_slhdsa_test"
+        let _ = std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        let priv_p = "${dir}/slh.key.pem"
+        let pub_p = "${dir}/slh.pub.pem"
+        let msg_p = "${dir}/checkpoint.json"
+        let bad_p = "${dir}/checkpoint_tampered.json"
+        let sig_p = "${dir}/checkpoint.sig"
+
+        let _ = std.sys.write_text(msg_p, "{\"merkle_root\":\"7244ba09\",\"schema\":37}\n") catch { _ => { assert false; return } }
+        let _ = std.sys.write_text(bad_p, "{\"merkle_root\":\"deadbeef\",\"schema\":37}\n") catch { _ => { assert false; return } }
+
+        let _ = slh_dsa_keygen(priv_p, pub_p) catch { _ => { assert false; return } }
+        let _ = slh_dsa_sign_file(priv_p, msg_p, sig_p) catch { _ => { assert false; return } }
+
+        assert slh_dsa_verify_file(pub_p, msg_p, sig_p)
+        assert !slh_dsa_verify_file(pub_p, bad_p, sig_p)
+
+        let _ = std.sys.Fs.remove(priv_p) catch { _ => () }
+        let _ = std.sys.Fs.remove(pub_p) catch { _ => () }
+        let _ = std.sys.Fs.remove(msg_p) catch { _ => () }
+        let _ = std.sys.Fs.remove(bad_p) catch { _ => () }
+        let _ = std.sys.Fs.remove(sig_p) catch { _ => () }
+    }
+}

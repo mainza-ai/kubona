@@ -1,0 +1,28 @@
+namespace kubona_grammar
+
+test "kubona_grammar strictly validates kubona.chemistry.problem/v1 and refuses invalid payloads" {
+    let ok_json = "{\"schema\":\"kubona.chemistry.problem/v1\",\"system\":{\"formula\":\"H2\",\"charge\":0,\"spin\":0,\"geometry\":{\"format\":\"named\",\"data\":\"H2\",\"units\":\"angstrom\",\"bond_distance_angstrom\":0.735}},\"method\":{\"driver\":\"fci\",\"basis\":\"sto-3g\"}}"
+    let p = validate_chemistry_problem_v1(ok_json) catch { _ => { assert false; return } }
+    assert p.formula == "H2" && p.driver == "fci" && p.basis == "sto-3g" && p.bond_distance_angstrom > 0.73 && p.bond_distance_angstrom < 0.74
+
+    // Reject unphysical bond distance <= 0
+    let bad_bond = "{\"schema\":\"kubona.chemistry.problem/v1\",\"system\":{\"formula\":\"H2\",\"geometry\":{\"format\":\"named\",\"bond_distance_angstrom\":-1.0}},\"method\":{\"driver\":\"fci\",\"basis\":\"sto-3g\"}}"
+    assert (try validate_chemistry_problem_v1(bad_bond)) is .Err(.InvalidFieldValue { .. })
+
+    // Reject unsupported driver
+    let bad_drv = "{\"schema\":\"kubona.chemistry.problem/v1\",\"system\":{\"formula\":\"H2\",\"geometry\":{\"format\":\"named\"}},\"method\":{\"driver\":\"magic\",\"basis\":\"sto-3g\"}}"
+    assert (try validate_chemistry_problem_v1(bad_drv)) is .Err(.InvalidFieldValue { .. })
+}
+
+test "kubona_grammar enforces fail-closed BioAlign v2 epistemic invariants" {
+    let valid_bio = "{\"evidence_class\":\"computational_structure_alignment\",\"experimental_validation\":\"not_assessed\",\"claimable\":false,\"measured\":false,\"hardware\":false,\"discovery_claim\":false}"
+    let _ = validate_bio_align_epistemic_json(valid_bio) catch { _ => { assert false; return } }
+
+    // Overclaim: claimable=true MUST fail closed
+    let bad_bio = "{\"evidence_class\":\"computational_structure_alignment\",\"experimental_validation\":\"not_assessed\",\"claimable\":true,\"measured\":false,\"hardware\":false,\"discovery_claim\":false}"
+    assert (try validate_bio_align_epistemic_json(bad_bio)) is .Err(.EpistemicOverclaim { .. })
+
+    // Overclaim: wet-lab asserted MUST fail closed
+    let bad_wet = "{\"evidence_class\":\"computational_structure_alignment\",\"experimental_validation\":\"wet_lab_confirmed\",\"claimable\":false,\"measured\":false,\"hardware\":false,\"discovery_claim\":false}"
+    assert (try validate_bio_align_epistemic_json(bad_wet)) is .Err(.EpistemicOverclaim { .. })
+}

@@ -26,12 +26,11 @@ pub fn main() -> u8 {
         let list_cost = kubona_llm.estimate_list_cost_usd(res.prompt_tokens, res.completion_tokens)
         say("model=${res.served_model} latency=${res.latency_ms}ms tokens=${res.prompt_tokens}+${res.completion_tokens} list_cost_usd=${list_cost}")
         say("json=${clean}")
+        let vprob = kubona_grammar.validate_chemistry_problem_v1(clean) catch { _ => return 4u8 }
         let out_path = std.sys.Env.var("KUBONA_LLM_OUT_PATH") ?? ""
         if out_path.len() > 0 {
-            let _ = std.sys.write_text(out_path, clean) catch { _ => () }
+            let _ = std.sys.write_text(out_path, vprob.canonical_json) catch { _ => () }
         }
-        let parsed = std.json.Value.parse(clean) catch { _ => return 4u8 }
-        let sch = (parsed.get("schema") catch { _ => return 4u8 }).as_str() ?? ""
-        if sch == "kubona.chemistry.problem/v1" { 0u8 } else { 5u8 }
+        0u8
     }
 }

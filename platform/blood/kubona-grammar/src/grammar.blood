@@ -1,0 +1,106 @@
+/// Strict Kubona Scientific Contract & Epistemic Grammar Validator (`caps: []`).
+/// Validates LLM-generated and bridge-returned JSON payloads fail-closed BEFORE dispatch
+/// to scientific solvers or persistence in the provenance ledger.
+namespace kubona_grammar
+
+pub enum ValidationError {
+    InvalidCanonicalJson,
+    MissingField { field: str },
+    InvalidFieldValue { field: str, reason: str },
+    EpistemicOverclaim { reason: str },
+}
+
+pub struct ValidatedChemProblem {
+    pub canonical_json: str,
+    pub formula: str,
+    pub bond_distance_angstrom: f64,
+    pub driver: str,
+    pub basis: str,
+}
+
+fn parse_num(v: std.json.Value) -> Option<f64> {
+    match v {
+        .Number { value } => match try std.num.parse_f64(value.text) {
+            .Ok(x) => if x.is_nan() || x.is_infinite() { .None } else { .Some(x) },
+            .Err(_) => .None,
+        },
+        _ => .None,
+    }
+}
+
+fn is_allowed_driver(d: str) -> bool {
+    d == "fci" || d == "rhf" || d == "uhf" || d == "vqe" || d == "qpe" || d == "sqd" || d == "ccsd" || d == "casscf" || d == "dmrg"
+}
+
+/// Strictly validate `kubona.chemistry.problem/v1` against `platform/contracts/chemistry-problem-v1.schema.json`.
+pub fn validate_chemistry_problem_v1(raw_json: str) -> ValidatedChemProblem fails { ValidationError } {
+    let canon = kubona_canonical.canonicalize_json(raw_json) catch { _ => fail ValidationError.InvalidCanonicalJson }
+    let doc = std.json.Value.parse(canon) catch { _ => fail ValidationError.InvalidCanonicalJson }
+
+    let sch = (doc.get("schema") catch { _ => fail ValidationError.MissingField { field: "schema" } }).as_str() ?? ""
+    if sch != "kubona.chemistry.problem/v1" {
+        fail ValidationError.InvalidFieldValue { field: "schema", reason: "must equal kubona.chemistry.problem/v1" }
+    }
+
+    let sys_v = doc.get("system") catch { _ => fail ValidationError.MissingField { field: "system" } }
+    let formula = (sys_v.get("formula") catch { _ => fail ValidationError.MissingField { field: "system.formula" } }).as_str() ?? ""
+    if formula.len() == 0 || formula.len() > 64 {
+        fail ValidationError.InvalidFieldValue { field: "system.formula", reason: "empty or too long" }
+    }
+    let geom_v = sys_v.get("geometry") catch { _ => fail ValidationError.MissingField { field: "system.geometry" } }
+    let g_fmt = (geom_v.get("format") catch { _ => fail ValidationError.MissingField { field: "system.geometry.format" } }).as_str() ?? ""
+    if g_fmt != "named" && g_fmt != "xyz" && g_fmt != "zmatrix" {
+        fail ValidationError.InvalidFieldValue { field: "system.geometry.format", reason: "unsupported geometry format" }
+    }
+    let bond = match try geom_v.get("bond_distance_angstrom") {
+        .Ok(v) => {
+            let x = parse_num(v) ?? fail ValidationError.InvalidFieldValue { field: "bond_distance_angstrom", reason: "non-finite number" }
+            if x <= 0.0 || x > 50.0 {
+                fail ValidationError.InvalidFieldValue { field: "bond_distance_angstrom", reason: "out of physical range (0, 50] A" }
+            }
+            x
+        },
+        .Err(_) => 0.735,
+    }
+
+    let meth_v = doc.get("method") catch { _ => fail ValidationError.MissingField { field: "method" } }
+    let driver = (meth_v.get("driver") catch { _ => fail ValidationError.MissingField { field: "method.driver" } }).as_str() ?? ""
+    if !is_allowed_driver(driver) {
+        fail ValidationError.InvalidFieldValue { field: "method.driver", reason: "unsupported driver" }
+    }
+    let basis = (meth_v.get("basis") catch { _ => fail ValidationError.MissingField { field: "method.basis" } }).as_str() ?? ""
+    if basis.len() == 0 || basis.len() > 32 {
+        fail ValidationError.InvalidFieldValue { field: "method.basis", reason: "empty or oversized basis set" }
+    }
+
+    ValidatedChemProblem {
+        canonical_json: canon,
+        formula,
+        bond_distance_angstrom: bond,
+        driver,
+        basis,
+    }
+}
+
+/// Fail-closed BioAlign v2 epistemic invariant guard (mirrors Go `pkg/experimentresult/result.go`).
+/// Refuses any `bio_align` payload claiming wet-lab validation, hardware execution, or discovery_claim=true.
+pub fn validate_bio_align_epistemic_json(raw_json: str) fails { ValidationError } {
+    let canon = kubona_canonical.canonicalize_json(raw_json) catch { _ => fail ValidationError.InvalidCanonicalJson }
+    let doc = std.json.Value.parse(canon) catch { _ => fail ValidationError.InvalidCanonicalJson }
+
+    let ev_cls = (doc.get("evidence_class") catch { _ => fail ValidationError.MissingField { field: "evidence_class" } }).as_str() ?? ""
+    if ev_cls != "computational_structure_alignment" {
+        fail ValidationError.EpistemicOverclaim { reason: "bio_align evidence_class must be computational_structure_alignment" }
+    }
+    let exp_val = (doc.get("experimental_validation") catch { _ => fail ValidationError.MissingField { field: "experimental_validation" } }).as_str() ?? ""
+    if exp_val != "not_assessed" {
+        fail ValidationError.EpistemicOverclaim { reason: "bio_align experimental_validation must be not_assessed" }
+    }
+    let claimable = match try doc.get("claimable") { .Ok(.Bool { value }) => value, _ => true }
+    let measured = match try doc.get("measured") { .Ok(.Bool { value }) => value, _ => true }
+    let hardware = match try doc.get("hardware") { .Ok(.Bool { value }) => value, _ => true }
+    let discovery = match try doc.get("discovery_claim") { .Ok(.Bool { value }) => value, _ => true }
+    if claimable || measured || hardware || discovery {
+        fail ValidationError.EpistemicOverclaim { reason: "bio_align must enforce claimable=false, measured=false, hardware=false, discovery_claim=false" }
+    }
+}

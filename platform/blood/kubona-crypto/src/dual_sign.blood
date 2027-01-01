@@ -1,0 +1,64 @@
+/// Kubona Schema-33 Dual Signature (`Ed25519 + ML-DSA-65`) backed 100% by audited AWS-LC
+/// public `OPENSSL_EXPORT` APIs (`EVP_PKEY_ED25519` + `EVP_PKEY_PQDSA` ML-DSA-65).
+namespace kubona_crypto
+
+pub const DUAL_SIG_ALG: str = "Ed25519+ML-DSA-65"
+
+pub struct DualSignature {
+    pub alg: str,
+    pub ed25519_pubkey_hex: str,
+    pub ed25519_signature_hex: str,
+    pub mldsa_pubkey_hex: str,
+    pub mldsa_signature_hex: str,
+}
+
+/// Sign `payload` under Kubona's domain-separated SHA-384 transcript with BOTH AWS-LC Ed25519 and ML-DSA-65.
+pub fn dual_sign_domain(
+    domain: str,
+    ed_seed32: [u8],
+    mldsa_seed32: [u8],
+    payload: [u8]
+) -> DualSignature needs { PqcSys } fails { CryptoError } {
+    if ed_seed32.len() != 32 || mldsa_seed32.len() != 32 { fail CryptoError.InvalidVector }
+    let msg = domain_sig_message(domain, payload)
+
+    let ed_pk: [u8; 32] = [0u8; 32]
+    let ed_sig: [u8; 64] = [0u8; 64]
+    if PqcSys.ed25519_sign(ed_seed32, msg.view_of(), mut ed_pk, mut ed_sig) != 0 {
+        fail CryptoError.SignatureFailed
+    }
+
+    let ml_pk: Vec<u8> = []
+    let i: u64 = 0
+    while i < 1952 { ml_pk.push(0u8); i += 1 }
+    let ml_sig: Vec<u8> = []
+    let j: u64 = 0
+    while j < 3309 { ml_sig.push(0u8); j += 1 }
+    if PqcSys.mldsa65_sign(mldsa_seed32, msg.view_of(), mut ml_pk, mut ml_sig) != 0 {
+        fail CryptoError.SignatureFailed
+    }
+
+    DualSignature {
+        alg: DUAL_SIG_ALG.clone(),
+        ed25519_pubkey_hex: std.enc.hex_str(ed_pk),
+        ed25519_signature_hex: std.enc.hex_str(ed_sig),
+        mldsa_pubkey_hex: std.enc.hex_str(ml_pk.view_of()),
+        mldsa_signature_hex: std.enc.hex_str(ml_sig.view_of()),
+    }
+}
+
+/// Fail-closed dual verification: BOTH Ed25519 AND ML-DSA-65 MUST verify under AWS-LC.
+pub fn dual_verify_domain(domain: str, payload: [u8], sig: DualSignature) -> bool needs { PqcSys } {
+    if sig.alg != DUAL_SIG_ALG { return false }
+    let ed_pk = std.enc.hex_decode_vec(sig.ed25519_pubkey_hex) catch { _ => return false }
+    let ed_sig = std.enc.hex_decode_vec(sig.ed25519_signature_hex) catch { _ => return false }
+    let ml_pk = std.enc.hex_decode_vec(sig.mldsa_pubkey_hex) catch { _ => return false }
+    let ml_sig = std.enc.hex_decode_vec(sig.mldsa_signature_hex) catch { _ => return false }
+    if ed_pk.len() != 32 || ed_sig.len() != 64 || ml_pk.len() != 1952 || ml_sig.len() != 3309 {
+        return false
+    }
+    let msg = domain_sig_message(domain, payload)
+    let ed_ok = PqcSys.ed25519_verify(ed_pk.view_of(), msg.view_of(), ed_sig.view_of()) == 0
+    let ml_ok = PqcSys.mldsa65_verify(ml_pk.view_of(), msg.view_of(), ml_sig.view_of()) == 0
+    ed_ok && ml_ok
+}

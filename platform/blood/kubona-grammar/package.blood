@@ -1,0 +1,11 @@
+/// Pure-Blood (`caps: []`) strict JSON Schema & epistemic invariant validator for Kubona
+/// scientific payloads (`kubona.chemistry.problem/v1`, `kubona.experiment-result/v1|v2`,
+/// and `bio_align` anti-overclaim gates).
+Package {
+    name: "kubona_grammar"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "kubona_canonical" },
+    ]
+}

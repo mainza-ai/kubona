@@ -291,3 +291,43 @@ int32_t kubona_pqc_chmod_0600(const uint8_t *path, size_t path_len) {
     buf[path_len] = '\0';
     return chmod(buf, 0600) == 0 ? 0 : -2;
 }
+
+int32_t kubona_pqc_ed25519_sign(const uint8_t *seed32, size_t seed_len,
+                                const uint8_t *msg, size_t msg_len,
+                                uint8_t *pk_out, size_t pk_cap,
+                                uint8_t *sig_out, size_t sig_cap) {
+    ERR_clear_error();
+    if (seed_len != 32 || pk_cap < 32 || sig_cap < 64) return -1;
+    EVP_PKEY *pkey = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, seed32, 32);
+    if (!pkey) return -2;
+    size_t pk_len = pk_cap;
+    if (EVP_PKEY_get_raw_public_key(pkey, pk_out, &pk_len) != 1 || pk_len != 32) {
+        EVP_PKEY_free(pkey);
+        return -3;
+    }
+    EVP_MD_CTX *mctx = EVP_MD_CTX_new();
+    if (!mctx) { EVP_PKEY_free(pkey); return -4; }
+    size_t sig_len = sig_cap;
+    int ok = EVP_DigestSignInit(mctx, NULL, NULL, NULL, pkey) == 1
+          && EVP_DigestSign(mctx, sig_out, &sig_len, msg, msg_len) == 1
+          && sig_len == 64;
+    EVP_MD_CTX_free(mctx);
+    EVP_PKEY_free(pkey);
+    return ok ? 0 : -5;
+}
+
+int32_t kubona_pqc_ed25519_verify(const uint8_t *pk32, size_t pk_len,
+                                  const uint8_t *msg, size_t msg_len,
+                                  const uint8_t *sig64, size_t sig_len) {
+    ERR_clear_error();
+    if (pk_len != 32 || sig_len != 64) return -1;
+    EVP_PKEY *pkey = EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, pk32, 32);
+    if (!pkey) return -2;
+    EVP_MD_CTX *mctx = EVP_MD_CTX_new();
+    if (!mctx) { EVP_PKEY_free(pkey); return -3; }
+    int ok = EVP_DigestVerifyInit(mctx, NULL, NULL, NULL, pkey) == 1
+          && EVP_DigestVerify(mctx, sig64, 64, msg, msg_len) == 1;
+    EVP_MD_CTX_free(mctx);
+    EVP_PKEY_free(pkey);
+    return ok ? 0 : -4;
+}

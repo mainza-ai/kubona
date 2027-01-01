@@ -30,7 +30,7 @@ TS_PRIMITIVE_RE = re.compile(r'''(?:from\s+|require\()\s*['"](@noble/[^'"]+|node
 BLOOD_FORBIDDEN_RULES = (
     ("blood:tls.Unaudited", re.compile(r"\btls\.Unaudited\b")),
     ("blood:signed_cookie", re.compile(r"\b(?:SignedCookie|signed_cookie)\b")),
-    ("blood:raw_pqc_ffi", re.compile(r"\bkubona_pqc_(?:x25519|hkdf|aes256|mlkem|mldsa|tls13|chmod)")),
+    ("blood:raw_pqc_ffi", re.compile(r"\bkubona_pqc_(?:x25519|hkdf|aes256|mlkem|mldsa|ed25519|tls13|chmod)")),
 )
 FACADE_PREFIXES = (
     "platform/core/pkg/crypto/",
