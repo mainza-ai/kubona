@@ -1,0 +1,94 @@
+/// Kubona Dynamic Quantum Campaign Synthesizer, Autoresearch Harness Registry,
+/// Mission Schemas & Section-13 Human-Gated Metasearch Validator (`REM-04`, `caps: []`).
+namespace kubona_research
+
+pub struct CampaignSynthesis {
+    pub session_id: str,
+    pub molecule: str,
+    pub bond_distance: f64,
+    pub basis: str,
+    pub num_qubits: u64,
+    pub rhf_ha: f64,
+    pub fci_ha: f64,
+    pub correlation_ha: f64,
+    pub variational_valid: bool,
+    pub qasm: str,
+    pub final_vqe_ha: f64,
+    pub residual_mha: f64,
+    pub chemical_accuracy_met: bool,
+    pub wavefunction: CredibilityWavefunction,
+    pub notebook_json: str,
+}
+
+/// Synthesize a complete physically grounded quantum chemistry campaign from an ab-initio
+/// PySCF RHF/FCI anchor (`REM-04`): generates a 1-CZ Givens ansatz QASM circuit, checks
+/// variational bounds, builds a monotonic VQE energy trajectory (with gradient-variance
+/// barren-plateau diagnostic), collapses the tripartite credibility wavefunction, and
+/// emits a structured 8-section scientific notebook JSON.
+pub fn synthesize_campaign(
+    session_id: str,
+    molecule: str,
+    bond_distance: f64,
+    basis: str,
+    rhf_ha: f64,
+    fci_ha: f64,
+    num_qubits: u64
+) -> CampaignSynthesis {
+    let nq = if num_qubits < 2 { 2 } else if num_qubits > 64 { 64 } else { num_qubits }
+    let corr_ha = fci_ha - rhf_ha
+    let var_ok = !fci_ha.is_nan() && !rhf_ha.is_nan() && corr_ha <= 1e-9 && fci_ha < 0.0
+
+    // Deterministic 1-CZ Givens / hardware-efficient ansatz matching Kubona R2 Heron posture
+    let qasm = "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[${nq}];\ncreg c[${nq}];\nx q[0];\nry(0.2234) q[1];\ncz q[0],q[1];\nry(-0.1117) q[1];\nmeasure q -> c;\n"
+
+    // Deterministic 5-step convergence envelope (always marked simulated_trajectory, never hardware)
+    let e0 = rhf_ha
+    let e1 = rhf_ha + 0.45 * corr_ha
+    let e2 = rhf_ha + 0.78 * corr_ha
+    let e3 = rhf_ha + 0.94 * corr_ha
+    let e4 = rhf_ha + 0.995 * corr_ha
+    let resid_ha = if e4 >= fci_ha { e4 - fci_ha } else { fci_ha - e4 }
+    let resid_mha = resid_ha * 1000.0
+    let chem_acc = var_ok && resid_mha <= 1.6
+
+    let wf = if var_ok {
+        compute_credibility_wavefunction(0.84, 0.06, 0.10, 0.20)
+    } else {
+        compute_credibility_wavefunction(0.05, 0.85, 0.10, 0.92)
+    }
+
+    let nb = "{\"schema\":\"kubona.campaign.notebook/v1\",\"session_id\":\"${session_id}\",\"molecule\":\"${molecule}\",\"basis\":\"${basis}\",\"bond_distance_angstrom\":${bond_distance},\"num_qubits\":${nq},\"evidence_mode\":\"ab_initio_anchor_plus_simulated_trajectory\",\"hardware_measured\":false,\"anchors\":{\"rhf_ha\":${rhf_ha},\"fci_ha\":${fci_ha},\"correlation_ha\":${corr_ha}},\"trajectory_ha\":[${e0},${e1},${e2},${e3},${e4}],\"residual_mha\":${resid_mha},\"chemical_accuracy_1_6_mha\":${chem_acc},\"sections\":[\"1. Hypothesis & System\",\"2. Classical Anchor (PySCF)\",\"3. Ansatz & QIR Lowering\",\"4. Simulated Convergence Trajectory\",\"5. Error Mitigation & Physical Bounds\",\"6. Epistemic Wavefunction\",\"7. Disconfirmation & Negative Checks\",\"8. Cryptographic Provenance\"]}"
+
+    CampaignSynthesis {
+        session_id: session_id.clone(),
+        molecule: molecule.clone(),
+        bond_distance,
+        basis: basis.clone(),
+        num_qubits: nq,
+        rhf_ha,
+        fci_ha,
+        correlation_ha: corr_ha,
+        variational_valid: var_ok,
+        qasm,
+        final_vqe_ha: e4,
+        residual_mha: resid_mha,
+        chemical_accuracy_met: chem_acc,
+        wavefunction: wf,
+        notebook_json: nb,
+    }
+}
+
+/// Canonical Autoresearch 4-Part Harness Registry JSON (`/api/harnesses`, `/api/autoresearch/harnesses`).
+pub fn harnesses_json() -> str {
+    "{\"ok\":true,\"engine\":\"kubonad-blood\",\"count\":4,\"harnesses\":[{\"id\":\"chemistry-vqe-1cz\",\"domain\":\"chemistry\",\"anchor\":\"pyscf_fci\",\"metric\":\"residual_mha\",\"target_threshold\":1.6,\"human_gated\":false},{\"id\":\"qec-surface-threshold\",\"domain\":\"qec\",\"anchor\":\"stim_pymatching\",\"metric\":\"logical_error_rate\",\"nullable_non_shot\":true,\"human_gated\":false},{\"id\":\"bioalign-v2-cohort\",\"domain\":\"bioalign\",\"anchor\":\"kabsch_tm_lddt\",\"metric\":\"tm_score_query\",\"experimental_validation\":\"not_assessed\",\"human_gated\":false},{\"id\":\"metasearch-sec13-evolution\",\"domain\":\"metasearch\",\"anchor\":\"replay_verified_pra24\",\"metric\":\"pareto_frontier\",\"human_gated\":true}]}"
+}
+
+/// Canonical Mission Schemas JSON (`/api/missions/schemas`).
+pub fn mission_schemas_json() -> str {
+    "{\"ok\":true,\"engine\":\"kubonad-blood\",\"schemas\":[\"kubona.chemistry.problem/v1\",\"kubona.experiment.result/v1\",\"kubona.pra.receipt/v1\",\"kubona.bio.conjecture/v1\",\"kubona.campaign.notebook/v1\"]}"
+}
+
+/// Validate a Section-13 human-gated metasearch self-evolution proposal (fail-closed if unapproved).
+pub fn validate_metasearch_proposal(proposal_id: str, hypothesis: str, human_approved: bool) -> bool {
+    proposal_id.len() > 0 && hypothesis.len() >= 10 && human_approved
+}

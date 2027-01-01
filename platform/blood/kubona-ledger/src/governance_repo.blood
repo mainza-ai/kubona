@@ -1,0 +1,202 @@
+/// Kubona Schema-37 Governance, Tenancy, Auth Sessions, Tasks, Allowances, Proposals,
+/// Campaigns & Pre-Registered Predictions Vault Repository (`REM-03` / `REM-04`).
+/// All DDL uses `IF NOT EXISTS` matching Go `platform/core/pkg/ledger` exact column names.
+namespace kubona_ledger
+
+/// Ensure governance/tenancy/auth/campaign tables exist (100% compatible with Go schema-37 DBs).
+pub fn Ledger.ensure_governance_schema(l: Ledger) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let ddl = "CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, display_name TEXT, admin_pubkey_hex TEXT NOT NULL DEFAULT '', autonomy_level TEXT NOT NULL DEFAULT 'L1', spend_ceiling_micro_usd INTEGER NOT NULL DEFAULT 150000000, spent_micro_usd INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'active', created_at DATETIME); CREATE TABLE IF NOT EXISTS tenant_members (tenant_id TEXT NOT NULL, member_id TEXT NOT NULL, pubkey_hex TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', invited_by TEXT NOT NULL DEFAULT '', created_at DATETIME NOT NULL, revoked_at DATETIME, PRIMARY KEY (tenant_id, member_id)); CREATE UNIQUE INDEX IF NOT EXISTS idx_tenant_members_pubkey ON tenant_members(tenant_id, lower(pubkey_hex)); CREATE TABLE IF NOT EXISTS auth_sessions (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, pubkey_fp TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, expires_at TIMESTAMP NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, role TEXT NOT NULL DEFAULT 'owner'); CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', source_domain TEXT NOT NULL DEFAULT '', source_id TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, message_id TEXT NOT NULL DEFAULT '', digest TEXT NOT NULL, body_json TEXT NOT NULL, basis_campaign_rev INTEGER NOT NULL DEFAULT 0, basis_calibration_digest TEXT NOT NULL DEFAULT '', basis_tainted INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'offered', launched_job_id TEXT NOT NULL DEFAULT '', created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL); CREATE TABLE IF NOT EXISTS run_allowances (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, session_id TEXT NOT NULL, campaign_id TEXT NOT NULL DEFAULT '', scope_digest TEXT NOT NULL, backends_json TEXT NOT NULL, job_types_json TEXT NOT NULL, max_per_job_micro_usd INTEGER NOT NULL, max_total_micro_usd INTEGER NOT NULL, remaining_micro_usd INTEGER NOT NULL, max_jobs INTEGER NOT NULL, jobs_used INTEGER NOT NULL DEFAULT 0, shots_cap INTEGER NOT NULL, status TEXT NOT NULL, suspended_reason TEXT NOT NULL DEFAULT '', issued_at DATETIME NOT NULL, expires_at DATETIME NOT NULL, basis_rate_card TEXT NOT NULL DEFAULT '', basis_calibration_digest TEXT NOT NULL DEFAULT '', nonce TEXT NOT NULL UNIQUE, signer_pubkey_hex TEXT NOT NULL, signature_hex TEXT NOT NULL, kid TEXT NOT NULL DEFAULT '', mldsa_pubkey_hex TEXT NOT NULL DEFAULT '', dual_signature_json TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS campaign_states (session_id TEXT PRIMARY KEY, state_json TEXT NOT NULL, updated_at DATETIME NOT NULL, revision INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS prediction_vault (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', commitment_sha256 TEXT NOT NULL, prediction_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'sealed', created_at TEXT NOT NULL);"
+    l.db.exec(ddl) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -20 },
+    }
+}
+
+pub fn Ledger.create_tenant(
+    l: Ledger,
+    id: str,
+    display_name: str,
+    admin_pubkey_hex: str,
+    autonomy_level: str,
+    ceiling_micro_usd: u64
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let sql = "INSERT OR REPLACE INTO tenants(id, display_name, admin_pubkey_hex, autonomy_level, spend_ceiling_micro_usd, spent_micro_usd, status, created_at) VALUES('${sql_escape(id)}','${sql_escape(display_name)}','${sql_escape(admin_pubkey_hex)}','${sql_escape(autonomy_level)}',${ceiling_micro_usd},0,'active',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -21 },
+    }
+}
+
+pub fn Ledger.list_tenants_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"display_name\":\"' || REPLACE(COALESCE(display_name,''),'\"','\\\"') || '\",\"autonomy_level\":\"' || autonomy_level || '\",\"spend_ceiling_micro_usd\":' || spend_ceiling_micro_usd || ',\"status\":\"' || status || '\"}' AS row_json FROM tenants ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.add_lab_member(
+    l: Ledger,
+    tenant_id: str,
+    member_id: str,
+    pubkey_hex: str,
+    role: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let sql = "INSERT INTO tenant_members(tenant_id, member_id, pubkey_hex, role, status, invited_by, created_at) VALUES('${sql_escape(tenant_id)}','${sql_escape(member_id)}','${sql_escape(pubkey_hex)}','${sql_escape(role)}','active','owner',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -22 },
+    }
+}
+
+pub fn Ledger.list_lab_members_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"tenant_id\":\"' || REPLACE(tenant_id,'\"','\\\"') || '\",\"member_id\":\"' || REPLACE(member_id,'\"','\\\"') || '\",\"pubkey_hex\":\"' || pubkey_hex || '\",\"role\":\"' || role || '\",\"status\":\"' || status || '\"}' AS row_json FROM tenant_members ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.create_auth_session(
+    l: Ledger,
+    id: str,
+    tenant_id: str,
+    pubkey_fp: str,
+    token_hash: str,
+    role: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let sql = "INSERT INTO auth_sessions(id, tenant_id, pubkey_fp, token_hash, expires_at, revoked, role) VALUES('${sql_escape(id)}','${sql_escape(tenant_id)}','${sql_escape(pubkey_fp)}','${sql_escape(token_hash)}',datetime('now','+24 hours'),0,'${sql_escape(role)}');"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -23 },
+    }
+}
+
+pub fn Ledger.list_auth_sessions_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"tenant_id\":\"' || REPLACE(tenant_id,'\"','\\\"') || '\",\"role\":\"' || role || '\",\"revoked\":' || CASE WHEN revoked != 0 THEN 'true' ELSE 'false' END || ',\"expires_at\":\"' || expires_at || '\"}' AS row_json FROM auth_sessions ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.revoke_auth_session(l: Ledger, id: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let sql = "UPDATE auth_sessions SET revoked = 1 WHERE id = '${sql_escape(id)}';"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -24 },
+    }
+}
+
+pub fn Ledger.create_task(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    title: str,
+    source_domain: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let sql = "INSERT OR IGNORE INTO sessions(id, tenant_id, title, status, created_at, updated_at) VALUES('${sql_escape(session_id)}','default','${sql_escape(session_id)}','active',strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')); INSERT OR REPLACE INTO tasks(id, session_id, title, status, source_domain, source_id, created_at, updated_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(title)}','open','${sql_escape(source_domain)}','',strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -25 },
+    }
+}
+
+pub fn Ledger.list_tasks_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"title\":\"' || REPLACE(title,'\"','\\\"') || '\",\"status\":\"' || status || '\",\"source_domain\":\"' || REPLACE(source_domain,'\"','\\\"') || '\"}' AS row_json FROM tasks ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.create_run_allowance(
+    l: Ledger,
+    id: str,
+    tenant_id: str,
+    session_id: str,
+    max_per_job_micro_usd: u64,
+    max_total_micro_usd: u64,
+    max_jobs: u64,
+    shots_cap: u64,
+    nonce: str,
+    signer_pubkey_hex: str,
+    signature_hex: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let digest = std.enc.hex_str(std.crypto.sha256("${id}|${tenant_id}|${session_id}|${max_total_micro_usd}|${nonce}"))
+    let sql = "INSERT INTO run_allowances(id, tenant_id, session_id, scope_digest, backends_json, job_types_json, max_per_job_micro_usd, max_total_micro_usd, remaining_micro_usd, max_jobs, shots_cap, status, issued_at, expires_at, nonce, signer_pubkey_hex, signature_hex) VALUES('${sql_escape(id)}','${sql_escape(tenant_id)}','${sql_escape(session_id)}','${digest}','[\"local-simulator\",\"ibm_heron\"]','[\"vqe\",\"classical_anchor\"]',${max_per_job_micro_usd},${max_total_micro_usd},${max_total_micro_usd},${max_jobs},${shots_cap},'active',strftime('%Y-%m-%dT%H:%M:%SZ','now'),datetime('now','+7 days'),'${sql_escape(nonce)}','${sql_escape(signer_pubkey_hex)}','${sql_escape(signature_hex)}');"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -26 },
+    }
+}
+
+pub fn Ledger.list_run_allowances_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"tenant_id\":\"' || REPLACE(tenant_id,'\"','\\\"') || '\",\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"max_total_micro_usd\":' || max_total_micro_usd || ',\"remaining_micro_usd\":' || remaining_micro_usd || ',\"status\":\"' || status || '\"}' AS row_json FROM run_allowances ORDER BY issued_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.create_proposal(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    body_json: str
+) -> str needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let canon = kubona_canonical.canonicalize_json(body_json) catch { _ => fail LedgerError.CanonicalFailed }
+    let digest = std.enc.hex_str(std.crypto.sha256(canon))
+    let sql = "INSERT OR IGNORE INTO sessions(id, tenant_id, title, status, created_at, updated_at) VALUES('${sql_escape(session_id)}','default','${sql_escape(session_id)}','active',strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')); INSERT OR REPLACE INTO proposals(id, session_id, digest, body_json, status, created_at, updated_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${digest}','${sql_escape(canon)}','offered',strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -27 },
+    }
+    digest
+}
+
+pub fn Ledger.list_proposals_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"digest\":\"' || digest || '\",\"status\":\"' || status || '\"}' AS row_json FROM proposals ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.save_campaign_state(
+    l: Ledger,
+    session_id: str,
+    state_json: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let sql = "INSERT OR IGNORE INTO sessions(id, tenant_id, title, status, created_at, updated_at) VALUES('${sql_escape(session_id)}','default','${sql_escape(session_id)}','active',strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now')); INSERT INTO campaign_states(session_id, state_json, updated_at, revision) VALUES('${sql_escape(session_id)}','${sql_escape(state_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'),1) ON CONFLICT(session_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at, revision=revision+1;"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -28 },
+    }
+}
+
+pub fn Ledger.list_campaign_notebooks_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"revision\":' || revision || ',\"notebook\":' || state_json || '}' AS row_json FROM campaign_states ORDER BY updated_at DESC LIMIT 50);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.seal_prediction(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    tenant_id: str,
+    prediction_json: str
+) -> str needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    let canon = kubona_canonical.canonicalize_json(prediction_json) catch { _ => fail LedgerError.CanonicalFailed }
+    let commit_sha = std.enc.hex_str(std.crypto.sha256(canon))
+    let sql = "INSERT INTO prediction_vault(id, session_id, tenant_id, commitment_sha256, prediction_json, status, created_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${commit_sha}','${sql_escape(canon)}','sealed',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -29 },
+    }
+    commit_sha
+}
+
+pub fn Ledger.list_predictions_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"commitment_sha256\":\"' || commitment_sha256 || '\",\"status\":\"' || status || '\",\"created_at\":\"' || created_at || '\"}' AS row_json FROM prediction_vault ORDER BY created_at DESC LIMIT ${limit});"
+    l.db.query_text(q) catch { _ => "[]" }
+}

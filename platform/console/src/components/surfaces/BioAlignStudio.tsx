@@ -1479,7 +1479,7 @@ export function BioAlignStudio({
             <Badge tone="warning">Computational lead only</Badge>
             {wasmPreviewTm !== null && (
               <Badge tone="info" data-testid="bioalign-wasm-preview">
-                Blood Wasm32 preview TM≈{wasmPreviewTm.toFixed(3)}
+                Blood Wasm32 preview TM≈{formatDecimal(wasmPreviewTm, 3)}
               </Badge>
             )}
             <span className="font-code text-caption uppercase tracking-wider text-muted">

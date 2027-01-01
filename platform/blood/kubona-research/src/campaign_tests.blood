@@ -1,0 +1,20 @@
+namespace kubona_research
+
+test "synthesize_campaign produces physically valid H2 campaign with 1-CZ Givens QASM and 8-section notebook" {
+    let c = synthesize_campaign("sess-c1", "H2", 0.735, "sto-3g", -1.116999, -1.137306, 2)
+    assert c.variational_valid
+    assert c.chemical_accuracy_met && c.residual_mha < 1.6
+    assert c.qasm.contains("cz q[0],q[1];")
+    assert c.notebook_json.contains("kubona.campaign.notebook/v1")
+    assert c.notebook_json.contains("\"hardware_measured\":false")
+    assert !c.wavefunction.stagnation_alarm
+
+    // Variational violation must fail chemical accuracy & raise stagnation alarm
+    let bad = synthesize_campaign("sess-c2", "Bad", 0.735, "sto-3g", -1.13, -1.10, 2)
+    assert !bad.variational_valid && !bad.chemical_accuracy_met && bad.wavefunction.stagnation_alarm
+
+    assert harnesses_json().contains("chemistry-vqe-1cz")
+    assert mission_schemas_json().contains("kubona.campaign.notebook/v1")
+    assert !validate_metasearch_proposal("mp-1", "Test self-evolution proposal", false)
+    assert validate_metasearch_proposal("mp-1", "Test self-evolution proposal", true)
+}
