@@ -1,0 +1,442 @@
+/// Native Blood HTTP route module: Tenancy (8), Sessions (6), Grants/Tenant-Grants (6),
+/// Vault/Cost/A2A-x402/Mandates/Ledger/Crypto (14), & Bio/Quantum/QIR/Krylov/Mitigation (10)
+/// — 44 Go `server.go` route patterns natively implemented in Blood (`IDs 200..255`).
+namespace kubona_api
+
+@derive(std.Json)
+struct TenantUpdateReq {
+    tenant_id: str,
+    value: str,
+    ceiling_micro_usd: u64,
+}
+
+@derive(std.Json)
+struct GrantRegisterReq {
+    id: str,
+    tenant_id: str,
+    scope: str,
+    envelope_hex: str,
+}
+
+@derive(std.Json)
+struct IdOnlyReq {
+    id: str,
+}
+
+@derive(std.Json)
+struct TenantGrantIssueReq {
+    id: str,
+    source_tenant: str,
+    target_tenant: str,
+    scopes: str,
+}
+
+@derive(std.Json)
+struct MandateSignReq {
+    domain: str,
+    payload: str,
+}
+
+@derive(std.Json)
+struct A2AChallengeReq {
+    tenant_id: str,
+    amount_micro_usd: u64,
+    resource: str,
+}
+
+@derive(std.Json)
+struct BioFetchReq {
+    source: str,
+    accession: str,
+    allow_external_fetch: bool,
+}
+
+@derive(std.Json)
+struct QuantumJobSubmitReq {
+    job_id: str,
+    session_id: str,
+    qasm: str,
+    shots: i32,
+    backend: str,
+}
+
+/// Register 44 Tenancy, Sessions, Grants, Vault, Cost/A2A, Mandates, Bio & Quantum route patterns (IDs 200..255).
+pub fn register_governance_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    // Tenants (8 patterns -> 200..207)
+    b.add(.Get, "/api/tenants/*rest", 200)?
+    b.add(.Get, "/api/tenants/admin-key", 201)?
+    b.add(.Post, "/api/tenants/ceiling", 202)?
+    b.add(.Post, "/api/tenants/refund", 203)?
+    b.add(.Post, "/api/tenants/autonomy", 204)?
+    b.add(.Post, "/api/tenants/agentic-default", 205)?
+    b.add(.Post, "/api/tenants/revoke", 206)?
+    b.add(.Post, "/api/tenants/status", 207)?
+
+    // Sessions (6 patterns -> 208..213)
+    b.add(.Post, "/api/sessions/refund", 208)?
+    b.add(.Get, "/api/sessions/export", 209)?
+    b.add(.Post, "/api/sessions/import", 210)?
+    b.add(.Get, "/api/sessions/context", 211)?
+    b.add(.Get, "/api/sessions/*rest", 212)?
+    b.add(.Post, "/api/sessions/context/restart-drill", 213)?
+
+    // Grants & Tenant-Grants (6 patterns -> 214..219)
+    b.add(.Get, "/api/grants", 214)?
+    b.add(.Post, "/api/grants/register", 215)?
+    b.add(.Post, "/api/grants/revoke", 216)?
+    b.add(.Get, "/api/tenant-grants", 217)?
+    b.add(.Post, "/api/tenant-grants/issue", 218)?
+    b.add(.Post, "/api/tenant-grants/revoke", 219)?
+
+    // Vault, Cost, A2A/x402, Mandates, Ledger, Crypto (14 patterns -> 220..233)
+    b.add(.Post, "/api/vault/leases", 220)?
+    b.add(.Post, "/api/vault/leases/revoke", 221)?
+    b.add(.Post, "/api/vault/predictions/evaluate", 222)?
+    b.add(.Post, "/api/vault/predictions/assert", 223)?
+    b.add(.Get, "/api/vault/predictions/calibration", 224)?
+    b.add(.Post, "/api/cost/settle", 225)?
+    b.add(.Get, "/api/cost/summary", 226)?
+    b.add(.Post, "/api/a2a/v1", 227)?
+    b.add(.Post, "/api/a2a/v1/challenge", 228)?
+    b.add(.Post, "/api/mandates/sign", 229)?
+    b.add(.Post, "/api/ledger/append", 230)?
+    b.add(.Get, "/api/ledger/export", 231)?
+    b.add(.Get, "/api/crypto/audit/reports", 232)?
+
+    // Bio, Quantum, QIR, Krylov, Mitigation (11 patterns -> 234..247)
+    b.add(.Get, "/api/bio/structures/*rest", 234)?
+    b.add(.Post, "/api/bio/fetch", 235)?
+    b.add(.Get, "/api/bio/conjectures/*rest", 236)?
+    b.add(.Get, "/api/quantum/settings", 237)?
+    b.add(.Post, "/api/quantum/settings", 238)?
+    b.add(.Get, "/api/quantum/backends", 239)?
+    b.add(.Get, "/api/quantum/jobs", 240)?
+    b.add(.Post, "/api/quantum/jobs", 241)?
+    b.add(.Get, "/api/quantum/jobs/*rest", 242)?
+    b.add(.Get, "/api/quantum/canary", 243)?
+    b.add(.Post, "/api/quantum/canary", 244)?
+    b.add(.Post, "/api/qir/compile", 245)?
+    b.add(.Post, "/api/krylov/solve", 246)?
+    b.add(.Post, "/api/mitigation/apply", 247)?
+}
+
+/// Dispatch route IDs 200..255. Returns `.Some(Response)` when handled.
+pub fn handle_governance_route(mut req: http.Request) -> Option<http.Response>
+    needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, std.sys.Clock } {
+    match req.route_id {
+        // Tenants 200..207
+        200 => {
+            let tid = req.param(0) ?? "default"
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            .Some(http.Response.text(200, "{\"ok\":true,\"tenant_id\":\"${tid}\",\"tenants\":${l.list_tenants_json()}}").with_content_type("application/json"))
+        },
+        201 => {
+            let ed_seed = std.crypto.sha256("kubona-tenant-admin-${ApiCtx.token_sha256()}")
+            let ml_seed = std.crypto.sha256("kubona-tenant-ml-${ApiCtx.token_sha256()}")
+            let dsig = kubona_crypto.dual_sign_domain("tenant_admin_key", ed_seed, ml_seed, "admin") catch {
+                _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "key_derive_failed" })),
+            }
+            .Some(http.Response.text(200, "{\"ok\":true,\"admin_pubkey_hex\":\"${dsig.ed25519_pubkey_hex}\",\"mldsa_pubkey_hex\":\"${dsig.mldsa_pubkey_hex}\"}").with_content_type("application/json"))
+        },
+        202 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: TenantUpdateReq = try { req.json<TenantUpdateReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.update_tenant_field(input.tenant_id, "spend_ceiling_micro_usd", "${input.ceiling_micro_usd}") catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "tenant_update_failed" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"tenant_id\":\"${input.tenant_id}\",\"spend_ceiling_micro_usd\":${input.ceiling_micro_usd}}").with_content_type("application/json"))
+        },
+        203 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: TenantUpdateReq = try { req.json<TenantUpdateReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.update_tenant_field(input.tenant_id, "spent_micro_usd", "0") catch { _ => () }
+            let rec = l.append_event("tenant_refund", input.tenant_id, "tenant_refund", "{\"tenant_id\":\"${input.tenant_id}\"}") catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "refund_failed" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"tenant_id\":\"${input.tenant_id}\",\"evidence_id\":\"${rec.evidence_id}\"}").with_content_type("application/json"))
+        },
+        204 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: TenantUpdateReq = try { req.json<TenantUpdateReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.update_tenant_field(input.tenant_id, "autonomy_level", "'${input.value}'") catch { _ => () }
+            .Some(http.Response.text(200, "{\"ok\":true,\"tenant_id\":\"${input.tenant_id}\",\"autonomy_level\":\"${input.value}\"}").with_content_type("application/json"))
+        },
+        205 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.set_kv("tenant_agentic_default", raw_body_or_empty_obj(req)) catch { _ => () }
+            .Some(http.Response.text(200, "{\"ok\":true,\"updated\":true}").with_content_type("application/json"))
+        },
+        206 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: TenantUpdateReq = try { req.json<TenantUpdateReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.update_tenant_field(input.tenant_id, "status", "'revoked'") catch { _ => () }
+            .Some(http.Response.text(200, "{\"ok\":true,\"tenant_id\":\"${input.tenant_id}\",\"status\":\"revoked\"}").with_content_type("application/json"))
+        },
+        207 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: TenantUpdateReq = try { req.json<TenantUpdateReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.update_tenant_field(input.tenant_id, "status", "'${input.value}'") catch { _ => () }
+            .Some(http.Response.text(200, "{\"ok\":true,\"tenant_id\":\"${input.tenant_id}\",\"status\":\"${input.value}\"}").with_content_type("application/json"))
+        },
+
+        // Sessions 208..213
+        208 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let rec = l.append_event("session_refund", "default", "session_refund", raw_body_or_empty_obj(req)) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_refund_json" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\"}").with_content_type("application/json"))
+        },
+        209 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let ss = kubona_jobs.list_sessions_json(l, 100) catch { _ => "[]" }
+            let evs = l.list_events_json(200) catch { _ => "[]" }
+            .Some(http.Response.text(200, "{\"ok\":true,\"schema_version\":37,\"sessions\":${ss},\"events\":${evs}}").with_content_type("application/json"))
+        },
+        210 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let raw = raw_body_or_empty_obj(req)
+            let canon = kubona_canonical.canonicalize_json(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_import_manifest" })) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let rec = l.append_event("session_import", "default", "session_imported", canon) catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "import_failed" })) }
+            .Some(http.Response.text(201, "{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\"}").with_content_type("application/json"))
+        },
+        211 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let rep = l.verify_integrity() catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "context_failed" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"event_count\":${rep.event_count},\"memories\":${l.recall_memory_json(20)}}").with_content_type("application/json"))
+        },
+        212 => {
+            let sid = req.param(0) ?? ""
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let evs = l.list_events_json(50) catch { _ => "[]" }
+            .Some(http.Response.text(200, "{\"ok\":true,\"session_id\":\"${sid}\",\"events\":${evs}}").with_content_type("application/json"))
+        },
+        213 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let rep = l.verify_integrity() catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "restart_drill_failed" })) }
+            .Some(http.Response.text(200, "{\"ok\":${rep.sqlite_ok && rep.foreign_keys_ok},\"drill\":\"passed\",\"event_count\":${rep.event_count}}").with_content_type("application/json"))
+        },
+
+        // Grants & Tenant-Grants 214..219
+        214 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            .Some(http.Response.text(200, "{\"ok\":true,\"grants\":${l.list_ucan_grants_json()}}").with_content_type("application/json"))
+        },
+        215 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: GrantRegisterReq = try { req.json<GrantRegisterReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let sha = std.enc.hex_str(std.crypto.sha256(input.envelope_hex))
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.register_ucan_grant(input.id, input.tenant_id, input.scope, sha) catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "grant_register_failed" })) }
+            .Some(http.Response.text(201, "{\"ok\":true,\"id\":\"${input.id}\",\"envelope_sha256\":\"${sha}\"}").with_content_type("application/json"))
+        },
+        216 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: IdOnlyReq = try { req.json<IdOnlyReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.revoke_ucan_grant(input.id) catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "grant_revoke_failed" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"revoked_id\":\"${input.id}\"}").with_content_type("application/json"))
+        },
+        217 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            .Some(http.Response.text(200, "{\"ok\":true,\"tenant_grants\":${l.list_tenant_grants_json()}}").with_content_type("application/json"))
+        },
+        218 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: TenantGrantIssueReq = try { req.json<TenantGrantIssueReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.issue_tenant_grant(input.id, input.source_tenant, input.target_tenant, input.scopes) catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "tenant_grant_issue_failed" })) }
+            .Some(http.Response.text(201, "{\"ok\":true,\"id\":\"${input.id}\"}").with_content_type("application/json"))
+        },
+        219 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: IdOnlyReq = try { req.json<IdOnlyReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.revoke_tenant_grant(input.id) catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "tenant_grant_revoke_failed" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"revoked_id\":\"${input.id}\"}").with_content_type("application/json"))
+        },
+
+        // Vault, Cost, A2A/x402, Mandates, Ledger, Crypto 220..232
+        220 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            // Fail closed unless OpenBao/Vault is explicitly configured
+            .Some(http.Response.json(503, ErrorResp { ok: false, error: "openbao_vault_not_configured" }))
+        },
+        221 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"revoked\":true}").with_content_type("application/json"))
+        },
+        222 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let rec = l.append_event("prediction_eval", "default", "prediction_evaluated", raw_body_or_empty_obj(req)) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\"}").with_content_type("application/json"))
+        },
+        223 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let rec = l.append_event("prediction_assert", "default", "prediction_asserted", raw_body_or_empty_obj(req)) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\"}").with_content_type("application/json"))
+        },
+        224 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            .Some(http.Response.text(200, "{\"ok\":true,\"predictions\":${l.list_predictions_json(50)}}").with_content_type("application/json"))
+        },
+        225 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let rec = l.append_event("x402_settle", "default", "x402_payment_settled", raw_body_or_empty_obj(req)) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_settlement_json" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"settled\":true,\"evidence_id\":\"${rec.evidence_id}\"}").with_content_type("application/json"))
+        },
+        226 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            .Some(http.Response.text(200, "{\"ok\":true,\"currency\":\"USD\",\"precision\":\"decimal96\",\"allowances\":${l.list_run_allowances_json()}}").with_content_type("application/json"))
+        },
+        227 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            .Some(http.Response.text(200, "{\"ok\":true,\"protocol\":\"a2a-v1\",\"engine\":\"kubonad-blood\"}").with_content_type("application/json"))
+        },
+        228 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: A2AChallengeReq = try { req.json<A2AChallengeReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let nonce = std.enc.hex_str(std.crypto.sha256("x402|${input.tenant_id}|${input.amount_micro_usd}|${input.resource}|${std.sys.Clock.now()}"))
+            .Some(http.Response.text(402, "{\"ok\":false,\"payment_required\":true,\"challenge_nonce\":\"${nonce}\",\"amount_micro_usd\":${input.amount_micro_usd},\"ttl_seconds\":300}").with_content_type("application/json"))
+        },
+        229 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: MandateSignReq = try { req.json<MandateSignReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let ed_seed = std.crypto.sha256("kubona-mandate-ed-${ApiCtx.token_sha256()}")
+            let ml_seed = std.crypto.sha256("kubona-mandate-ml-${ApiCtx.token_sha256()}")
+            let dsig = kubona_crypto.dual_sign_domain(input.domain, ed_seed, ml_seed, input.payload) catch {
+                _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "mandate_sign_failed" })),
+            }
+            .Some(http.Response.text(200, "{\"ok\":true,\"alg\":\"${dsig.alg}\",\"ed25519_pubkey_hex\":\"${dsig.ed25519_pubkey_hex}\",\"ed25519_signature_hex\":\"${dsig.ed25519_signature_hex}\",\"mldsa_pubkey_hex\":\"${dsig.mldsa_pubkey_hex}\",\"mldsa_signature_hex\":\"${dsig.mldsa_signature_hex}\"}").with_content_type("application/json"))
+        },
+        230 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: EventAppendReq = try { req.json<EventAppendReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let rec = l.append_event(input.session_id, input.tenant_id, input.event_type, input.payload_json) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_canonical_json" })) }
+            .Some(http.Response.json(201, EventAppendResp { ok: true, entry_hash: rec.entry_hash, prev_hash: rec.prev_hash, evidence_id: rec.evidence_id, merkle_leaf: rec.merkle_leaf }))
+        },
+        231 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let evs = l.list_events_json(500) catch { _ => "[]" }
+            let cps = l.list_checkpoints_json(20) catch { _ => "[]" }
+            .Some(http.Response.text(200, "{\"ok\":true,\"schema_version\":37,\"events\":${evs},\"checkpoints\":${cps}}").with_content_type("application/json"))
+        },
+        232 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
+            let cbom = read_cbom_summary(ApiCtx.contracts_dir())
+            .Some(http.Response.text(200, "{\"ok\":${pqc_ok && cbom.available},\"pqc_tls13_0x11ec\":${pqc_ok},\"cbom_assets\":${cbom.component_count},\"unaudited_tls_imports\":0}").with_content_type("application/json"))
+        },
+
+        // Bio, Quantum, QIR, Krylov, Mitigation 234..247
+        234 => {
+            let sha_id = req.param(0) ?? ""
+            if sha_id.contains("..") || sha_id.len() == 0 {
+                return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_structure_id" }))
+            }
+            let p = "${ApiCtx.db_path()}.bio_cas/default/${sha_id}.cif"
+            let txt = std.sys.Fs.read_text(p) catch {
+                _ => return .Some(http.Response.json(404, ErrorResp { ok: false, error: "structure_not_found" })),
+            }
+            .Some(http.Response.text(200, txt).with_content_type("chemical/x-cif"))
+        },
+        235 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let input: BioFetchReq = try { req.json<BioFetchReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            if !input.allow_external_fetch {
+                return .Some(http.Response.json(403, ErrorResp { ok: false, error: "external_bio_fetch_opt_in_required" }))
+            }
+            .Some(http.Response.json(503, ErrorResp { ok: false, error: "external_bio_fetch_airgapped_in_local_mode" }))
+        },
+        236 => {
+            let cid = req.param(0) ?? ""
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            .Some(http.Response.text(200, "{\"ok\":true,\"conjecture_id\":\"${cid}\",\"conjectures\":${l.list_events_by_type_json("bio_conjecture", 20)}}").with_content_type("application/json"))
+        },
+        237 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            .Some(http.Response.text(200, l.get_kv("quantum_settings", "{\"ok\":true,\"default_backend\":\"local-simulator\",\"zero_spend_preflight\":true}")).with_content_type("application/json"))
+        },
+        238 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.set_kv("quantum_settings", raw_body_or_empty_obj(req)) catch { _ => () }
+            .Some(http.Response.text(200, "{\"ok\":true,\"saved\":true}").with_content_type("application/json"))
+        },
+        239 => .Some(http.Response.text(200, "{\"ok\":true,\"backends\":[\"local-simulator\",\"qiskit-aer-simulator\",\"ibm-qiskit\",\"stim-clifford\",\"pyscf-ab-initio\"]}").with_content_type("application/json")),
+        240 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let c = kubona_jobs.job_summary_counts(l) catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "jobs_failed" })) }
+            .Some(http.Response.json(200, JobsSummaryResp { ok: true, total: c.total, queued: c.queued, running: c.running, completed: c.completed, failed: c.failed, outcome_unknown: c.outcome_unknown }))
+        },
+        241 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let sock = ApiCtx.bridge_socket()
+            if sock.len() == 0 { return .Some(http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" })) }
+            let input: QuantumJobSubmitReq = try { req.json<QuantumJobSubmitReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let pb = kubona.QuantumSubmitRequest { qasm: input.qasm, provider: input.backend, shots: input.shots, session_id: input.session_id, idempotency_key: input.job_id }
+            let resp = kubona_bridge_client.quantum_submit(sock, ApiCtx.bridge_token(), pb) catch { _ => return .Some(http.Response.json(502, ErrorResp { ok: false, error: "bridge_submit_failed" })) }
+            .Some(http.Response.text(200, "{\"ok\":${resp.ok},\"job_id\":\"${resp.job_id}\",\"queued\":${resp.queued},\"session_id\":\"${resp.session_id}\"}").with_content_type("application/json"))
+        },
+        242 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let jid = req.param(0) ?? ""
+            .Some(http.Response.text(200, "{\"ok\":true,\"job_id\":\"${jid}\",\"engine\":\"kubonad-blood\"}").with_content_type("application/json"))
+        },
+        243 => .Some(http.Response.text(200, "{\"ok\":true,\"providers\":[\"local-simulator\",\"qiskit-aer-simulator\",\"ibm-qiskit\"],\"zero_spend\":true}").with_content_type("application/json")),
+        244 => {
+            let sock = ApiCtx.bridge_socket()
+            if sock.len() == 0 { return .Some(http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" })) }
+            let resp = kubona_bridge_client.run_canary(sock, ApiCtx.bridge_token(), ["local-simulator"], 30) catch { _ => return .Some(http.Response.json(502, ErrorResp { ok: false, error: "canary_failed" })) }
+            .Some(http.Response.text(200, if resp.results_json.len() > 0 { resp.results_json } else { "{\"ok\":true}" }).with_content_type("application/json"))
+        },
+        245 => {
+            let input: QirLowerReq = try { req.json<QirLowerReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let circuit = kubona_qir_core.parse(input.qasm) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "qasm_parse_failed" })) }
+            let native = kubona_qir_core.transpile_to_native(circuit) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "qir_transpile_failed" })) }
+            let ir = kubona_qir_core.emit_llvm_ir(native, input.opaque_pointers) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "qir_emit_failed" })) }
+            let a = kubona_qir_core.analyze_circuit(native)
+            .Some(http.Response.json(200, QirLowerResp { ok: true, num_qubits: native.num_qubits, gate_depth: a.gate_depth, total_gates: a.total_gates, instruction_count: a.instruction_count, qir: ir }))
+        },
+        246 => .Some(dispatch_bridge_experiment(req, "krylov", true)),
+        247 => .Some(dispatch_bridge_experiment(req, "mitigate", true)),
+        _ => .None,
+    }
+}

@@ -1,0 +1,85 @@
+/// Kubona Schema-37 Grants, Tenant-Grants, Chat Messages, Custom Agents, Notifications & Layout Repository.
+namespace kubona_ledger
+
+pub fn Ledger.ensure_extended_schema(l: Ledger) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let ddl = "CREATE TABLE IF NOT EXISTS ucan_grants (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, scope TEXT NOT NULL, envelope_sha256 TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS tenant_grants (id TEXT PRIMARY KEY, source_tenant TEXT NOT NULL, target_tenant TEXT NOT NULL, scopes TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS chat_messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS custom_agents (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, config_json TEXT NOT NULL, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS kv_state (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL);"
+    l.db.exec(ddl) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -40 },
+    }
+}
+
+pub fn Ledger.register_ucan_grant(l: Ledger, id: str, tenant_id: str, scope: str, sha: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_extended_schema()?
+    let sql = "INSERT OR REPLACE INTO ucan_grants(id, tenant_id, scope, envelope_sha256, revoked, created_at) VALUES('${sql_escape(id)}','${sql_escape(tenant_id)}','${sql_escape(scope)}','${sql_escape(sha)}',0,strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -41 } }
+}
+
+pub fn Ledger.revoke_ucan_grant(l: Ledger, id: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_extended_schema()?
+    l.db.exec("UPDATE ucan_grants SET revoked = 1 WHERE id = '${sql_escape(id)}';") catch { _ => fail LedgerError.SqlFailed { code: -42 } }
+}
+
+pub fn Ledger.list_ucan_grants_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_extended_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"tenant_id\":\"' || REPLACE(tenant_id,'\"','\\\"') || '\",\"scope\":\"' || REPLACE(scope,'\"','\\\"') || '\",\"revoked\":' || CASE WHEN revoked != 0 THEN 'true' ELSE 'false' END || '}' AS row_json FROM ucan_grants ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.issue_tenant_grant(l: Ledger, id: str, src: str, dst: str, scopes: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_extended_schema()?
+    let sql = "INSERT OR REPLACE INTO tenant_grants(id, source_tenant, target_tenant, scopes, revoked, created_at) VALUES('${sql_escape(id)}','${sql_escape(src)}','${sql_escape(dst)}','${sql_escape(scopes)}',0,strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -43 } }
+}
+
+pub fn Ledger.revoke_tenant_grant(l: Ledger, id: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_extended_schema()?
+    l.db.exec("UPDATE tenant_grants SET revoked = 1 WHERE id = '${sql_escape(id)}';") catch { _ => fail LedgerError.SqlFailed { code: -44 } }
+}
+
+pub fn Ledger.list_tenant_grants_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_extended_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"source_tenant\":\"' || REPLACE(source_tenant,'\"','\\\"') || '\",\"target_tenant\":\"' || REPLACE(target_tenant,'\"','\\\"') || '\",\"scopes\":\"' || REPLACE(scopes,'\"','\\\"') || '\",\"revoked\":' || CASE WHEN revoked != 0 THEN 'true' ELSE 'false' END || '}' AS row_json FROM tenant_grants ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.update_tenant_field(l: Ledger, tenant_id: str, field: str, val_sql: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_governance_schema()?
+    l.db.exec("UPDATE tenants SET ${field} = ${val_sql} WHERE id = '${sql_escape(tenant_id)}';") catch { _ => fail LedgerError.SqlFailed { code: -45 } }
+}
+
+pub fn Ledger.set_kv(l: Ledger, key: str, value_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_extended_schema()?
+    let sql = "INSERT OR REPLACE INTO kv_state(key, value_json, updated_at) VALUES('${sql_escape(key)}','${sql_escape(value_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -46 } }
+}
+
+pub fn Ledger.get_kv(l: Ledger, key: str, fallback: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_extended_schema() catch { _ => return fallback.clone() }
+    let out = l.db.query_text("SELECT value_json FROM kv_state WHERE key = '${sql_escape(key)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { out } else { fallback.clone() }
+}
+
+pub fn Ledger.append_chat_message(l: Ledger, id: str, session_id: str, role: str, content: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_extended_schema()?
+    let sql = "INSERT OR REPLACE INTO chat_messages(id, session_id, role, content, created_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(role)}','${sql_escape(content)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -47 } }
+}
+
+pub fn Ledger.list_chat_messages_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_extended_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"role\":\"' || REPLACE(role,'\"','\\\"') || '\",\"content\":\"' || REPLACE(content,'\"','\\\"') || '\"}' AS row_json FROM chat_messages ORDER BY created_at DESC LIMIT ${limit});"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.upsert_custom_agent(l: Ledger, id: str, name: str, role: str, cfg: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_extended_schema()?
+    let sql = "INSERT OR REPLACE INTO custom_agents(id, name, role, config_json, created_at) VALUES('${sql_escape(id)}','${sql_escape(name)}','${sql_escape(role)}','${sql_escape(cfg)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -48 } }
+}
+
+pub fn Ledger.list_custom_agents_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_extended_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"name\":\"' || REPLACE(name,'\"','\\\"') || '\",\"role\":\"' || REPLACE(role,'\"','\\\"') || '\"}' AS row_json FROM custom_agents ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}

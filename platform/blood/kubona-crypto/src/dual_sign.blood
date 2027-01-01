@@ -62,3 +62,9 @@ pub fn dual_verify_domain(domain: str, payload: [u8], sig: DualSignature) -> boo
     let ml_ok = PqcSys.mldsa65_verify(ml_pk.view_of(), msg.view_of(), ml_sig.view_of()) == 0
     ed_ok && ml_ok
 }
+
+/// Facade-only raw Ed25519 signature verification (e.g. Standard Webhooks v1a).
+pub fn ed25519_verify_raw(pk: [u8], msg: [u8], sig: [u8]) -> bool needs { PqcSys } {
+    if pk.len() != 32 || sig.len() != 64 { return false }
+    PqcSys.ed25519_verify(pk, msg, sig) == 0
+}

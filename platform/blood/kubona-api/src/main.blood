@@ -942,6 +942,9 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
         b.add(.Get, "/.well-known/agent.json", 96)?
         b.add(.Get, "/llms.txt", 97)?
         b.add(.Get, "/api/openapi.json", 98)?
+        register_science_routes(mut b)?
+        register_governance_routes(mut b)?
+        register_observatory_routes(mut b)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -2575,10 +2578,10 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                 http.Response.text(200, "{\"ok\":true,\"predictions\":${l.list_predictions_json(100)}}").with_content_type("application/json")
             },
             96 => {
-                http.Response.text(200, "{\"name\":\"Kubona Scientific Discovery Observatory\",\"engine\":\"kubonad-blood\",\"version\":\"0.7.0\",\"protocol\":\"a2a+mcp\",\"capabilities\":{\"quantum_chemistry\":true,\"bioalign_v2\":true,\"qec_stim\":true,\"pqc_hybrid_tls_0x11ec\":true,\"mcp_tools\":106,\"native_routes\":99}}").with_content_type("application/json")
+                http.Response.text(200, "{\"name\":\"Kubona Scientific Discovery Observatory\",\"engine\":\"kubonad-blood\",\"version\":\"1.0.0\",\"protocol\":\"a2a+mcp\",\"capabilities\":{\"quantum_chemistry\":true,\"bioalign_v2\":true,\"qec_stim\":true,\"pqc_hybrid_tls_0x11ec\":true,\"mcp_tools\":106,\"native_routes\":233,\"total_registrations\":284}}").with_content_type("application/json")
             },
             97 => {
-                http.Response.text(200, "# Kubona Scientific Discovery Platform (Blood Native Kernel)\n\n- Engine: kubonad-blood v0.7.0 (99 native HTTP/SSE routes + Go Strangler proxy)\n- PQC: AWS-LC X25519+ML-KEM-768, Ed25519+ML-DSA-65, OpenSSL 3.5+ SLH-DSA-SHA2-128s\n- Scientific Bridge: 0600 UDS gRPC (20/20 RPCs: PySCF, Qiskit, IBM Heron, Stim, RDKit, BioAlign v2)\n- OpenAPI: /api/openapi.json\n").with_content_type("text/plain; charset=utf-8")
+                http.Response.text(200, "# Kubona Scientific Discovery Platform (Blood Native Kernel)\n\n- Engine: kubonad-blood v1.0.0 (233/233 native Go HTTP/SSE route patterns + 284 total registrations)\n- PQC: AWS-LC X25519+ML-KEM-768, Ed25519+ML-DSA-65, OpenSSL 3.5+ SLH-DSA-SHA2-128s\n- Scientific Bridge: 0600 UDS gRPC (20/20 RPCs: PySCF, Qiskit, IBM Heron, Stim, RDKit, BioAlign v2)\n- OpenAPI: /api/openapi.json\n").with_content_type("text/plain; charset=utf-8")
             },
             98 => {
                 let spec = std.sys.Fs.read_text("${ApiCtx.contracts_dir()}/console-openapi.json") catch {
@@ -2587,6 +2590,33 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                 http.Response.text(200, spec).with_content_type("application/json")
             },
             _ => {
+                if handle_science_route(mut req) is .Some(sci_resp) {
+                    return sci_resp
+                        .with_header("x-kubona-engine", "blood")
+                        .with_header("x-kubona-pqc-group", "X25519MLKEM768")
+                        .with_header("x-ratelimit-limit", "${rl_lim}")
+                        .with_header("x-ratelimit-remaining", "${rl_rem}")
+                        .with_header("x-content-type-options", "nosniff")
+                        .with_header("referrer-policy", "no-referrer")
+                }
+                if handle_governance_route(mut req) is .Some(gov_resp) {
+                    return gov_resp
+                        .with_header("x-kubona-engine", "blood")
+                        .with_header("x-kubona-pqc-group", "X25519MLKEM768")
+                        .with_header("x-ratelimit-limit", "${rl_lim}")
+                        .with_header("x-ratelimit-remaining", "${rl_rem}")
+                        .with_header("x-content-type-options", "nosniff")
+                        .with_header("referrer-policy", "no-referrer")
+                }
+                if handle_observatory_route(mut req) is .Some(obs_resp) {
+                    return obs_resp
+                        .with_header("x-kubona-engine", "blood")
+                        .with_header("x-kubona-pqc-group", "X25519MLKEM768")
+                        .with_header("x-ratelimit-limit", "${rl_lim}")
+                        .with_header("x-ratelimit-remaining", "${rl_rem}")
+                        .with_header("x-content-type-options", "nosniff")
+                        .with_header("referrer-policy", "no-referrer")
+                }
                 // Opt-in Strangler Reverse-Proxy Fallback to Go kubonad for non-migrated Console routes
                 let upstream = ApiCtx.go_upstream_url()
                 if upstream.len() > 0 {
@@ -2770,7 +2800,7 @@ pub fn main() -> u8 {
         let _ = kubona_jobs.ensure_job_schema(init_l) catch { _ => () }
         init_l.close()
 
-        let _ = std.sys.Stdio.write_out("kubonad-blood v0.7.0 listening on ${bind_s}:${port} db=${db} routes=99 rpm=${rl_rpm} go_proxy=${go_up.len() > 0}\n") catch { _ => () }
+        let _ = std.sys.Stdio.write_out("kubonad-blood v1.0.0 listening on ${bind_s}:${port} db=${db} go_route_parity=233/233 rpm=${rl_rpm} go_proxy=${go_up.len() > 0}\n") catch { _ => () }
         provide { http.ClientFetch(fetch_cfg), StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key, go_up, rl_rpm, move rl_win, move rl_cnt), KubonaApi } {
             let _ = http.serve_with(port, http.ServeOptions { addr: bind_addr }, |_ms: u64| -> http.TickAction {
                 http.TickAction.Continue

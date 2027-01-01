@@ -1,0 +1,104 @@
+/// Kubona Schema-37 QEC Claims/Disputes & Hardware-Algorithm Co-Design Repository (`REM-03`).
+namespace kubona_ledger
+
+pub fn Ledger.ensure_science_schema(l: Ledger) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let ddl = "CREATE TABLE IF NOT EXISTS qec_claims (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', code_name TEXT NOT NULL, claim_json TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'proposed', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS qec_disputes (id TEXT PRIMARY KEY, claim_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS codesign_runs (id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', operation TEXT NOT NULL, result_json TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS codesign_packs (id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'candidate', spec_json TEXT NOT NULL, promoted_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);"
+    l.db.exec(ddl) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -30 },
+    }
+}
+
+/// Fetch a single `qec_runs` row preserving schema-36/37 SQL `NULL` (never coercing NULL to 0).
+pub fn Ledger.get_qec_run_json(l: Ledger, run_id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let q = "SELECT '{\"run_id\":\"' || REPLACE(run_id,'\"','\\\"') || '\",\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"kind\":\"' || REPLACE(kind,'\"','\\\"') || '\",\"code_name\":\"' || REPLACE(code_name,'\"','\\\"') || '\",\"d_kind\":\"' || REPLACE(d_kind,'\"','\\\"') || '\",\"shots\":' || shots || ',\"logical_error_rate\":' || COALESCE(CAST(logical_error_rate AS TEXT), 'null') || ',\"ci_low\":' || COALESCE(CAST(ci_low AS TEXT), 'null') || ',\"ci_high\":' || COALESCE(CAST(ci_high AS TEXT), 'null') || '}' FROM qec_runs WHERE run_id = '${sql_escape(run_id)}' LIMIT 1;"
+    let out = l.db.query_text(q) catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.list_qec_runs_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"run_id\":\"' || REPLACE(run_id,'\"','\\\"') || '\",\"kind\":\"' || REPLACE(kind,'\"','\\\"') || '\",\"code_name\":\"' || REPLACE(code_name,'\"','\\\"') || '\",\"shots\":' || shots || ',\"logical_error_rate\":' || COALESCE(CAST(logical_error_rate AS TEXT), 'null') || '}' AS row_json FROM qec_runs ORDER BY created_at DESC LIMIT ${limit});"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.create_qec_claim(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    tenant_id: str,
+    code_name: str,
+    claim_json: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_science_schema()?
+    let canon = kubona_canonical.canonicalize_json(claim_json) catch { _ => fail LedgerError.CanonicalFailed }
+    let sql = "INSERT OR REPLACE INTO qec_claims(id, session_id, tenant_id, code_name, claim_json, status, created_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${sql_escape(code_name)}','${sql_escape(canon)}','proposed',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -31 },
+    }
+}
+
+pub fn Ledger.list_qec_claims_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_science_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"code_name\":\"' || REPLACE(code_name,'\"','\\\"') || '\",\"status\":\"' || status || '\"}' AS row_json FROM qec_claims ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.create_qec_dispute(
+    l: Ledger,
+    id: str,
+    claim_id: str,
+    reason: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_science_schema()?
+    let sql = "INSERT OR REPLACE INTO qec_disputes(id, claim_id, reason, status, created_at) VALUES('${sql_escape(id)}','${sql_escape(claim_id)}','${sql_escape(reason)}','open',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -32 },
+    }
+}
+
+pub fn Ledger.list_qec_disputes_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_science_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"claim_id\":\"' || REPLACE(claim_id,'\"','\\\"') || '\",\"reason\":\"' || REPLACE(reason,'\"','\\\"') || '\",\"status\":\"' || status || '\"}' AS row_json FROM qec_disputes ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.save_codesign_run(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    operation: str,
+    result_json: str,
+    verified: bool
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_science_schema()?
+    let v_int: u64 = if verified { 1 } else { 0 }
+    let sql = "INSERT OR REPLACE INTO codesign_runs(id, session_id, operation, result_json, verified, created_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(operation)}','${sql_escape(result_json)}',${v_int},strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -33 },
+    }
+}
+
+pub fn Ledger.list_codesign_runs_json(l: Ledger, only_verified: bool) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_science_schema() catch { _ => return "[]" }
+    let where_c = if only_verified { "WHERE verified = 1" } else { "" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"operation\":\"' || REPLACE(operation,'\"','\\\"') || '\",\"verified\":' || CASE WHEN verified != 0 THEN 'true' ELSE 'false' END || '}' AS row_json FROM codesign_runs ${where_c} ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.list_codesign_packs_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_science_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"name\":\"' || REPLACE(name,'\"','\\\"') || '\",\"status\":\"' || status || '\"}' AS row_json FROM codesign_packs ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.promote_codesign_pack(l: Ledger, id: str, name: str, spec_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_science_schema()?
+    let sql = "INSERT OR REPLACE INTO codesign_packs(id, name, status, spec_json, promoted_at, created_at) VALUES('${sql_escape(id)}','${sql_escape(name)}','promoted','${sql_escape(spec_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -34 },
+    }
+}

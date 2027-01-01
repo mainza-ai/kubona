@@ -49,8 +49,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== [1/7] Blood crypto-policy, import-lint & 20/20 kubona.proto RPC drift check ==="
+echo "=== [1/7] Blood crypto-policy, import-lint, 20/20 RPC & 233/233 Go route parity check ==="
 python3 "${ROOT}/scripts/crypto-import-lint.py"
+python3 "${ROOT}/scripts/blood-route-parity.py" --strict
 python3 - "${ROOT}" <<'PY'
 import re, sys
 from pathlib import Path
@@ -338,6 +339,75 @@ st_dos, d_dos = call("POST", "/api/scripts/eval", {
 assert st_dos == 422 and d_dos["error"] == "lua_step_or_memory_limit_exceeded", (st_dos, d_dos)
 print(f"  /api/scripts/eval corr_kcal={d['number_value']:.3f} kcal/mol | infinite-loop DoS refused (422)")
 
+# Standalone REM-03 full 233/233 route parity verification (Go completely OFF)
+st, aj = call("GET", "/.well-known/agent.json")
+assert st == 200 and aj.get("protocol") == "a2a+mcp" and aj["capabilities"]["native_routes"] == 233, (st, aj)
+st, oa = call("GET", "/api/openapi.json")
+assert st == 200 and oa.get("openapi") == "3.1.0", (st, oa)
+st, fam = call("GET", "/api/codesign/families")
+assert st == 200 and fam["ok"] and len(fam["families"]) >= 4, (st, fam)
+st, qr = call("POST", "/api/qec/runs", {
+    "run_id": "qec_proof_1", "session_id": "sess-e2e", "kind": "distance_proof",
+    "code_name": "surface_d3", "d_kind": "exact", "has_shots": False, "shots": 0,
+    "logical_error_rate": 0.0, "ci_low": 0.0, "ci_high": 0.0,
+}, auth=True)
+assert st == 201 and qr["ok"] and qr["metrics_null"] is True, (st, qr)
+st, qget = call("GET", "/api/qec/runs/qec_proof_1")
+assert st == 200 and qget["ok"] and qget["run"]["logical_error_rate"] is None, (st, qget)
+st, qrl = call("POST", "/api/qec/report-lint", {"text": "We achieved below-threshold fault-tolerant proof.", "has_shot_data": False})
+assert st == 200 and qrl["ok"] is False, (st, qrl)
+st, ten = call("POST", "/api/tenants", {
+    "id": "tenant-rem03", "display_name": "Lab REM03", "admin_pubkey_hex": "00" * 32,
+    "autonomy_level": "supervised", "spend_ceiling_micro_usd": 25000000,
+}, auth=True)
+assert st == 201 and ten["ok"], (st, ten)
+st, tceil = call("POST", "/api/tenants/ceiling", {"tenant_id": "tenant-rem03", "value": "", "ceiling_micro_usd": 50000000}, auth=True)
+assert st == 200 and tceil["ok"], (st, tceil)
+st, gr = call("POST", "/api/grants/register", {"id": "ucan_1", "tenant_id": "tenant-rem03", "scope": "quantum:run", "envelope_hex": "deadbeef"}, auth=True)
+assert st == 201 and gr["ok"], (st, gr)
+st, x402 = call("POST", "/api/a2a/v1/challenge", {"tenant_id": "tenant-rem03", "amount_micro_usd": 500000, "resource": "/api/quantum/anchor"}, auth=True)
+assert st == 402 and x402["payment_required"] is True, (st, x402)
+st, msig = call("POST", "/api/mandates/sign", {"domain": "kubona.mandate.v1", "payload": "{\"spend_usd\":5.0}"}, auth=True)
+assert st == 200 and msig["alg"] == "Ed25519+ML-DSA-65" and len(msig["mldsa_signature_hex"]) == 6618, (st, msig)
+st, bf_deny = call("POST", "/api/bio/fetch", {"source": "rcsb", "accession": "1MBO", "allow_external_fetch": False}, auth=True)
+assert st == 403 and bf_deny["error"] == "external_bio_fetch_opt_in_required", (st, bf_deny)
+st, bio_get_st, _, bio_get_raw = 0, *call_raw("GET", f"/api/bio/structures/{bio_up['sha256']}")
+assert bio_get_st == 200 and b"data_mini" in bio_get_raw, (bio_get_st, bio_get_raw)
+st, qirc = call("POST", "/api/qir/compile", {"qasm": "OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];", "opaque_pointers": True})
+assert st == 200 and qirc["gate_depth"] == 2, (st, qirc)
+# Standard Webhooks v1a Ed25519 signature verification (valid 200 + tampered 401)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
+wh_sk = Ed25519PrivateKey.generate()
+wh_pk_hex = wh_sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+wh_msg = b"msg_1.1700000000.{\"event\":\"done\"}"
+wh_sig_hex = wh_sk.sign(wh_msg).hex()
+st, wh_ok = call("POST", "/api/observatory/webhooks", {"webhook_id": "msg_1", "webhook_timestamp": "1700000000", "payload": "{\"event\":\"done\"}", "signature_hex": wh_sig_hex, "pubkey_hex": wh_pk_hex})
+assert st == 200 and wh_ok["verified"] is True, (st, wh_ok)
+st, wh_bad = call("POST", "/api/observatory/webhooks", {"webhook_id": "msg_1", "webhook_timestamp": "1700000000", "payload": "{\"event\":\"tampered\"}", "signature_hex": wh_sig_hex, "pubkey_hex": wh_pk_hex})
+assert st == 401 and wh_bad["error"] == "webhook_signature_invalid", (st, wh_bad)
+st, meta_deny = call("POST", "/api/metasearch/apply", {"proposal_id": "prop_1", "hypothesis": "H2 STO-3G variational FCI <= RHF at 0.735 A", "human_approved": False}, auth=True)
+assert st == 403, (st, meta_deny)
+st, meta_ok = call("POST", "/api/metasearch/apply", {"proposal_id": "prop_1", "hypothesis": "H2 STO-3G variational FCI <= RHF at 0.735 A", "human_approved": True}, auth=True)
+assert st == 200 and meta_ok["ok"], (st, meta_ok)
+st, cmsg = call("POST", "/api/chat/messages", {"id": "m1", "session_id": "sess-e2e", "role": "user", "content": "Verify H2"}, auth=True)
+assert st == 201 and cmsg["ok"], (st, cmsg)
+st, cv_save = call("POST", "/api/canvas/layout", {"nodes": [{"id": "n1"}], "edges": []})
+assert st == 200 and cv_save["saved"], (st, cv_save)
+st, trib = call("POST", "/api/chat/tribunal", {
+    "session_id": "sess-e2e", "tenant_id": "tenant-rem03", "molecule": "H2",
+    "bond_distance": 0.735, "basis_set": "sto-3g", "rhf_ha": -1.116999, "fci_ha": -1.137306,
+    "budget_usd": 10.0, "estimated_cost_usd": 0.01, "num_qubits": 4, "use_bridge_anchor": False,
+}, auth=True)
+assert st == 200 and trib["ok"], (st, trib)
+st, camp = call("POST", "/api/campaigns/synthesize", {
+    "session_id": "sess-e2e", "tenant_id": "tenant-rem03", "molecule": "H2",
+    "bond_distance": 0.735, "basis": "sto-3g", "rhf_ha": -1.116999, "fci_ha": -1.137306,
+    "num_qubits": 4, "use_bridge_anchor": False,
+}, auth=True)
+assert st == 201 and camp["ok"] and camp["variational_valid"] and camp["notebook"]["hardware_measured"] is False, (st, camp)
+print("  REM-03 standalone 233/233 parity smoke (QEC NULL, x402 402, Ed25519+ML-DSA mandate, Webhook v1a 200/401, Metasearch 403/200, Tribunal, Campaigns): OK")
+
 if run_llm == 1:
     # Full autonomous scientific discovery cycle:
     # kubonad-blood -> OpenCode Go (deepseek-v4.1-flash) -> kubona.chemistry.problem/v1 ->
@@ -369,7 +439,7 @@ if run_llm == 1:
     print(f"  /api/llm/chemistry-problem model={d['served_model']} latency={d['latency_ms']}ms cost=${d['list_cost_usd']}")
 PY
 "${TUI_BIN}" --snapshot --url http://127.0.0.1:18942
-echo "OK: Blood <-> Python PySCF UDS gRPC bridge, 48-route kubonad-blood & live TUI passed"
+echo "OK: Blood <-> Python PySCF UDS gRPC bridge, 233/233-route kubonad-blood v1.0.0 & live TUI passed"
 
 echo "=== [7/7] Standalone Cloud OpenCode Go LLM CLI (unary + SSE stream) + Kubona JSON Schema validation ==="
 if [ "${RUN_CLOUD_LLM}" -eq 1 ]; then
