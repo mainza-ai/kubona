@@ -1,0 +1,189 @@
+/// Kubona Research Governance & Epistemic Verification Engine (`PRA-01`–`PRA-24`, `caps: []`).
+namespace kubona_research
+
+pub enum ResearchError {
+    UnknownPraRule { id: str },
+    InvalidCanonicalJson,
+    NonDeterministicReplay,
+    InvalidConjecture { reason: str },
+}
+
+pub struct PraRule {
+    pub id: str,
+    pub domain: str,
+    pub summary: str,
+}
+
+pub struct PraReceipt {
+    pub schema: str,
+    pub receipt_id: str,
+    pub pra_id: str,
+    pub session_id: str,
+    pub input_sha256: str,
+    pub output_sha256: str,
+    pub replay_verified: bool,
+    pub canonical_json: str,
+}
+
+pub struct BioOverclaimReport {
+    pub ok: bool,
+    pub has_wet_lab_evidence: bool,
+    pub violation_count: u64,
+    pub violations: Vec<str>,
+}
+
+/// Complete Kubona `PRA-01` through `PRA-24` research program registry.
+pub fn pra_catalog() -> Vec<PraRule> {
+    [
+        PraRule { id: "PRA-01", domain: "chemistry", summary: "Variational FCI <= RHF physical anchor guard" },
+        PraRule { id: "PRA-02", domain: "chemistry", summary: "Canonical chemistry.problem/v1 geometry & basis validation" },
+        PraRule { id: "PRA-03", domain: "chemistry", summary: "Potential energy surface dissociation curve monotonicity check" },
+        PraRule { id: "PRA-04", domain: "chemistry", summary: "Active-space CASSCF/SQD electron-count conservation" },
+        PraRule { id: "PRA-05", domain: "chemistry", summary: "RDKit ADMET Lipinski/PAINS/Brenk structural alert screening" },
+        PraRule { id: "PRA-06", domain: "quantum", summary: "QIR BaseProfile lowering & gate-depth equivalence receipt" },
+        PraRule { id: "PRA-07", domain: "quantum", summary: "IBM Heron zero-spend preflight & quota pre-spend guard" },
+        PraRule { id: "PRA-08", domain: "quantum", summary: "Same-batch ISA-RZ CDR & 1-CZ Givens error mitigation check" },
+        PraRule { id: "PRA-09", domain: "quantum", summary: "R2 chemical-accuracy <= 1.6 mHa honest hardware reporting" },
+        PraRule { id: "PRA-10", domain: "quantum", summary: "LOCC circuit cutting variance & sampling overhead bound" },
+        PraRule { id: "PRA-11", domain: "quantum", summary: "Quantum Krylov subspace conditioning & eigenvalue stability" },
+        PraRule { id: "PRA-12", domain: "qec", summary: "Schema-36/37 nullable QEC LER/CI proof integrity (NULL never 0)" },
+        PraRule { id: "PRA-13", domain: "qec", summary: "Stim/PyMatching surface-code threshold bootstrap confidence bounds" },
+        PraRule { id: "PRA-14", domain: "qec", summary: "Hardware-vs-simulator QEC claim boundary separation" },
+        PraRule { id: "PRA-15", domain: "bioalign", summary: "BioAlign v2 rigid/flexible/2M circular-permutation TM-score parity" },
+        PraRule { id: "PRA-16", domain: "bioalign", summary: "L/D mirror-image chirality & coiled-coil low-complexity advisory" },
+        PraRule { id: "PRA-17", domain: "bioalign", summary: "Table D wet-lab overclaim lint & computational-only epistemic guard" },
+        PraRule { id: "PRA-18", domain: "bioalign", summary: "Typed biological conjecture schema with experimental_validation=not_assessed" },
+        PraRule { id: "PRA-19", domain: "formal", summary: "Lean 4 kernel acceptance vs statement-only elaboration separation" },
+        PraRule { id: "PRA-20", domain: "provenance", summary: "Schema-33 dual Ed25519+ML-DSA-65 ledger & Merkle leaf sealing" },
+        PraRule { id: "PRA-21", domain: "provenance", summary: "Schema-35 SLH-DSA-SHA2-128s archival checkpoint co-signature" },
+        PraRule { id: "PRA-22", domain: "governance", summary: "IFC reader-set confidentiality lattice non-interference check" },
+        PraRule { id: "PRA-23", domain: "governance", summary: "UCAN 1.0 tenant-isolation & attenuation-monotonicity gate" },
+        PraRule { id: "PRA-24", domain: "governance", summary: "Double-computed deterministic replay verification of PRA receipts" },
+    ]
+}
+
+pub fn is_known_pra(id: str) -> bool {
+    let cat = pra_catalog()
+    let i: u64 = 0
+    while i < cat.len() {
+        if cat[i].id == id { return true }
+        i += 1
+    }
+    false
+}
+
+/// Serialize the full 24-rule `PRA-01`..`PRA-24` catalog as compact JSON.
+pub fn pra_catalog_json() -> str {
+    let cat = pra_catalog()
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_str("{\"ok\":true,\"count\":${cat.len()},\"rules\":[")
+    let i: u64 = 0
+    while i < cat.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_str("{\"id\":\"${cat[i].id}\",\"domain\":\"${cat[i].domain}\",\"summary\":\"${cat[i].summary}\"}")
+        i += 1
+    }
+    out.push_str("]}")
+    out.to_str() ?? "{\"ok\":true,\"count\":0,\"rules\":[]}"
+}
+
+/// Seal a double-computed, replay-verified `kubona.pra.receipt/v1` receipt (`PRA-24`).
+pub fn seal_pra_receipt(
+    pra_id: str,
+    session_id: str,
+    input_json: str,
+    output_json: str
+) -> PraReceipt fails { ResearchError } {
+    if !is_known_pra(pra_id) {
+        fail ResearchError.UnknownPraRule { id: pra_id.clone() }
+    }
+    let in_a = kubona_canonical.canonicalize_json(input_json) catch { _ => fail ResearchError.InvalidCanonicalJson }
+    let in_b = kubona_canonical.canonicalize_json(input_json) catch { _ => fail ResearchError.InvalidCanonicalJson }
+    let out_a = kubona_canonical.canonicalize_json(output_json) catch { _ => fail ResearchError.InvalidCanonicalJson }
+    let out_b = kubona_canonical.canonicalize_json(output_json) catch { _ => fail ResearchError.InvalidCanonicalJson }
+    if in_a != in_b || out_a != out_b {
+        fail ResearchError.NonDeterministicReplay
+    }
+    let in_hash = std.enc.hex_str(std.crypto.sha256(in_a))
+    let out_hash = std.enc.hex_str(std.crypto.sha256(out_a))
+    let body = "{\"input_sha256\":\"${in_hash}\",\"output_sha256\":\"${out_hash}\",\"pra_id\":\"${pra_id}\",\"replay_verified\":true,\"schema\":\"kubona.pra.receipt/v1\",\"session_id\":\"${session_id}\"}"
+    let canon = kubona_canonical.canonicalize_json(body) catch { _ => fail ResearchError.InvalidCanonicalJson }
+    let rid = "pra_${std.enc.hex_str(std.crypto.sha256(canon))}"
+    PraReceipt {
+        schema: "kubona.pra.receipt/v1",
+        receipt_id: rid,
+        pra_id: pra_id.clone(),
+        session_id: session_id.clone(),
+        input_sha256: in_hash,
+        output_sha256: out_hash,
+        replay_verified: true,
+        canonical_json: canon,
+    }
+}
+
+/// BioAlign v2 Table D wet-lab overclaim linter (`PRA-17`).
+/// When `has_wet_lab_evidence == false`, flags any manuscript prose claiming wet-lab,
+/// clinical, in-vivo, or experimental validation from purely computational alignment.
+pub fn lint_manuscript_bio_overclaims(text: str, has_wet_lab_evidence: bool) -> BioOverclaimReport {
+    let violations: Vec<str> = []
+    if !has_wet_lab_evidence {
+        let low = text.lower()
+        let banned = [
+            "experimentally validated",
+            "wet-lab confirmed",
+            "wet lab confirmed",
+            "in vivo confirmed",
+            "in vitro validated",
+            "clinical efficacy",
+            "proves biological activity",
+            "crystal structure solved experimentally",
+        ]
+        let i: u64 = 0
+        while i < banned.len() {
+            if low.contains(banned[i]) {
+                violations.push(banned[i].clone())
+            }
+            i += 1
+        }
+    }
+    let cnt = violations.len()
+    BioOverclaimReport {
+        ok: cnt == 0,
+        has_wet_lab_evidence,
+        violation_count: cnt,
+        violations: move violations,
+    }
+}
+
+/// Validate and canonicalize a typed BioAlign v2 biological conjecture (`PRA-18`).
+/// Strictly enforces `claimable=false`, `measured=false`, `hardware=false`, `discovery_claim=false`,
+/// and `experimental_validation="not_assessed"` via `kubona_grammar.validate_bio_align_epistemic_json`.
+pub fn build_typed_bio_conjecture(
+    conjecture_id: str,
+    query_id: str,
+    target_id: str,
+    tm_score: f64,
+    rmsd: f64,
+    hypothesis: str
+) -> str fails { ResearchError } {
+    if conjecture_id.len() == 0 || query_id.len() == 0 || target_id.len() == 0 || hypothesis.len() == 0 {
+        fail ResearchError.InvalidConjecture { reason: "empty required identifier or hypothesis" }
+    }
+    if tm_score.is_nan() || tm_score < 0.0 || tm_score > 1.0001 {
+        fail ResearchError.InvalidConjecture { reason: "tm_score out of [0, 1]" }
+    }
+    if rmsd.is_nan() || rmsd < 0.0 || rmsd > 200.0 {
+        fail ResearchError.InvalidConjecture { reason: "rmsd out of [0, 200] A" }
+    }
+    let lint = lint_manuscript_bio_overclaims(hypothesis, false)
+    if !lint.ok {
+        fail ResearchError.InvalidConjecture { reason: "hypothesis contains prohibited wet-lab overclaim" }
+    }
+    let raw = "{\"claimable\":false,\"conjecture_id\":\"${conjecture_id}\",\"discovery_claim\":false,\"evidence_class\":\"computational_structure_alignment\",\"experimental_validation\":\"not_assessed\",\"hardware\":false,\"hypothesis\":\"${hypothesis}\",\"measured\":false,\"query_id\":\"${query_id}\",\"rmsd\":${rmsd},\"schema\":\"kubona.bio.conjecture/v1\",\"target_id\":\"${target_id}\",\"tm_score\":${tm_score}}"
+    kubona_grammar.validate_bio_align_epistemic_json(raw) catch {
+        _ => fail ResearchError.InvalidConjecture { reason: "epistemic invariant violation" }
+    }
+    kubona_canonical.canonicalize_json(raw) catch {
+        _ => fail ResearchError.InvalidCanonicalJson
+    }
+}

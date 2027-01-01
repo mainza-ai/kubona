@@ -116,7 +116,7 @@ pub fn fetch_live_telemetry(base_url: str) -> LiveTelemetry needs { http.Client 
     }
     if http_get_json("${base_url}/api/crypto/policy") is .Some(cp) {
         match try cp.get("cbom") {
-            .Ok(cbom) => { t.cbom_assets = json_u64(cbom, "asset_count", 0) },
+            .Ok(cbom) => { t.cbom_assets = json_u64(cbom, "component_count", 0) },
             .Err(_) => (),
         }
     }

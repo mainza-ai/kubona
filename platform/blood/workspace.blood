@@ -8,6 +8,7 @@ Workspace {
     members: [
         "kubona-canonical",
         "kubona-grammar",
+        "kubona-research",
         "kubona-ucan",
         "kubona-proto",
         "kubona-sqlite",

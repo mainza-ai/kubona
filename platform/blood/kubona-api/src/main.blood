@@ -436,6 +436,159 @@ struct BioStructuresListResp {
     stored_count: u64,
 }
 
+@derive(std.Json)
+struct WhoamiResp {
+    ok: bool,
+    authenticated: bool,
+    principal: str,
+    role: str,
+    engine: str,
+}
+
+@derive(std.Json)
+struct CheckpointCreateReq {
+    kid: str,
+    slhdsa_cosig_json: str,
+}
+
+@derive(std.Json)
+struct CheckpointCreateResp {
+    ok: bool,
+    size: u64,
+    root: str,
+    alg: str,
+    kid: str,
+    has_slh_cosig: bool,
+}
+
+@derive(std.Json)
+struct BackupReq {
+    dst_path: str,
+}
+
+@derive(std.Json)
+struct BackupResp {
+    ok: bool,
+    dst_path: str,
+    sha256: str,
+    byte_len: u64,
+}
+
+@derive(std.Json)
+struct GrantVerifyReq {
+    envelope_hex: str,
+    grant_tenant: str,
+    target_tenant: str,
+    parent_scope: str,
+    child_scope: str,
+    expires_unix: i64,
+}
+
+@derive(std.Json)
+struct GrantVerifyResp {
+    ok: bool,
+    envelope_sha256: str,
+    sig_len: u64,
+    tenant_id: str,
+    scope: str,
+}
+
+@derive(std.Json)
+struct PraSealReq {
+    pra_id: str,
+    session_id: str,
+    tenant_id: str,
+    input_json: str,
+    output_json: str,
+}
+
+@derive(std.Json)
+struct PraSealResp {
+    ok: bool,
+    schema: str,
+    receipt_id: str,
+    pra_id: str,
+    replay_verified: bool,
+    evidence_id: str,
+    entry_hash: str,
+}
+
+@derive(std.Json)
+struct LintBioReq {
+    text: str,
+    has_wet_lab_evidence: bool,
+}
+
+@derive(std.Json)
+struct LintBioResp {
+    ok: bool,
+    has_wet_lab_evidence: bool,
+    violation_count: u64,
+    violations: Vec<str>,
+}
+
+@derive(std.Json)
+struct BioConjectureReq {
+    session_id: str,
+    tenant_id: str,
+    conjecture_id: str,
+    query_id: str,
+    target_id: str,
+    tm_score: f64,
+    rmsd: f64,
+    hypothesis: str,
+}
+
+@derive(std.Json)
+struct BioConjectureResp {
+    ok: bool,
+    conjecture_id: str,
+    evidence_id: str,
+    entry_hash: str,
+    canonical_json: str,
+}
+
+@derive(std.Json)
+struct MitigateReq {
+    qasm: str,
+    method: str,
+    shots: i32,
+}
+
+@derive(std.Json)
+struct CutCircuitReq {
+    qasm: str,
+    max_subcircuit_qubits: i32,
+}
+
+@derive(std.Json)
+struct KrylovReq {
+    molecule: str,
+    bond_distance: f64,
+    subspace_dimension: i32,
+    shots: i32,
+}
+
+@derive(std.Json)
+struct CodesignReq {
+    operation: str,
+    request_json: str,
+}
+
+@derive(std.Json)
+struct WorkflowPlanReq {
+    session_id: str,
+    workflow_json: str,
+    inputs_json: str,
+}
+
+@derive(std.Json)
+struct ManuscriptComposeReq {
+    manuscript_id: str,
+    session_id: str,
+    request_json: str,
+}
+
 service ApiCtx {
     fn db_path() -> str
     fn token_sha256() -> str
@@ -445,6 +598,7 @@ service ApiCtx {
     fn llm_base_url() -> str
     fn llm_model() -> str
     fn llm_api_key() -> str
+    fn go_upstream_url() -> str
 }
 
 fn check_write_auth(req: http.Request, expected_sha256: str) -> bool {
@@ -572,10 +726,33 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
         b.add(.Post, "/api/canary/run", 29)?
         b.add(.Post, "/api/bio/structures", 30)?
         b.add(.Get, "/api/bio/structures", 31)?
+        b.add(.Get, "/api/events", 32)?
+        b.add(.Get, "/api/transparency/checkpoints", 33)?
+        b.add(.Post, "/api/transparency/checkpoints", 34)?
+        b.add(.Post, "/api/ledger/backup", 35)?
+        b.add(.Get, "/api/auth/whoami", 36)?
+        b.add(.Post, "/api/grants/verify", 37)?
+        b.add(.Get, "/api/research/pra", 38)?
+        b.add(.Post, "/api/research/pra/seal", 39)?
+        b.add(.Post, "/api/manuscripts/lint-bio", 40)?
+        b.add(.Post, "/api/bio/conjectures", 41)?
+        b.add(.Post, "/api/quantum/mitigate", 42)?
+        b.add(.Post, "/api/quantum/cut", 43)?
+        b.add(.Post, "/api/quantum/krylov", 44)?
+        b.add(.Post, "/api/codesign/evaluate", 45)?
+        b.add(.Post, "/api/workflows/plan", 46)?
+        b.add(.Post, "/api/manuscripts/compose", 47)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
-        match req.route_id {
+        // Per-route request body cap: 32 MiB max on structure/analytics uploads, 2 MiB default
+        let max_cap: u64 = if req.route_id == 30 || req.route_id == 23 { 33_554_432 } else { 2_097_152 }
+        if req.body_span.len.to_u64() > max_cap {
+            return http.Response.json(413, ErrorResp { ok: false, error: "payload_too_large" })
+                .with_header("x-kubona-engine", "blood")
+                .with_header("x-content-type-options", "nosniff")
+        }
+        let resp = match req.route_id {
             0 => {
                 let pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
                 http.Response.json(200, HealthResp {
@@ -1410,8 +1587,347 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                     stored_count: cnt,
                 })
             },
-            _ => http.Response.json(404, ErrorResp { ok: false, error: "not_found" }),
+            32 => {
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let arr = l.list_events_json(100) catch { _ => "[]" }
+                http.Response.text(200, "{\"ok\":true,\"events\":${arr}}").with_content_type("application/json")
+            },
+            33 => {
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let arr = l.list_checkpoints_json(50) catch { _ => "[]" }
+                http.Response.text(200, "{\"ok\":true,\"checkpoints\":${arr}}").with_content_type("application/json")
+            },
+            34 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: CheckpointCreateReq = try { req.json<CheckpointCreateReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let ed_seed = std.crypto.sha256("kubona-checkpoint-ed-${ApiCtx.token_sha256()}")
+                let ml_seed = std.crypto.sha256("kubona-checkpoint-ml-${ApiCtx.token_sha256()}")
+                let cp = l.create_signed_checkpoint(input.kid, ed_seed, ml_seed, input.slhdsa_cosig_json) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "checkpoint_create_failed" }),
+                }
+                http.Response.json(201, CheckpointCreateResp {
+                    ok: true,
+                    size: cp.size,
+                    root: cp.root,
+                    alg: cp.alg,
+                    kid: cp.kid,
+                    has_slh_cosig: cp.has_slh_cosig,
+                })
+            },
+            35 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: BackupReq = try { req.json<BackupReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                if input.dst_path.len() == 0 || input.dst_path.contains("..") {
+                    return http.Response.json(422, ErrorResp { ok: false, error: "invalid_backup_path" })
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let _ = l.backup_vacuum_into(input.dst_path) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "vacuum_backup_failed" }),
+                }
+                let bak_bytes = std.sys.Fs.read(input.dst_path) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "backup_read_failed" }),
+                }
+                let sha = std.enc.hex_str(std.crypto.sha256(bak_bytes.view_of()))
+                http.Response.json(201, BackupResp {
+                    ok: true,
+                    dst_path: input.dst_path,
+                    sha256: sha,
+                    byte_len: bak_bytes.len(),
+                })
+            },
+            36 => {
+                let authed = check_write_auth(req, ApiCtx.token_sha256())
+                if !authed {
+                    return http.Response.json(401, WhoamiResp {
+                        ok: false,
+                        authenticated: false,
+                        principal: "",
+                        role: "",
+                        engine: "kubonad-blood",
+                    })
+                }
+                let hdr = req.header("authorization") ?? ""
+                let is_kbt = hdr.contains("kbt_")
+                http.Response.json(200, WhoamiResp {
+                    ok: true,
+                    authenticated: true,
+                    principal: if is_kbt { "kbt_agent" } else { "operator" },
+                    role: if is_kbt { "researcher" } else { "owner" },
+                    engine: "kubonad-blood",
+                })
+            },
+            37 => {
+                let input: GrantVerifyReq = try { req.json<GrantVerifyReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let raw = std.enc.hex_decode_vec(input.envelope_hex) catch {
+                    _ => return http.Response.json(422, ErrorResp { ok: false, error: "invalid_envelope_hex" }),
+                }
+                let now_s = (std.sys.Clock.now() / 1_000_000_000).to_i64()
+                let g = kubona_auth.verify_ucan_grant(
+                    raw.view_of(),
+                    input.grant_tenant,
+                    input.target_tenant,
+                    input.parent_scope,
+                    input.child_scope,
+                    input.expires_unix,
+                    now_s
+                ) catch {
+                    kubona_auth.AuthError.TenantMismatch => return http.Response.json(403, ErrorResp { ok: false, error: "tenant_mismatch" }),
+                    kubona_auth.AuthError.ScopeEscalation => return http.Response.json(403, ErrorResp { ok: false, error: "scope_escalation" }),
+                    kubona_auth.AuthError.TokenExpired => return http.Response.json(401, ErrorResp { ok: false, error: "grant_expired" }),
+                    _ => return http.Response.json(422, ErrorResp { ok: false, error: "invalid_ucan_envelope" }),
+                }
+                http.Response.json(200, GrantVerifyResp {
+                    ok: true,
+                    envelope_sha256: g.envelope_sha256,
+                    sig_len: g.sig_len,
+                    tenant_id: g.tenant_id,
+                    scope: g.scope,
+                })
+            },
+            38 => {
+                http.Response.text(200, kubona_research.pra_catalog_json()).with_content_type("application/json")
+            },
+            39 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: PraSealReq = try { req.json<PraSealReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let pr = kubona_research.seal_pra_receipt(input.pra_id, input.session_id, input.input_json, input.output_json) catch {
+                    kubona_research.ResearchError.UnknownPraRule { .. } => return http.Response.json(422, ErrorResp { ok: false, error: "unknown_pra_rule" }),
+                    _ => return http.Response.json(422, ErrorResp { ok: false, error: "pra_seal_failed" }),
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let rec = l.append_event(input.session_id, input.tenant_id, "pra_receipt", pr.canonical_json) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "ledger_append_failed" }),
+                }
+                http.Response.json(201, PraSealResp {
+                    ok: true,
+                    schema: pr.schema,
+                    receipt_id: pr.receipt_id,
+                    pra_id: pr.pra_id,
+                    replay_verified: pr.replay_verified,
+                    evidence_id: rec.evidence_id,
+                    entry_hash: rec.entry_hash,
+                })
+            },
+            40 => {
+                let input: LintBioReq = try { req.json<LintBioReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let rep = kubona_research.lint_manuscript_bio_overclaims(input.text, input.has_wet_lab_evidence)
+                http.Response.json(200, LintBioResp {
+                    ok: rep.ok,
+                    has_wet_lab_evidence: rep.has_wet_lab_evidence,
+                    violation_count: rep.violation_count,
+                    violations: move rep.violations,
+                })
+            },
+            41 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: BioConjectureReq = try { req.json<BioConjectureReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let canon = kubona_research.build_typed_bio_conjecture(
+                    input.conjecture_id, input.query_id, input.target_id, input.tm_score, input.rmsd, input.hypothesis
+                ) catch {
+                    kubona_research.ResearchError.InvalidConjecture { reason } => return http.Response.json(422, ErrorResp { ok: false, error: reason }),
+                    _ => return http.Response.json(422, ErrorResp { ok: false, error: "invalid_bio_conjecture" }),
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let rec = l.append_event(input.session_id, input.tenant_id, "bio_conjecture", canon) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "ledger_append_failed" }),
+                }
+                http.Response.json(201, BioConjectureResp {
+                    ok: true,
+                    conjecture_id: input.conjecture_id,
+                    evidence_id: rec.evidence_id,
+                    entry_hash: rec.entry_hash,
+                    canonical_json: canon,
+                })
+            },
+            42 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 { return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" }) }
+                let input: MitigateReq = try { req.json<MitigateReq>()? } catch { http.Answered { answer } => return answer }
+                let pb_req = kubona.MitigationRequest { qasm: input.qasm, method: input.method, shots: input.shots }
+                let resp = kubona_bridge_client.mitigate_circuit(sock, ApiCtx.bridge_token(), pb_req) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_mitigate_failed" }),
+                }
+                http.Response.text(200, "{\"ok\":${resp.success},\"method\":\"${resp.method_used}\",\"mitigated_value\":${resp.mitigated_value},\"unmitigated_value\":${resp.unmitigated_value},\"error_bound\":${resp.error_bound}}").with_content_type("application/json")
+            },
+            43 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 { return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" }) }
+                let input: CutCircuitReq = try { req.json<CutCircuitReq>()? } catch { http.Answered { answer } => return answer }
+                let pb_req = kubona.CircuitCutRequest { qasm: input.qasm, max_subcircuit_qubits: input.max_subcircuit_qubits }
+                let resp = kubona_bridge_client.cut_circuit(sock, ApiCtx.bridge_token(), pb_req) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_cut_failed" }),
+                }
+                http.Response.text(200, "{\"ok\":${resp.success},\"fragments\":${resp.fragments.len()},\"total_cuts\":${resp.total_cuts},\"sampling_overhead_kappa\":${resp.sampling_overhead_kappa}}").with_content_type("application/json")
+            },
+            44 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 { return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" }) }
+                let input: KrylovReq = try { req.json<KrylovReq>()? } catch { http.Answered { answer } => return answer }
+                let pb_req = kubona.QuantumKrylovRequest {
+                    molecule: input.molecule,
+                    bond_distance: input.bond_distance,
+                    subspace_dimension: input.subspace_dimension,
+                    shots: input.shots,
+                }
+                let resp = kubona_bridge_client.execute_quantum_krylov(sock, ApiCtx.bridge_token(), pb_req) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_krylov_failed" }),
+                }
+                http.Response.text(200, "{\"ok\":${resp.success},\"ground_state_energy\":${resp.ground_state_energy},\"classical_fci_energy\":${resp.classical_fci_energy},\"solver\":\"${resp.solver}\"}").with_content_type("application/json")
+            },
+            45 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 { return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" }) }
+                let input: CodesignReq = try { req.json<CodesignReq>()? } catch { http.Answered { answer } => return answer }
+                let pb_req = kubona.CodesignRequest { operation: input.operation, request_json: input.request_json }
+                let resp = kubona_bridge_client.evaluate_codesign(sock, ApiCtx.bridge_token(), pb_req) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_codesign_failed" }),
+                }
+                if resp.result_json.len() > 0 {
+                    http.Response.text(200, resp.result_json).with_content_type("application/json")
+                } else {
+                    http.Response.json(502, ErrorResp { ok: false, error: "empty_codesign_response" })
+                }
+            },
+            46 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 { return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" }) }
+                let input: WorkflowPlanReq = try { req.json<WorkflowPlanReq>()? } catch { http.Answered { answer } => return answer }
+                let pb_req = kubona.WorkflowPlanRequest { session_id: input.session_id, workflow_json: input.workflow_json, inputs_json: input.inputs_json }
+                let resp = kubona_bridge_client.workflow_plan(sock, ApiCtx.bridge_token(), pb_req) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_workflow_plan_failed" }),
+                }
+                if resp.planned_steps_json.len() > 0 {
+                    http.Response.text(200, "{\"ok\":${resp.ok},\"workflow_id\":\"${resp.workflow_id}\",\"planned_steps\":${resp.planned_steps_json}}").with_content_type("application/json")
+                } else {
+                    http.Response.json(502, ErrorResp { ok: false, error: resp.error_message })
+                }
+            },
+            47 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 { return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" }) }
+                let input: ManuscriptComposeReq = try { req.json<ManuscriptComposeReq>()? } catch { http.Answered { answer } => return answer }
+                let pb_req = kubona.ManuscriptRequest { session_id: input.session_id, request_json: input.request_json }
+                let resp = kubona_bridge_client.compose_manuscript(sock, ApiCtx.bridge_token(), pb_req) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_manuscript_failed" }),
+                }
+                let sha = std.enc.hex_str(std.crypto.sha256(resp.response_json))
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let _ = l.store_manuscript_artifact(input.manuscript_id, "manuscript_response.json", sha, resp.response_json, "plain", "", resp.response_json.len()) catch { _ => () }
+                http.Response.text(200, "{\"ok\":${resp.ok},\"manuscript_id\":\"${input.manuscript_id}\",\"sha256\":\"${sha}\",\"artifacts_count\":${resp.artifacts.len()}}").with_content_type("application/json")
+            },
+            _ => {
+                // Opt-in Strangler Reverse-Proxy Fallback to Go kubonad for non-migrated Console routes
+                let upstream = ApiCtx.go_upstream_url()
+                if upstream.len() > 0 {
+                    let pb = std.bytes.Bytes.with_capacity(req.path().len())
+                    pb.push_bytes(req.path())
+                    let path_s = pb.to_str() ?? "/"
+                    let qb = std.bytes.Bytes.with_capacity(req.query().len())
+                    qb.push_bytes(req.query())
+                    let query_s = qb.to_str() ?? ""
+                    let target = if query_s.len() > 0 { "${upstream}${path_s}?${query_s}" } else { "${upstream}${path_s}" }
+
+                    let creq = match req.method() {
+                        .Post => http.ClientRequest.post(target),
+                        .Put => http.ClientRequest.put(target),
+                        .Delete => http.ClientRequest.delete(target),
+                        .Patch => http.ClientRequest.patch(target),
+                        _ => http.ClientRequest.get(target),
+                    }
+                    let creq2 = if req.header("authorization") is .Some(a) {
+                        creq.with_header("authorization", a) catch { _ => return http.Response.json(400, ErrorResp { ok: false, error: "invalid_proxy_header" }) }
+                    } else { creq }
+                    let creq3 = if req.header("content-type") is .Some(ct) {
+                        creq2.with_header("content-type", ct) catch { _ => return http.Response.json(400, ErrorResp { ok: false, error: "invalid_proxy_header" }) }
+                    } else { creq2 }
+                    let blen = req.body_span.len.to_u64()
+                    let boff = req.body_span.off.to_u64()
+                    let final_req = if blen > 0 && boff + blen <= req.rx.len() {
+                        let bb = std.bytes.Bytes.with_capacity(blen)
+                        bb.push_bytes(req.rx.view_of()[boff..boff + blen])
+                        let body_vec = bb.into_vec()
+                        creq3.with_bytes_body(move body_vec)
+                    } else { creq3 }
+
+                    match try http.Client.execute(final_req) {
+                        .Ok(up_resp) => {
+                            let up_txt = up_resp.text() catch { _ => "" }
+                            let ct = up_resp.header("content-type") ?? "application/json"
+                            return http.Response.text(up_resp.status, up_txt)
+                                .with_content_type(ct)
+                                .with_header("x-kubona-engine", "go-proxy")
+                                .with_header("x-content-type-options", "nosniff")
+                        },
+                        .Err(_) => return http.Response.json(502, ErrorResp { ok: false, error: "go_upstream_proxy_failed" })
+                            .with_header("x-kubona-engine", "go-proxy"),
+                    }
+                }
+                http.Response.json(404, ErrorResp { ok: false, error: "not_found" })
+            },
         }
+        resp.with_header("x-kubona-engine", "blood")
+            .with_header("x-content-type-options", "nosniff")
+            .with_header("referrer-policy", "no-referrer")
     }
 }
 
@@ -1423,7 +1939,8 @@ layer StaticApiCtx(
     b_tok: str,
     l_url: str,
     l_model: str,
-    l_key: str
+    l_key: str,
+    go_up: str
 ): ApiCtx {
     fn db_path() -> str { db.clone() }
     fn token_sha256() -> str { tok_sha.clone() }
@@ -1433,6 +1950,7 @@ layer StaticApiCtx(
     fn llm_base_url() -> str { l_url.clone() }
     fn llm_model() -> str { l_model.clone() }
     fn llm_api_key() -> str { l_key.clone() }
+    fn go_upstream_url() -> str { go_up.clone() }
 }
 
 fn parse_port(s: str) -> u16 {
@@ -1456,8 +1974,7 @@ pub fn main() -> u8 {
         kubona_crypto.PqcSys,
         http.DnsLookup,
         tls.awslc.Sys,
-        tls.awslc.Live,
-        http.ClientFetch(http.ClientFetchConfig.default())
+        tls.awslc.Live
     } {
         let db = std.sys.Env.var("KUBONA_BLOOD_DB") ?? "/tmp/kubonad-blood.db"
         let port_s = std.sys.Env.var("KUBONA_BLOOD_PORT") ?? "18080"
@@ -1476,6 +1993,13 @@ pub fn main() -> u8 {
         let l_url = std.sys.Env.var("OPENCODE_BASE_URL") ?? "https://opencode.ai/inference/go/openai/v1"
         let l_model = std.sys.Env.var("OPENCODE_MODEL") ?? "deepseek-v4.1-flash"
         let l_key = std.sys.Env.var("OPENCODE_API_KEY") ?? ""
+        let go_up = std.sys.Env.var("KUBONA_GO_UPSTREAM_URL") ?? ""
+        let allow_loop = go_up.starts_with("http://127.0.0.1") || go_up.starts_with("http://localhost")
+        let fetch_cfg = if allow_loop {
+            http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+        } else {
+            http.ClientFetchConfig.default()
+        }
 
         let init_l = kubona_ledger.Ledger.open(db) catch {
             _ => {
@@ -1486,8 +2010,8 @@ pub fn main() -> u8 {
         let _ = kubona_jobs.ensure_job_schema(init_l) catch { _ => () }
         init_l.close()
 
-        let _ = std.sys.Stdio.write_out("kubonad-blood listening on ${bind_s}:${port} db=${db}\n") catch { _ => () }
-        provide { StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key), KubonaApi } {
+        let _ = std.sys.Stdio.write_out("kubonad-blood v0.5.0 listening on ${bind_s}:${port} db=${db} routes=48 go_proxy=${go_up.len() > 0}\n") catch { _ => () }
+        provide { http.ClientFetch(fetch_cfg), StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key, go_up), KubonaApi } {
             let _ = http.serve_with(port, http.ServeOptions { addr: bind_addr }, |_ms: u64| -> http.TickAction {
                 http.TickAction.Continue
             }) catch {

@@ -1,0 +1,51 @@
+namespace kubona_research
+
+test "PRA catalog contains all 24 rules PRA-01 through PRA-24" {
+    let cat = pra_catalog()
+    assert cat.len() == 24
+    assert is_known_pra("PRA-01")
+    assert is_known_pra("PRA-17")
+    assert is_known_pra("PRA-24")
+    assert !is_known_pra("PRA-99")
+    let js = pra_catalog_json()
+    assert js.contains("\"count\":24") && js.contains("PRA-24")
+}
+
+test "seal_pra_receipt produces deterministic replay-verified kubona.pra.receipt/v1" {
+    let r1 = seal_pra_receipt("PRA-01", "sess-1", "{\"b\":2,\"a\":1}", "{\"fci\":-1.1373}") catch {
+        _ => { assert false; return }
+    }
+    let r2 = seal_pra_receipt("PRA-01", "sess-1", "{\"a\":1,\"b\":2}", "{\"fci\":-1.1373}") catch {
+        _ => { assert false; return }
+    }
+    assert r1.receipt_id == r2.receipt_id
+    assert r1.replay_verified && r1.receipt_id.starts_with("pra_")
+
+    let bad = try seal_pra_receipt("PRA-00", "sess-1", "{}", "{}")
+    assert bad is .Err(.UnknownPraRule { .. })
+}
+
+test "BioAlign Table D wet-lab overclaim linter catches overclaims and passes honest prose" {
+    let bad = lint_manuscript_bio_overclaims("This fold homology was experimentally validated in vivo confirmed.", false)
+    assert !bad.ok && bad.violation_count == 2
+
+    let good = lint_manuscript_bio_overclaims("Computational structural alignment shows TM-score 0.79; wet-lab validation is not assessed.", false)
+    assert good.ok && good.violation_count == 0
+
+    // With explicit wet-lab evidence flag, phrases are allowed
+    let with_wet = lint_manuscript_bio_overclaims("This assay was experimentally validated.", true)
+    assert with_wet.ok
+}
+
+test "build_typed_bio_conjecture enforces physical bounds and rejects wet-lab overclaims" {
+    let ok = build_typed_bio_conjecture("conj-1", "1mbo", "1ash", 0.7901, 1.98, "Globin fold homology hypothesis") catch {
+        _ => { assert false; return }
+    }
+    assert ok.contains("computational_structure_alignment") && ok.contains("not_assessed")
+
+    let overclaim = try build_typed_bio_conjecture("conj-2", "1mbo", "1ash", 0.79, 1.98, "Experimentally validated drug target")
+    assert overclaim is .Err(.InvalidConjecture { .. })
+
+    let bad_tm = try build_typed_bio_conjecture("conj-3", "1mbo", "1ash", 1.5, 1.98, "Bad score")
+    assert bad_tm is .Err(.InvalidConjecture { .. })
+}

@@ -1,0 +1,11 @@
+/// Kubona Deterministic Research Program (`PRA-01`–`PRA-24`), Replay-Verified Receipts,
+/// BioAlign v2 Table D Wet-Lab Overclaim Linter, and Typed Biological Conjecture Validator (`caps: []`).
+Package {
+    name: "kubona_research"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_grammar" },
+    ]
+}
