@@ -12,7 +12,10 @@ Package {
     ffi: Ffi {}
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "otel", source: .Blood, caps: [.Clock, .Env, .Random] },
+        Dep { name: "sketch", source: .Blood },
         Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_science_accel", caps: [.Scheduler] },
         Dep { name: "kubona_canonical" },
         Dep { name: "kubona_proto" },
         Dep { name: "kubona_sqlite", allow_ffi: true, caps: [.Fs] },

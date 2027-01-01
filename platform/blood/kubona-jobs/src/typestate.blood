@@ -1,0 +1,246 @@
+/// Kubona Phase 10A (`BLD2-01`): Compile-Time Linear Typestate Safety Tokens.
+///
+/// Blood `linear struct` values CANNOT be silently dropped or copied — every acquired
+/// QPU spend hold, mission CAS lease, hardware dispatch mandate, and manuscript custody
+/// token MUST be explicitly moved into a valid terminal transition at compile time.
+namespace kubona_jobs
+
+pub enum TypestateError {
+    BudgetExceeded,
+    UnsignedMandateRefused,
+    LeaseConflict,
+    VerificationFailed,
+    EmptySignature,
+}
+
+/// Compile-time linear QPU spend-hold token (cannot be leaked or double-settled!).
+pub linear struct SpendHoldTicket {
+    pub hold_id: str,
+    pub session_id: str,
+    pub reserved_micro_usd: u64,
+    pub ceiling_micro_usd: u64,
+}
+
+pub struct SpendSettlementReceipt {
+    pub hold_id: str,
+    pub status: str, // "settled" | "released" | "outcome_unknown_locked"
+    pub billed_micro_usd: u64,
+    pub refunded_micro_usd: u64,
+}
+
+pub fn acquire_spend_hold(
+    hold_id: str,
+    session_id: str,
+    already_spent_micro_usd: u64,
+    reserve_micro_usd: u64,
+    ceiling_micro_usd: u64,
+) -> SpendHoldTicket fails { TypestateError } {
+    if already_spent_micro_usd + reserve_micro_usd > ceiling_micro_usd {
+        fail TypestateError.BudgetExceeded
+    }
+    SpendHoldTicket {
+        hold_id: hold_id.clone(),
+        session_id: session_id.clone(),
+        reserved_micro_usd: reserve_micro_usd,
+        ceiling_micro_usd,
+    }
+}
+
+pub fn settle_spend(move ticket: SpendHoldTicket, actual_micro_usd: u64) -> SpendSettlementReceipt {
+    let SpendHoldTicket { hold_id, session_id: _, reserved_micro_usd, ceiling_micro_usd: _ } = move ticket
+    let billed = if actual_micro_usd > reserved_micro_usd { reserved_micro_usd } else { actual_micro_usd }
+    let refunded = reserved_micro_usd - billed
+    SpendSettlementReceipt {
+        hold_id,
+        status: "settled",
+        billed_micro_usd: billed,
+        refunded_micro_usd: refunded,
+    }
+}
+
+pub fn release_spend(move ticket: SpendHoldTicket) -> SpendSettlementReceipt {
+    let SpendHoldTicket { hold_id, session_id: _, reserved_micro_usd, ceiling_micro_usd: _ } = move ticket
+    SpendSettlementReceipt {
+        hold_id,
+        status: "released",
+        billed_micro_usd: 0,
+        refunded_micro_usd: reserved_micro_usd,
+    }
+}
+
+/// Q-59 invariant: when hardware outcome is unknown, reserved funds remain locked (0 refunded!).
+pub fn hold_outcome_unknown(move ticket: SpendHoldTicket) -> SpendSettlementReceipt {
+    let SpendHoldTicket { hold_id, session_id: _, reserved_micro_usd, ceiling_micro_usd: _ } = move ticket
+    SpendSettlementReceipt {
+        hold_id,
+        status: "outcome_unknown_locked",
+        billed_micro_usd: reserved_micro_usd,
+        refunded_micro_usd: 0,
+    }
+}
+
+/// Compile-time linear hardware dispatch authorization token (`RT-06`).
+/// Can ONLY be minted for zero-spend dry-runs OR verified Ed25519+ML-DSA-65 mandates.
+pub linear struct HardwareMandateToken {
+    pub backend: str,
+    pub dry_run: bool,
+    pub max_micro_usd: u64,
+    pub mandate_sha256: str,
+}
+
+pub struct HardwareDispatchReceipt {
+    pub backend: str,
+    pub dry_run: bool,
+    pub authorized_micro_usd: u64,
+    pub mandate_sha256: str,
+}
+
+pub fn authorize_hardware_dispatch(
+    backend: str,
+    dry_run: bool,
+    estimated_micro_usd: u64,
+    verified_dual_sig_sha256: str,
+) -> HardwareMandateToken fails { TypestateError } {
+    if dry_run {
+        return HardwareMandateToken {
+            backend: backend.clone(),
+            dry_run: true,
+            max_micro_usd: 0,
+            mandate_sha256: "dry_run_zero_spend",
+        }
+    }
+    if verified_dual_sig_sha256.len() != 64 {
+        fail TypestateError.UnsignedMandateRefused
+    }
+    HardwareMandateToken {
+        backend: backend.clone(),
+        dry_run: false,
+        max_micro_usd: estimated_micro_usd,
+        mandate_sha256: verified_dual_sig_sha256.clone(),
+    }
+}
+
+pub fn execute_authorized_hardware(move tok: HardwareMandateToken) -> HardwareDispatchReceipt {
+    let HardwareMandateToken { backend, dry_run, max_micro_usd, mandate_sha256 } = move tok
+    HardwareDispatchReceipt {
+        backend,
+        dry_run,
+        authorized_micro_usd: max_micro_usd,
+        mandate_sha256,
+    }
+}
+
+/// Compile-time linear Mission CAS Lease Token (`RT-07`).
+pub linear struct MissionLeaseToken {
+    pub mission_id: str,
+    pub acquired_version: u64,
+}
+
+pub struct MissionStepCommit {
+    pub mission_id: str,
+    pub committed_version: u64,
+    pub result_sha256: str,
+    pub committed: bool,
+}
+
+pub fn acquire_mission_lease(mission_id: str, current_version: u64, expected_version: u64) -> MissionLeaseToken fails { TypestateError } {
+    if current_version != expected_version {
+        fail TypestateError.LeaseConflict
+    }
+    MissionLeaseToken {
+        mission_id: mission_id.clone(),
+        acquired_version: current_version + 1,
+    }
+}
+
+pub fn commit_mission_step(move tok: MissionLeaseToken, result_sha256: str) -> MissionStepCommit {
+    let MissionLeaseToken { mission_id, acquired_version } = move tok
+    MissionStepCommit {
+        mission_id,
+        committed_version: acquired_version,
+        result_sha256: result_sha256.clone(),
+        committed: true,
+    }
+}
+
+pub fn abort_mission_lease(move tok: MissionLeaseToken) -> MissionStepCommit {
+    let MissionLeaseToken { mission_id, acquired_version } = move tok
+    MissionStepCommit {
+        mission_id,
+        committed_version: acquired_version,
+        result_sha256: "",
+        committed: false,
+    }
+}
+
+/// Compile-time linear Manuscript Custody Typestate (`Draft -> Verified -> Signed`).
+/// Because `edit_draft` only accepts `DraftManuscript`, post-sign mutation is a compile-time error!
+pub linear struct DraftManuscript {
+    pub id: str,
+    pub title: str,
+    pub content_hash: str,
+}
+
+pub linear struct VerifiedManuscript {
+    pub id: str,
+    pub title: str,
+    pub content_hash: str,
+    pub numbers_matched: u64,
+}
+
+pub linear struct SignedManuscript {
+    pub id: str,
+    pub content_hash: str,
+    pub dual_sig_alg: str,
+}
+
+pub struct StagedDepositReceipt {
+    pub manuscript_id: str,
+    pub content_hash: str,
+    pub dual_sig_alg: str,
+    pub auto_publish: bool,
+}
+
+pub fn new_draft_manuscript(id: str, title: str, content_hash: str) -> DraftManuscript {
+    DraftManuscript { id: id.clone(), title: title.clone(), content_hash: content_hash.clone() }
+}
+
+pub fn edit_draft(move d: DraftManuscript, new_title: str, new_hash: str) -> DraftManuscript {
+    let DraftManuscript { id, title: _, content_hash: _ } = move d
+    DraftManuscript { id, title: new_title.clone(), content_hash: new_hash.clone() }
+}
+
+pub fn verify_draft(move d: DraftManuscript, blocking_errors: u64, numbers_matched: u64) -> VerifiedManuscript fails { TypestateError } {
+    let DraftManuscript { id, title, content_hash } = move d
+    if blocking_errors > 0 {
+        fail TypestateError.VerificationFailed
+    }
+    VerifiedManuscript {
+        id,
+        title,
+        content_hash,
+        numbers_matched,
+    }
+}
+
+pub fn signoff_verified(move v: VerifiedManuscript, dual_sig_alg: str) -> SignedManuscript fails { TypestateError } {
+    let VerifiedManuscript { id, title: _, content_hash, numbers_matched: _ } = move v
+    if dual_sig_alg.len() == 0 {
+        fail TypestateError.EmptySignature
+    }
+    SignedManuscript {
+        id,
+        content_hash,
+        dual_sig_alg: dual_sig_alg.clone(),
+    }
+}
+
+pub fn stage_signed_deposit(move s: SignedManuscript) -> StagedDepositReceipt {
+    let SignedManuscript { id, content_hash, dual_sig_alg } = move s
+    StagedDepositReceipt {
+        manuscript_id: id,
+        content_hash,
+        dual_sig_alg,
+        auto_publish: false,
+    }
+}

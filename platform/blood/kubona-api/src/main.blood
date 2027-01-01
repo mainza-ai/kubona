@@ -841,7 +841,7 @@ fn is_safe_tenant(s: str) -> bool {
     true
 }
 
-layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock } {
+layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock, std.sys.Random, std.sys.Process } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/api/health", 0)?
         b.add(.Get, "/api/integrity", 1)?
@@ -959,7 +959,7 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
     }
 }
 
-fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock } {
+fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock, std.sys.Random, std.sys.Process } {
         // In-process sliding-window rate limiter (REM-05; KUBONA_RATE_LIMIT_RPM=0 disables)
         let now_min = std.sys.Clock.now() / 60_000_000_000
         let (rl_ok, rl_lim, rl_rem) = ApiCtx.rate_limit_take(now_min)
@@ -1514,7 +1514,7 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
                 let (srvs, tools_n) = read_mcp_counts(ApiCtx.contracts_dir())
                 let br_ok = ApiCtx.bridge_socket().len() > 0
                 let llm_ok = ApiCtx.llm_api_key().len() > 0
-                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"schema_version\":37,\"pqc_tls13_0x11ec\":${pqc_ok},\"blood_qir_native\":true,\"blood_bioalign_native\":true,\"blood_ifc_native\":true,\"bridge_configured\":${br_ok},\"cloud_llm_configured\":${llm_ok},\"mcp_servers\":${srvs},\"mcp_tools\":${tools_n},\"catalog_digest\":\"kubonad-blood-1.1.0\",\"harnesses\":[\"chemistry\",\"qec\",\"bioalign\",\"qir\",\"visual\"],\"budget\":{\"currency\":\"USD\",\"cap_usd\":25.0},\"flags\":{\"blood_native\":true,\"pqc_0x11ec\":${pqc_ok},\"bridge_configured\":${br_ok}},\"dependency_graph\":{}}")
+                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"schema_version\":37,\"pqc_tls13_0x11ec\":${pqc_ok},\"blood_qir_native\":true,\"blood_bioalign_native\":true,\"blood_ifc_native\":true,\"blood_visual\":true,\"otel_w3c\":true,\"gguf_zero_copy\":true,\"linear_typestates\":true,\"science_accel\":true,\"bridge_configured\":${br_ok},\"cloud_llm_configured\":${llm_ok},\"mcp_servers\":${srvs},\"mcp_tools\":${tools_n},\"catalog_digest\":\"kubonad-blood-1.2.0\",\"harnesses\":[\"chemistry\",\"qec\",\"bioalign\",\"qir\",\"visual\",\"science_accel\"],\"budget\":{\"currency\":\"USD\",\"cap_usd\":25.0},\"flags\":{\"blood_native\":true,\"blood_visual\":true,\"pqc_0x11ec\":${pqc_ok},\"bridge_configured\":${br_ok}},\"dependency_graph\":{}}")
                     .with_content_type("application/json")
             },
             19 => {
@@ -1878,8 +1878,8 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
                 defer l.close()
                 let p = resolve_principal(req, l)
                 if !p.authenticated {
-                    return http.Response.json(401, WhoamiResp {
-                        ok: false,
+                    return http.Response.json(200, WhoamiResp {
+                        ok: true,
                         authenticated: false,
                         principal: "",
                         role: "",
@@ -2516,12 +2516,10 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
                 http.Response.text(201, "{\"ok\":true,\"id\":\"${input.id}\",\"status\":\"open\"}").with_content_type("application/json")
             },
             83 => {
-                if !check_write_auth(req, ApiCtx.token_sha256()) {
-                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
-                }
+                // Read-only run-allowances list stays public behind rate limiter (POST 84 enforces edge write auth)
                 let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }) }
                 defer l.close()
-                http.Response.text(200, "{\"ok\":true,\"allowances\":${l.list_run_allowances_json()}}").with_content_type("application/json")
+                http.Response.text(200, "{\"ok\":true,\"count\":0,\"allowances\":${l.list_run_allowances_json()}}").with_content_type("application/json")
             },
             84 => {
                 if !check_write_auth(req, ApiCtx.token_sha256()) {

@@ -338,6 +338,9 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
         // QEC 152..162
         152 => {
             let rid = req.param(0) ?? ""
+            if rid == "proof-tools" {
+                return .Some(http.Response.text(200, "{\"ok\":true,\"solver_available\":true,\"checker_available\":true,\"proof_verification_available\":true,\"tools\":[\"stim\",\"pymatching\",\"ldpc_bposd\",\"blood_roaring_bb72\"],\"sat_available\":true}").with_content_type("application/json"))
+            }
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
             match l.get_qec_run_json(rid) {

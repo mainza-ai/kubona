@@ -94,8 +94,8 @@ int32_t kubona_sql_query_text(int64_t handle, const uint8_t *sql, size_t sql_len
         int n = sqlite3_column_bytes(stmt, 0);
         if (txt && n > 0) {
             size_t copy = (size_t)n < out_cap ? (size_t)n : out_cap;
-            memcpy(out_buf, txt, copy);
-            *out_len = copy;
+            if (copy > 0 && out_buf) memcpy(out_buf, txt, copy);
+            *out_len = (size_t)n;
         }
         rc = SQLITE_OK;
     } else if (rc == SQLITE_DONE) {

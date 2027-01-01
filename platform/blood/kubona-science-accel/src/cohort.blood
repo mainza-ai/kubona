@@ -1,0 +1,113 @@
+/// Kubona Phase 10A (`BLD2-02`): Multi-Threaded BioAlign Cohort Search (`PoolTasks`),
+/// `pkg/kmeans` Structural Fold / Conformer Clustering, and `pkg/blas` Subspace Rayleigh-Ritz
+/// Linear Algebra (pure safe Blood, zero FFI).
+namespace kubona_science_accel
+
+pub enum AccelError {
+    InvalidInput,
+    BlasFailed,
+    ClusterFailed,
+}
+
+pub struct CohortHit {
+    pub target_index: u64,
+    pub tm_score_query: f64,
+    pub rmsd: f64,
+    pub lddt_ca: f64,
+}
+
+pub struct FoldClusterReport {
+    pub k: u64,
+    pub inertia: f64,
+    pub iterations: u64,
+    pub labels: Vec<u32>,
+    pub counts: Vec<u64>,
+}
+
+/// Multi-threaded all-vs-target BioAlign v2 cohort search over `std.tasks.par_map_dynamic`.
+/// Deterministic output order regardless of OS worker thread count.
+pub fn parallel_bioalign_cohort_search(
+    query: [kubona_bioalign_core.Vec3],
+    targets: [Vec<kubona_bioalign_core.Vec3>],
+) -> Vec<CohortHit> needs { std.tasks.Tasks } {
+    let indices: Vec<u64> = []
+    let i: u64 = 0
+    while i < targets.len() {
+        indices.push(i)
+        i += 1
+    }
+    let q_owned = query.to_vec()
+    std.tasks.par_map_dynamic(indices.view_of(), 1, { idx =>
+        let t_view = targets[idx].view_of()
+        let res = kubona_bioalign_core.align_flexible(q_owned.view_of(), t_view, 8, 6, 0.4, 3)
+        CohortHit {
+            target_index: idx,
+            tm_score_query: res.tm_score_query,
+            rmsd: res.rmsd,
+            lddt_ca: res.lddt_ca,
+        }
+    })
+}
+
+/// Multi-threaded pure-Blood `pkg/kmeans` clustering for BioAlign structural fold cohorts
+/// or molecular conformer / PES ensembles.
+pub fn cluster_scientific_vectors(
+    values: [f64],
+    dims: u64,
+    k: u64,
+    seed: u64,
+) -> FoldClusterReport needs { std.tasks.Tasks } fails { AccelError } {
+    if dims == 0 || k == 0 || values.len() == 0 || (values.len() % dims) != 0 {
+        fail AccelError.InvalidInput
+    }
+    let model = kmeans.fit(values, dims, kmeans.Options { k, seed }) catch {
+        _ => fail AccelError.ClusterFailed,
+    }
+    FoldClusterReport {
+        k,
+        inertia: model.inertia,
+        iterations: model.iterations,
+        labels: move model.labels,
+        counts: move model.counts,
+    }
+}
+
+/// Pure-Blood `pkg/blas` (Level 1 + Level 2) Rayleigh-Ritz subspace energy expectation:
+///   E(v) = (v^T H v) / (v^T v)
+/// used for deterministic SQD / QSE / Krylov subspace eigenvalue checks without floating-point FFI drift.
+pub fn rayleigh_ritz_expectation(h_row_major: [f64], v: [f64]) -> f64 fails { AccelError } {
+    let n = v.len()
+    if n == 0 || h_row_major.len() != n * n {
+        fail AccelError.InvalidInput
+    }
+    provide { blas.Ref } {
+        let hv: Vec<f64> = []
+        let i: u64 = 0
+        while i < n { hv.push(0.0); i += 1 }
+        blas.Blas.dgemv(.NoTrans, n, n, 1.0, h_row_major, n, v, 1, 0.0, mut hv, 1) catch {
+            _ => fail AccelError.BlasFailed,
+        }
+        let num = blas.Blas.ddot(n, v, 1, hv.view_of(), 1) catch { _ => fail AccelError.BlasFailed }
+        let nrm = blas.Blas.dnrm2(n, v, 1) catch { _ => fail AccelError.BlasFailed }
+        let den = nrm * nrm
+        if den <= 1e-18 { fail AccelError.InvalidInput }
+        num / den
+    }
+}
+
+/// Pure-Blood `pkg/blas` Level-3 `dgemm` Gram matrix `G = A * A^T` (`m x k` -> `m x m`)
+/// for structural descriptor similarity / kernel matrices.
+pub fn gram_matrix_dgemm(a_row_major: [f64], m: u64, k: u64) -> Vec<f64> fails { AccelError } {
+    if m == 0 || k == 0 || a_row_major.len() != m * k {
+        fail AccelError.InvalidInput
+    }
+    provide { blas.Ref } {
+        let g: Vec<f64> = []
+        let i: u64 = 0
+        while i < m * m { g.push(0.0); i += 1 }
+        blas.Blas.dgemm(.NoTrans, .Trans, m, m, k, 1.0, a_row_major, k, a_row_major, k, 0.0, mut g, m) catch {
+            _ => fail AccelError.BlasFailed,
+        }
+        g
+    }
+}

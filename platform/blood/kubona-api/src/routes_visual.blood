@@ -265,6 +265,33 @@ pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs
         },
         410 => {
             let input: VisualChartReq = try { req.json<VisualChartReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            if input.chart_kind == "energy_benchmark" || input.chart_kind == "energy_benchmark_ttf" {
+                let ttf: Vec<u8> = std.sys.Fs.read("platform/blood/kubona-analytics/assets/LiberationSans-Regular.ttf") catch {
+                    _ => std.sys.Fs.read("kubona-analytics/assets/LiberationSans-Regular.ttf") catch { _ => { let e: Vec<u8> = []; e } }
+                }
+                if ttf.len() > 10000 {
+                    let bars: Vec<kubona_analytics.EnergyBarDatum> = [
+                        kubona_analytics.EnergyBarDatum { label: "N2 RHF (2.2A)", delta_mha: 142.5, ci95_mha: 0.0 },
+                        kubona_analytics.EnergyBarDatum { label: "N2 SQD-CI", delta_mha: 1.12, ci95_mha: 0.34 },
+                        kubona_analytics.EnergyBarDatum { label: "Heron ZNE", delta_mha: 6.84, ci95_mha: 1.20 },
+                        kubona_analytics.EnergyBarDatum { label: "Heron ISA-CDR", delta_mha: 0.94, ci95_mha: 0.28 },
+                        kubona_analytics.EnergyBarDatum { label: "H2O CASCI", delta_mha: 0.42, ci95_mha: 0.11 },
+                    ]
+                    let w = if input.width < 320u32 { 1040u32 } else if input.width > 2400u32 { 2400u32 } else { input.width }
+                    match try kubona_analytics.render_truetype_energy_chart_png(ttf.view_of(), bars.view_of(), w, input.dark) {
+                        .Ok(png_b) => {
+                            let sha = std.enc.hex_str(std.crypto.sha256(png_b.view_of()))
+                            let h = ((w.to_u64() * 500) / 1160).to_u32()
+                            return .Some(http.Response.bytes(200, move png_b)
+                                .with_content_type("image/png")
+                                .with_header("x-kubona-png-sha256", sha)
+                                .with_header("x-kubona-typography", "truetype-bezier-pkg-text-font")
+                                .with_header("x-kubona-figure-dims", "${w}x${h}"))
+                        },
+                        .Err(_) => {},
+                    }
+                }
+            }
             let fig = kubona_analytics.render_publication_chart_png(input.chart_kind, input.dark, input.width) catch {
                 _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "chart_render_failed" })),
             }

@@ -400,3 +400,13 @@ pub fn Ledger.list_events_by_type_json(l: Ledger, event_type: str, limit: u64) -
 pub fn Ledger.count_events_by_type(l: Ledger, event_type: str) -> u64 needs { kubona_sqlite.SqlSys } {
     parse_u64_basic(l.db.query_text("SELECT COUNT(*) FROM ledger_events WHERE event_type = '${sql_escape(event_type)}';") catch { _ => "0" })
 }
+
+pub fn Ledger.count_table_rows(l: Ledger, table: str) -> u64 needs { kubona_sqlite.SqlSys } {
+    let q = if table == "jobs" { "SELECT COUNT(*) FROM jobs;" }
+        else if table == "lab_claims" { "SELECT COUNT(*) FROM lab_claims;" }
+        else if table == "pra_negatives" { "SELECT COUNT(*) FROM pra_negatives;" }
+        else if table == "qec_runs" { "SELECT COUNT(*) FROM qec_runs;" }
+        else if table == "manuscripts" { "SELECT COUNT(*) FROM manuscripts;" }
+        else { return 0 }
+    parse_u64_basic(l.db.query_text(q) catch { _ => "0" })
+}

@@ -61,7 +61,20 @@ pub fn Database.query_text(db: Database, sql: str) -> str needs { SqlSys } fails
     let out_len: u64 = 0
     let rc = SqlSys.query_text(db.handle, sql, mut buf, mut out_len)
     if rc != 0 { fail SqlError.QueryFailed { code: rc } }
-    let out = std.bytes.Bytes.with_capacity(out_len)
-    out.push_bytes(buf[0..out_len])
-    out.to_str() ?? ""
+    if out_len <= 4096 {
+        let out = std.bytes.Bytes.with_capacity(out_len)
+        out.push_bytes(buf[0..out_len])
+        return out.to_str() ?? ""
+    }
+    // Large column payload (e.g., multi-page pdflatex PDF base64 or large JSON list):
+    // allocate exact capacity up to 16 MiB so zero bytes are ever silently truncated!
+    let cap = if out_len > 16_777_216 { 16_777_216 } else { out_len }
+    let big: Vec<u8> = Vec.filled(cap, 0u8)
+    let out_len2: u64 = 0
+    let rc2 = SqlSys.query_text(db.handle, sql, mut big, mut out_len2)
+    if rc2 != 0 { fail SqlError.QueryFailed { code: rc2 } }
+    let actual = if out_len2 < cap { out_len2 } else { cap }
+    let out2 = std.bytes.Bytes.with_capacity(actual)
+    out2.push_bytes(big.view_of()[0..actual])
+    out2.to_str() ?? ""
 }

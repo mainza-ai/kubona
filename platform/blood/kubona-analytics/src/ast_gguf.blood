@@ -1,0 +1,142 @@
+/// Kubona Phase 10B (`BLD2-06`): Zero-Copy GGUF v2/v3 Model Validation (`pkg/gguf`)
+/// & Zero-Alloc Lexical/Structural Scientific Code & Manuscript Lint (`pkg/syntax`).
+/// Pure Blood, `caps: []`, zero FFI, zero unsafe.
+namespace kubona_analytics
+
+pub struct GgufAuditReport {
+    pub valid: bool,
+    pub status: str,
+    pub version: u32,
+    pub tensor_count: u64,
+    pub kv_count: u64,
+    pub alignment: u64,
+    pub architecture: str,
+    pub model_name: str,
+    pub file_type: u32,
+    pub data_offset: u64,
+}
+
+/// Inspect an untrusted GGUF v2/v3 binary header or prefix with zero FFI and bounds/overflow safety.
+pub fn inspect_gguf_header(buf: [u8], file_size: u64) -> GgufAuditReport {
+    let info = gguf.inspect(buf, file_size)
+    let arch = match info.arch { .Some(sp) => sp.to_str(buf) ?? "", .None => "" }
+    let name = match info.name { .Some(sp) => sp.to_str(buf) ?? "", .None => "" }
+    let ft = info.file_type ?? 0u32
+    GgufAuditReport {
+        valid: info.status == gguf.Status.Ok,
+        status: "${info.status}",
+        version: info.version,
+        tensor_count: info.tensor_count,
+        kv_count: info.kv_count,
+        alignment: info.alignment,
+        architecture: arch,
+        model_name: name,
+        file_type: ft,
+        data_offset: info.data_offset,
+    }
+}
+
+/// Pure zero-allocation status probe (verifiable under `@budget(max_heap_allocs: 0)`).
+pub fn inspect_gguf_status_zero_alloc(buf: [u8], file_size: u64) -> gguf.Status {
+    gguf.inspect(buf, file_size).status
+}
+
+pub struct CodeAstLintReport {
+    pub lang: str,
+    pub lines: u64,
+    pub token_spans: u64,
+    pub keyword_count: u64,
+    pub comment_count: u64,
+    pub number_count: u64,
+    pub string_count: u64,
+    pub brace_balance: i64,
+    pub has_unbalanced_braces: bool,
+    pub wet_lab_overclaim_outside_comments: bool,
+    pub warnings: Vec<str>,
+}
+
+/// Lex scientific code or manuscript text line-by-line using Blood's zero-alloc `pkg/syntax`
+/// incremental lexer (`syntax.Lexer`), ignoring comments when flagging structural anomalies
+/// or wet-lab overclaim phrases.
+pub fn lint_scientific_code(lang: str, source: str) -> CodeAstLintReport {
+    let hint = if lang.len() == 0 { "generic" } else { lang }
+    let lexer = syntax.start(hint)
+    let spans: Vec<syntax.Span> = Vec.with_capacity(64)
+    let warnings: Vec<str> = []
+
+    let lines: u64 = 0
+    let token_spans: u64 = 0
+    let keyword_count: u64 = 0
+    let comment_count: u64 = 0
+    let number_count: u64 = 0
+    let string_count: u64 = 0
+    let brace_balance: i64 = 0i64
+    let wet_lab_overclaim = false
+
+    let n = source.len()
+    let pos: u64 = 0
+    while pos <= n {
+        let line_start = pos
+        while pos < n && source.byte(pos) != 10u8 {
+            pos += 1
+        }
+        let line_end = if pos > line_start && source.byte(pos - 1) == 13u8 { pos - 1 } else { pos }
+        let line = source[line_start..line_end]
+        lines += 1
+        spans.clear()
+        syntax.lex_line(mut lexer, line, mut spans)
+        token_spans += spans.len()
+
+        let si: u64 = 0
+        while si < spans.len() {
+            let sp = spans[si]
+            match sp.tone {
+                .Keyword => { keyword_count += 1 },
+                .Comment => { comment_count += 1 },
+                .Number => { number_count += 1 },
+                .StringLit => { string_count += 1 },
+                .Punctuation => {
+                    let k = sp.start
+                    while k < sp.end {
+                        let b = line.byte(k)
+                        if b == 123u8 { brace_balance += 1i64 }
+                        else if b == 125u8 { brace_balance -= 1i64 }
+                        k += 1
+                    }
+                },
+                _ => {},
+            }
+            // Check overclaim phrases ONLY on non-comment tokens!
+            if !(sp.tone is .Comment) {
+                let tok = line[sp.start..sp.end]
+                if tok == "in_vivo_validated" || tok == "clinical_efficacy_proven" {
+                    wet_lab_overclaim = true
+                    warnings.push("Line ${lines}: wet-lab overclaim token `${tok}` outside comment")
+                }
+            }
+            si += 1
+        }
+
+        if pos == n { break }
+        pos += 1
+    }
+
+    let has_unbalanced = brace_balance != 0i64
+    if has_unbalanced {
+        warnings.push("Unbalanced braces across ${lines} lines (net delta=${brace_balance})")
+    }
+
+    CodeAstLintReport {
+        lang: hint.clone(),
+        lines,
+        token_spans,
+        keyword_count,
+        comment_count,
+        number_count,
+        string_count,
+        brace_balance,
+        has_unbalanced_braces: has_unbalanced,
+        wet_lab_overclaim_outside_comments: wet_lab_overclaim,
+        warnings: move warnings,
+    }
+}

@@ -1,0 +1,221 @@
+/// Kubona Phase 10B (`BLD2-04`): Deep Verification Suite using `pkg/verify`:
+///   1. `verify.linearizable` on concurrent Mission CAS Lease acquisitions (proves valid histories
+///      and catches non-linearizable double-lease races with a shrunken 2-call witness)
+///   2. `verify.conform` (`Sut`) proving stateful `MissionCasSut` conforms to the formal model
+///   3. `verify.breaks` fail-first mutation gates proving injected governance bugs are caught
+///   4. `verify.ReachTracker` (`.Always` / `.Sometimes`) proving zero vacuous passes
+namespace kubona_verify
+
+// =========================================================================
+// 1. Concurrent Mission CAS Lease Model (Linearizability + Conformance)
+// =========================================================================
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum MissionCasOp {
+    CasLease { expected: u64, succeeded: bool },
+    ReadVersion { got: u64 },
+}
+
+@derive(Copy)
+pub struct MissionCasModel {
+    pub inject_skip_cas_bug: bool,
+}
+
+impl verify.Model<u64, MissionCasOp> for MissionCasModel {
+    fn init(_m: Self, mut out: Vec<u64>) {
+        out.push(0)
+    }
+    fn actions(_m: Self, s: u64, mut out: Vec<MissionCasOp>) {
+        out.push(MissionCasOp.ReadVersion { got: s })
+        if s < 4 {
+            out.push(MissionCasOp.CasLease { expected: s, succeeded: true })
+            out.push(MissionCasOp.CasLease { expected: s + 1, succeeded: false })
+        }
+    }
+    fn step(m: Self, s: u64, a: MissionCasOp) -> Option<u64> {
+        match a {
+            MissionCasOp.ReadVersion { got } => {
+                if got == s { .Some(s) } else { .None }
+            },
+            MissionCasOp.CasLease { expected, succeeded } => {
+                if m.inject_skip_cas_bug {
+                    // Mutant bug: accepts CAS even when expected != s
+                    if succeeded { .Some(s + 1) } else { .Some(s) }
+                } else {
+                    if expected == s && succeeded { .Some(s + 1) }
+                    else if expected != s && !succeeded { .Some(s) }
+                    else { .None }
+                }
+            },
+        }
+    }
+}
+
+impl verify.Named<MissionCasOp> for MissionCasModel {
+    fn action_name(_m: Self, a: MissionCasOp) -> str {
+        match a {
+            MissionCasOp.CasLease { expected, succeeded } => "cas(exp=${expected}, ok=${succeeded})",
+            MissionCasOp.ReadVersion { got } => "read(${got})",
+        }
+    }
+}
+
+/// Stateful implementation under test bound to `MissionCasModel` via `verify.Sut`.
+pub struct MissionCasSut {
+    pub version: u64,
+}
+
+impl verify.Sut<u64, MissionCasOp> for MissionCasSut {
+    fn reset(mut sut: Self) {
+        sut.version = 0
+    }
+    fn apply(mut sut: Self, a: MissionCasOp) fails { verify.Refused } {
+        match a {
+            MissionCasOp.ReadVersion { got } => {
+                if got != sut.version { fail verify.Refused {} }
+            },
+            MissionCasOp.CasLease { expected, succeeded } => {
+                if expected == sut.version && succeeded {
+                    sut.version = sut.version + 1
+                } else if expected != sut.version && !succeeded {
+                    // Stale CAS properly rejected — version unchanged
+                } else {
+                    fail verify.Refused {}
+                }
+            },
+        }
+    }
+    fn observe(sut: Self) -> u64 {
+        sut.version
+    }
+}
+
+// =========================================================================
+// 2. Scientific QEC Schema-36/37 & Mandate Mutation Model
+// =========================================================================
+
+@derive(Eq, Hash, Copy)
+pub enum QecAuditAct {
+    RecordZeroShotProof,
+    RecordShotSample,
+}
+
+@derive(Copy)
+pub struct QecHonestyModel {
+    pub emit_zero_ler_bug: bool,
+}
+
+@derive(Eq, Hash, Copy)
+pub struct QecAuditState {
+    pub shots: u64,
+    pub ler_is_null: bool,
+}
+
+impl verify.Model<QecAuditState, QecAuditAct> for QecHonestyModel {
+    fn init(_m: Self, mut out: Vec<QecAuditState>) {
+        out.push(QecAuditState { shots: 0, ler_is_null: true })
+    }
+    fn actions(_m: Self, s: QecAuditState, mut out: Vec<QecAuditAct>) {
+        if s.shots == 0 {
+            out.push(QecAuditAct.RecordZeroShotProof)
+            out.push(QecAuditAct.RecordShotSample)
+        }
+    }
+    fn step(m: Self, _s: QecAuditState, a: QecAuditAct) -> Option<QecAuditState> {
+        match a {
+            QecAuditAct.RecordZeroShotProof => {
+                // Schema-36/37 invariant: non-shot proofs MUST keep LER NULL, never 0.0!
+                .Some(QecAuditState { shots: 0, ler_is_null: !m.emit_zero_ler_bug })
+            },
+            QecAuditAct.RecordShotSample => {
+                .Some(QecAuditState { shots: 10000, ler_is_null: false })
+            },
+        }
+    }
+    fn check(_m: Self, s: QecAuditState, mut broken: Vec<verify.FailureId>) {
+        if s.shots == 0 && !s.ler_is_null {
+            broken.push(verify.FailureId.invariant("qec_schema36", verify.FailureKind.Custom("zero_shot_fabricated_ler")))
+        }
+    }
+}
+
+impl verify.Named<QecAuditAct> for QecHonestyModel {
+    fn action_name(_m: Self, a: QecAuditAct) -> str {
+        match a {
+            QecAuditAct.RecordZeroShotProof => "record_zero_shot_proof",
+            QecAuditAct.RecordShotSample => "record_shot_sample",
+        }
+    }
+}
+
+// =========================================================================
+// Tests (`BLD2-04`)
+// =========================================================================
+
+test "BLD2-04 linearizable proves concurrent Mission CAS lease history and catches double-lease race" {
+    // 1. Valid concurrent CAS history: client 0 wins 0->1, client 1 fails CAS(0), client 2 wins 1->2
+    let ok_hist: Vec<verify.Call<MissionCasOp>> = [
+        verify.Call.completed<MissionCasOp>(0u16, 0, 10, 1, MissionCasOp.CasLease { expected: 0, succeeded: true }),
+        verify.Call.completed<MissionCasOp>(1u16, 2, 12, 1, MissionCasOp.CasLease { expected: 0, succeeded: false }),
+        verify.Call.completed<MissionCasOp>(2u16, 11, 20, 1, MissionCasOp.CasLease { expected: 1, succeeded: true }),
+        verify.Call.completed<MissionCasOp>(3u16, 21, 25, 1, MissionCasOp.ReadVersion { got: 2 }),
+    ]
+    let sp_ok = verify.spec<MissionCasModel, u64, MissionCasOp>(MissionCasModel { inject_skip_cas_bug: false })
+    let p_ok = sp_ok.try_linearizable(ok_hist, name: "mission_cas_ok")
+    assert p_ok is verify.Proof.Proved { .. }
+
+    // 2. Non-linearizable double-lease race: BOTH clients claim CAS(expected=0) succeeded!
+    let bad_hist: Vec<verify.Call<MissionCasOp>> = [
+        verify.Call.completed<MissionCasOp>(0u16, 0, 10, 1, MissionCasOp.CasLease { expected: 0, succeeded: true }),
+        verify.Call.completed<MissionCasOp>(1u16, 2, 12, 1, MissionCasOp.CasLease { expected: 0, succeeded: true }),
+    ]
+    let sp_bad = verify.spec<MissionCasModel, u64, MissionCasOp>(MissionCasModel { inject_skip_cas_bug: false })
+    let p_bad = sp_bad.try_linearizable(bad_hist, name: "mission_cas_double_lease")
+    assert p_bad is verify.Proof.Violated { .. }
+    verify.breaks("double_lease_race", p_bad, .{}).assert_caught()
+}
+
+test "BLD2-04 conform proves MissionCasSut matches formal model on every reachable edge" {
+    let sp = verify.spec<MissionCasModel, u64, MissionCasOp>(MissionCasModel { inject_skip_cas_bug: false })
+    let space = sp.explore(.{ name: "mission_cas_space", deadlock: false })
+    let sut = MissionCasSut { version: 0 }
+    sp.conform(space, mut sut, .{ name: "mission_cas_conform" })
+}
+
+test "BLD2-04 mutation break_gate catches QEC schema-36 zero-shot LER fabrication and UCAN escalation" {
+    // Sound QEC model passes
+    let sound = verify.spec<QecHonestyModel, QecAuditState, QecAuditAct>(
+        QecHonestyModel { emit_zero_ler_bug: false }
+    ).try_explore(.{ name: "qec_sound" }).verdict
+    assert sound is verify.Proof.Proved { .. }
+
+    // Mutant emitting LER=0.0 for 0-shot proofs MUST be caught by break_gate!
+    let mutant = verify.spec<QecHonestyModel, QecAuditState, QecAuditAct>(
+        QecHonestyModel { emit_zero_ler_bug: true }
+    ).try_explore(.{ name: "qec_mutant" }).verdict
+    verify.breaks("qec_zero_shot_ler_bug", mutant, .{}).assert_caught()
+
+    // Mutant UCAN privilege escalation MUST be caught by break_gate!
+    let ucan_mutant = verify.spec<UcanModel, UcanState, UcanAction>(
+        UcanModel { inject_escalation_bug: true }
+    ).try_explore(.{ name: "ucan_mutant" }).verdict
+    verify.breaks("ucan_escalation_bug", ucan_mutant, .{}).assert_caught()
+}
+
+test "BLD2-04 ReachTracker enforces non-vacuous governance paths" {
+    let rt = verify.ReachTracker.new()
+    rt.expect(.Always, "cas_never_negative")
+    rt.expect(.Sometimes, "stale_cas_rejected")
+    rt.expect(.Sometimes, "fresh_cas_committed")
+
+    let sut = MissionCasSut { version: 0 }
+    sut.reset()
+    // Fresh CAS 0->1
+    let ok1 = try { sut.apply(MissionCasOp.CasLease { expected: 0, succeeded: true })?; true } catch { _ => false }
+    rt.sometimes("fresh_cas_committed", ok1)
+    rt.always("cas_never_negative", sut.observe() <= 10)
+    // Stale CAS expecting 0 while version is 1
+    let rej = try { sut.apply(MissionCasOp.CasLease { expected: 0, succeeded: false })?; true } catch { _ => false }
+    rt.sometimes("stale_cas_rejected", rej)
+    rt.assert_all()
+}

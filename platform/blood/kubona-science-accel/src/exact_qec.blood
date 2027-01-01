@@ -1,0 +1,126 @@
+/// Kubona Phase 10A (`BLD2-03`): Exact Zero-Rounding Rational Scientific Algebra (`pkg/rational`)
+/// & SIMD-Accelerated Roaring-Bitmap Sparse qLDPC Parity-Check Matrices (`pkg/bitmap`).
+namespace kubona_science_accel
+
+pub enum ExactError {
+    ZeroDenominator,
+    InvalidCodeParams,
+    NotSymplectic,
+}
+
+/// Exact Rule-of-Three 95% upper bound `3 / N` for zero-error Stim/QEC shot runs
+/// (zero floating-point truncation; schema-36/37 scientific honesty!).
+pub fn exact_rule_of_three(shots: u64) -> rational.Rational fails { ExactError } {
+    if shots == 0 { fail ExactError.ZeroDenominator }
+    rational.Rational.from_ratio(3i64, shots.to_i64()) catch { _ => fail ExactError.ZeroDenominator }
+}
+
+/// Exact rational chemical accuracy check: `|delta_micro_ha| <= 1600 / 1_000_000` (1.6 mHa).
+/// Uses inline zero-heap 64-bit `Rational` arithmetic with exact equality at the 1.6 mHa boundary.
+pub fn exact_within_chemical_accuracy(delta_micro_ha: i64) -> bool {
+    let abs_d = if delta_micro_ha < 0i64 { -delta_micro_ha } else { delta_micro_ha }
+    let r = rational.Rational.from_ratio(abs_d, 1000000i64) catch { _ => return false }
+    let gate = rational.Rational.from_ratio(16i64, 10000i64) catch { _ => return false }
+    r.le(gate)
+}
+
+/// Exact rational budget fraction `spent_micro_usd / ceiling_micro_usd` (zero float drift!).
+pub fn exact_budget_utilization(spent_micro_usd: u64, ceiling_micro_usd: u64) -> rational.Rational fails { ExactError } {
+    if ceiling_micro_usd == 0 { fail ExactError.ZeroDenominator }
+    rational.Rational.from_ratio(spent_micro_usd.to_i64(), ceiling_micro_usd.to_i64()) catch {
+        _ => fail ExactError.ZeroDenominator,
+    }
+}
+
+/// Sparse CSS Quantum LDPC code represented with SIMD-accelerated `bitmap.Roaring` rows.
+pub struct RoaringCssCode {
+    pub name: str,
+    pub n: u32,
+    pub k: u32,
+    pub hx_rows: Vec<bitmap.Roaring>,
+    pub hz_rows: Vec<bitmap.Roaring>,
+}
+
+/// Build the exact IBM Gross / Bravyi-Cross-Gambetta-Maslov-Rall-Yoder Bivariate Bicycle
+/// `[[72, 12, 6]]` qLDPC code (`ell = 6, m = 6`, `A = x^3 + y + y^2`, `B = y^3 + x + x^2`)
+/// directly into Roaring bitmaps!
+pub fn build_bb72_roaring_code() -> RoaringCssCode {
+    let ell: u32 = 6u32
+    let m: u32 = 6u32
+    let half: u32 = ell * m // 36
+    let hx_rows: Vec<bitmap.Roaring> = []
+    let hz_rows: Vec<bitmap.Roaring> = []
+
+    // Row index r = i * m + j over Z_ell x Z_m
+    // A(x,y) = x^3 + y + y^2 -> shifts (3,0), (0,1), (0,2)
+    // B(x,y) = y^3 + x + x^2 -> shifts (0,3), (1,0), (2,0)
+    // H_X = [ A | B ], H_Z = [ B^T | A^T ]
+    let i: u32 = 0u32
+    while i < ell {
+        let j: u32 = 0u32
+        while j < m {
+            let rx = bitmap.Roaring.new()
+            // Left block A: (i + dx, j + dy)
+            let _ = rx.insert(((i + 3u32) % ell) * m + j)
+            let _ = rx.insert(i * m + ((j + 1u32) % m))
+            let _ = rx.insert(i * m + ((j + 2u32) % m))
+            // Right block B: half + (i + dx, j + dy)
+            let _ = rx.insert(half + i * m + ((j + 3u32) % m))
+            let _ = rx.insert(half + ((i + 1u32) % ell) * m + j)
+            let _ = rx.insert(half + ((i + 2u32) % ell) * m + j)
+            hx_rows.push(move rx)
+
+            let rz = bitmap.Roaring.new()
+            // Left block B^T: (i - dx, j - dy)
+            let _ = rz.insert(i * m + ((j + m - 3u32) % m))
+            let _ = rz.insert(((i + ell - 1u32) % ell) * m + j)
+            let _ = rz.insert(((i + ell - 2u32) % ell) * m + j)
+            // Right block A^T: half + (i - dx, j - dy)
+            let _ = rz.insert(half + ((i + ell - 3u32) % ell) * m + j)
+            let _ = rz.insert(half + i * m + ((j + m - 1u32) % m))
+            let _ = rz.insert(half + i * m + ((j + m - 2u32) % m))
+            hz_rows.push(move rz)
+            j += 1u32
+        }
+        i += 1u32
+    }
+
+    RoaringCssCode {
+        name: "bivariate_bicycle_72_12_6",
+        n: 72u32,
+        k: 12u32,
+        hx_rows: move hx_rows,
+        hz_rows: move hz_rows,
+    }
+}
+
+/// Verify exact CSS symplectic commutativity `H_X * H_Z^T = 0 (mod 2)` across EVERY stabilizer pair
+/// using SIMD Roaring `intersection_count`!
+pub fn verify_css_symplectic_orthogonality(code: RoaringCssCode) -> bool {
+    let ix: u64 = 0
+    while ix < code.hx_rows.len() {
+        let iz: u64 = 0
+        while iz < code.hz_rows.len() {
+            let ov = code.hx_rows[ix].intersection_count(code.hz_rows[iz])
+            if (ov % 2) != 0 {
+                return false
+            }
+            iz += 1
+        }
+        ix += 1
+    }
+    true
+}
+
+/// Compute exact Z-syndrome (list of violated X-stabilizer indices) for a Z-error bitmap!
+pub fn compute_x_syndrome(code: RoaringCssCode, z_error: bitmap.Roaring) -> bitmap.Roaring {
+    let syn = bitmap.Roaring.new()
+    let i: u64 = 0
+    while i < code.hx_rows.len() {
+        if (code.hx_rows[i].intersection_count(z_error) % 2) != 0 {
+            let _ = syn.insert(i.to_u32())
+        }
+        i += 1
+    }
+    syn
+}

@@ -1,0 +1,29 @@
+namespace kubona_api
+
+test "BLD2-05 OTel W3C traceparent propagation and pkg/sketch KLL/HLL/CountMin telemetry" {
+    let parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+    let child = provide { std.sys.Host } {
+        record_request_span("GET /api/health", 200i64, "ev_001", parent, "")
+    }
+    assert child.starts_with("00-4bf92f3577b34da6a3ce929d0e0e4736-")
+    assert child.len() == 55
+
+    let routes: Vec<str> = [
+        "/api/health",
+        "/api/health",
+        "/api/health",
+        "/api/capabilities",
+        "/api/jobs",
+        "/api/visual/shaders/pes_manifold_3d",
+    ]
+    let lats: Vec<f64> = [0.4, 0.8, 1.2, 2.5, 4.0, 12.0]
+    let snap = summarize_telemetry_stream(routes.view_of(), lats.view_of(), 6u64)
+    assert snap.requests_observed == 6
+    assert snap.distinct_paths_est >= 3.0 && snap.distinct_paths_est <= 5.5
+    assert snap.health_freq_est >= 3
+    assert snap.p50_ms >= 0.8 && snap.p50_ms <= 2.5
+    assert snap.p99_ms >= 10.0
+
+    let js = telemetry_snapshot_json(snap)
+    assert js.contains("\"w3c_traceparent\":true") && js.contains("\"latency_kll_ms\"")
+}

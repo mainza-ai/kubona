@@ -1,0 +1,64 @@
+namespace kubona_jobs
+
+test "BLD2-01 linear SpendHoldTicket enforces ceiling, exact refund, and Q-59 outcome_unknown lock" {
+    // Ceiling overflow must fail closed (linear Result must be consumed in every arm!)
+    let over = try acquire_spend_hold("h0", "s1", 900, 200, 1000)
+    match move over {
+        .Err(.BudgetExceeded) => {},
+        .Err(_) => { assert false },
+        .Ok(tok) => { let _ = release_spend(move tok); assert false },
+    }
+
+    // Normal settle consumes linear ticket exactly once and refunds unused reserve
+    let t1 = acquire_spend_hold("h1", "s1", 100, 400, 1000) catch { _ => { assert false; return } }
+    let r1 = settle_spend(move t1, 250)
+    assert r1.status == "settled" && r1.billed_micro_usd == 250 && r1.refunded_micro_usd == 150
+
+    // Q-59 OUTCOME_UNKNOWN locks full reserved hold (0 refunded)
+    let t2 = acquire_spend_hold("h2", "s1", 350, 500, 1000) catch { _ => { assert false; return } }
+    let r2 = hold_outcome_unknown(move t2)
+    assert r2.status == "outcome_unknown_locked" && r2.billed_micro_usd == 500 && r2.refunded_micro_usd == 0
+
+    // Clean release refunds 100%
+    let t3 = acquire_spend_hold("h3", "s1", 0, 100, 1000) catch { _ => { assert false; return } }
+    let r3 = release_spend(move t3)
+    assert r3.status == "released" && r3.refunded_micro_usd == 100
+}
+
+test "BLD2-01 linear HardwareMandateToken refuses unsigned paid dispatch and allows zero-spend dry-run" {
+    let refused = try authorize_hardware_dispatch("ibm_marrakesh", false, 5000000, "short")
+    match move refused {
+        .Err(.UnsignedMandateRefused) => {},
+        .Err(_) => { assert false },
+        .Ok(tok) => { let _ = execute_authorized_hardware(move tok); assert false },
+    }
+
+    let dry = authorize_hardware_dispatch("ibm_marrakesh", true, 5000000, "") catch { _ => { assert false; return } }
+    let dry_r = execute_authorized_hardware(move dry)
+    assert dry_r.dry_run && dry_r.authorized_micro_usd == 0
+
+    let sig64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let paid = authorize_hardware_dispatch("ibm_marrakesh", false, 250000, sig64) catch { _ => { assert false; return } }
+    let paid_r = execute_authorized_hardware(move paid)
+    assert !paid_r.dry_run && paid_r.authorized_micro_usd == 250000
+}
+
+test "BLD2-01 linear MissionLeaseToken and Manuscript Draft->Verified->Signed custody typestate" {
+    let conflict = try acquire_mission_lease("m1", 2, 1)
+    match move conflict {
+        .Err(.LeaseConflict) => {},
+        .Err(_) => { assert false },
+        .Ok(tok) => { let _ = abort_mission_lease(move tok); assert false },
+    }
+
+    let lease = acquire_mission_lease("m1", 2, 2) catch { _ => { assert false; return } }
+    let committed = commit_mission_step(move lease, "deadbeef")
+    assert committed.committed && committed.committed_version == 3
+
+    let d0 = new_draft_manuscript("ms1", "Draft v1", "h1")
+    let d1 = edit_draft(move d0, "Draft v2", "h2")
+    let v = verify_draft(move d1, 0, 14) catch { _ => { assert false; return } }
+    let s = signoff_verified(move v, "Ed25519+ML-DSA-65") catch { _ => { assert false; return } }
+    let dep = stage_signed_deposit(move s)
+    assert dep.manuscript_id == "ms1" && dep.content_hash == "h2" && !dep.auto_publish
+}

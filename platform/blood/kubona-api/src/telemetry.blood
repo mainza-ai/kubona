@@ -1,0 +1,123 @@
+/// Kubona Phase 10B (`BLD2-05`): Pure-Blood OpenTelemetry W3C Trace Context (`pkg/otel`)
+/// & Probabilistic Streaming Telemetry Sketches (`pkg/sketch`: KLL quantiles, HyperLogLog
+/// distinct path/session cardinality, Count-Min route frequency).
+namespace kubona_api
+
+pub struct TelemetrySnapshot {
+    pub requests_observed: u64,
+    pub distinct_paths_est: f64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub health_freq_est: u64,
+    pub otel_spans_recorded: u64,
+    pub service_name: str,
+}
+
+/// Extract optional W3C `traceparent`/`tracestate` context, record a live OTel server span
+/// tagged with route & optional `evidence_id`, and return the outbound `traceparent` header!
+pub fn record_request_span(
+    route: str,
+    status_code: i64,
+    evidence_id: str,
+    incoming_traceparent: str,
+    incoming_tracestate: str,
+) -> str needs { std.sys.Clock, std.sys.Random } {
+    let tracer = otel.Tracer.new(otel.TracerConfig {
+        scope: otel.Scope.new("kubonad.http", "1.0.0"),
+        sampler: otel.Sampler.always_on(),
+    }) catch { _ => return "" }
+    let parent: Option<otel.TraceContext> = if incoming_traceparent.len() > 0 {
+        otel.extract_trace_context_from_str(incoming_traceparent, incoming_tracestate)
+    } else {
+        .None
+    }
+    let span = tracer.start_now(route, .Server, parent)
+    span.set_str("http.route", route)
+    span.set_int("http.response.status_code", status_code)
+    if evidence_id.len() > 0 {
+        span.set_str("kubona.evidence_id", evidence_id)
+    }
+    if status_code >= 500i64 {
+        span.set_status(.Error("http_5xx"))
+    } else {
+        span.set_status(.Ok)
+    }
+    if span.finish_now() is .Some(done) {
+        return done.context.span.to_traceparent()
+    }
+    ""
+}
+
+/// Pure-Blood streaming sketch aggregator (`Kll` latency quantiles + `HyperLogLog` distinct routes
+/// + `CountMin` route frequency) using zero FFI and bounded O(1) RAM.
+pub fn summarize_telemetry_stream(routes: [str], latencies_ms: [f64], spans_recorded: u64) -> TelemetrySnapshot {
+    let hll = sketch.HyperLogLog.new(10u8, 42u64) catch {
+        _ => return TelemetrySnapshot {
+            requests_observed: routes.len(),
+            distinct_paths_est: 0.0,
+            p50_ms: 0.0,
+            p95_ms: 0.0,
+            p99_ms: 0.0,
+            health_freq_est: 0,
+            otel_spans_recorded: spans_recorded,
+            service_name: "kubonad-blood",
+        },
+    }
+    let cm = sketch.CountMin.with_dimensions(256u64, 4u64, 42u64) catch {
+        _ => return TelemetrySnapshot {
+            requests_observed: routes.len(),
+            distinct_paths_est: 0.0,
+            p50_ms: 0.0,
+            p95_ms: 0.0,
+            p99_ms: 0.0,
+            health_freq_est: 0,
+            otel_spans_recorded: spans_recorded,
+            service_name: "kubonad-blood",
+        },
+    }
+    let kll = sketch.Kll.new(200u16, 42u64) catch {
+        _ => return TelemetrySnapshot {
+            requests_observed: routes.len(),
+            distinct_paths_est: 0.0,
+            p50_ms: 0.0,
+            p95_ms: 0.0,
+            p99_ms: 0.0,
+            health_freq_est: 0,
+            otel_spans_recorded: spans_recorded,
+            service_name: "kubonad-blood",
+        },
+    }
+
+    let i: u64 = 0
+    while i < routes.len() {
+        hll.add_bytes(routes[i])
+        cm.add_conservative_bytes(routes[i], 1u64)
+        i += 1
+    }
+    let j: u64 = 0
+    while j < latencies_ms.len() {
+        let _ = try kll.add(latencies_ms[j])
+        j += 1
+    }
+
+    let view = kll.sorted_view()
+    let p50 = view.quantile(0.50) catch { _ => 0.0 }
+    let p95 = view.quantile(0.95) catch { _ => 0.0 }
+    let p99 = view.quantile(0.99) catch { _ => 0.0 }
+
+    TelemetrySnapshot {
+        requests_observed: routes.len(),
+        distinct_paths_est: hll.estimate(),
+        p50_ms: p50,
+        p95_ms: p95,
+        p99_ms: p99,
+        health_freq_est: cm.estimate_bytes("/api/health"),
+        otel_spans_recorded: spans_recorded,
+        service_name: "kubonad-blood",
+    }
+}
+
+pub fn telemetry_snapshot_json(snap: TelemetrySnapshot) -> str {
+    "{\"ok\":true,\"engine\":\"kubonad-blood\",\"otel\":{\"service_name\":\"${snap.service_name}\",\"w3c_traceparent\":true,\"spans_recorded\":${snap.otel_spans_recorded}},\"sketches\":{\"requests_observed\":${snap.requests_observed},\"distinct_paths_hll\":${snap.distinct_paths_est},\"latency_kll_ms\":{\"p50\":${snap.p50_ms},\"p95\":${snap.p95_ms},\"p99\":${snap.p99_ms}},\"health_route_count_min\":${snap.health_freq_est}}}"
+}

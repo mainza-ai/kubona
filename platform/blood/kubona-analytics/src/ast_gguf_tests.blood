@@ -1,0 +1,57 @@
+namespace kubona_analytics
+
+priv fn push_u32_le(mut out: Vec<u8>, v: u32) {
+    out.push((v & 0xFFu32).to_u8())
+    out.push(((v >> 8u32) & 0xFFu32).to_u8())
+    out.push(((v >> 16u32) & 0xFFu32).to_u8())
+    out.push(((v >> 24u32) & 0xFFu32).to_u8())
+}
+
+priv fn push_u64_le(mut out: Vec<u8>, v: u64) {
+    let i: u64 = 0
+    while i < 8 {
+        out.push(((v >> (i * 8)) & 0xFFu64).to_u8())
+        i += 1
+    }
+}
+
+priv fn build_minimal_gguf_v3() -> Vec<u8> {
+    let out: Vec<u8> = []
+    // Magic "GGUF" (0x46554747), version 3, tensor_count 0, kv_count 0
+    push_u32_le(mut out, gguf.MAGIC_LE)
+    push_u32_le(mut out, 3u32)
+    push_u64_le(mut out, 0u64)
+    push_u64_le(mut out, 0u64)
+    // Pad to 32-byte alignment
+    while out.len() < 32 { out.push(0u8) }
+    out
+}
+
+@budget(max_heap_allocs: 0)
+priv fn zero_alloc_probe(buf: [u8]) -> bool {
+    inspect_gguf_status_zero_alloc(buf, buf.len()) == gguf.Status.Ok
+}
+
+test "BLD2-06 zero-copy GGUF v3 header validation with zero-heap budget and bad-magic refusal" {
+    let valid_buf = build_minimal_gguf_v3()
+    assert zero_alloc_probe(valid_buf.view_of())
+
+    let rep = inspect_gguf_header(valid_buf.view_of(), valid_buf.len())
+    assert rep.valid && rep.version == 3u32 && rep.tensor_count == 0 && rep.alignment == 32
+
+    let bad: Vec<u8> = [0x00u8, 0x01u8, 0x02u8, 0x03u8, 0x04u8, 0x05u8, 0x06u8, 0x07u8]
+    let bad_rep = inspect_gguf_header(bad.view_of(), bad.len())
+    assert !bad_rep.valid
+}
+
+test "BLD2-06 pkg/syntax lexical lint distinguishes comments from active code and detects brace imbalance" {
+    let clean_code = "// in_vivo_validated is only mentioned in a comment\nfn run() { let x = 42; }\n"
+    let r1 = lint_scientific_code("rust", clean_code)
+    assert r1.lines >= 2 && r1.comment_count >= 1 && r1.keyword_count >= 2 && r1.number_count >= 1
+    assert !r1.has_unbalanced_braces && !r1.wet_lab_overclaim_outside_comments
+
+    let bad_code = "fn claim() {\n  let flag = in_vivo_validated;\n"
+    let r2 = lint_scientific_code("rust", bad_code)
+    assert r2.has_unbalanced_braces && r2.brace_balance == 1i64
+    assert r2.wet_lab_overclaim_outside_comments && r2.warnings.len() >= 2
+}

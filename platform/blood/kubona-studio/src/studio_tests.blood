@@ -30,4 +30,17 @@ test "VIS-07 kubona-studio lays out headless GPU scene and handles shader + guar
         _ => { assert false; return }
     }
     assert proof.png.len() > 64 && proof.evidence_id.starts_with("ev_")
+
+    // VIS3-04: Run Blood `pkg/ui/inspect` layout caliper linter over the live stepped scene
+    let findings = ui.lint_layout(scene, ui.LayoutLintConfig {})
+    let blocking: u64 = 0
+    let fi: u64 = 0
+    while fi < findings.len() {
+        let r = findings[fi].rule
+        if r is ui.LayoutRule.ZeroSizeInteractive || r is ui.LayoutRule.SiblingOverlap || r is ui.LayoutRule.TextBelow6pt || r is ui.LayoutRule.DuplicateSiblingKey {
+            blocking += 1
+        }
+        fi += 1
+    }
+    assert blocking == 0
 }

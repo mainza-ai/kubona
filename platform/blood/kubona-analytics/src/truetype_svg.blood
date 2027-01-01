@@ -1,0 +1,231 @@
+/// Kubona Phase 11 (`VIS3-02`): TrueType Vector Glyph Outliner (`pkg/text/font`).
+/// Parses real SIL OFL TrueType fonts (`LiberationSans-Regular.ttf`) in pure safe Blood
+/// (`caps: []`, zero FFI, zero unsafe) and emits exact filled quadratic Bezier `Q` SVG
+/// `<path d="M...Q...Z" fill="..."/>` typography for publication-grade 600-DPI charts.
+namespace kubona_analytics
+
+struct SvgBezierSink {
+    pub out: std.bytes.Bytes,
+    pub origin_x: f64,
+    pub origin_y: f64,
+    pub scale: f64,
+    pub commands: u64,
+}
+
+impl text.font.OutlineSink for SvgBezierSink {
+    fn move_to(mut sink: Self, x: f32, y: f32) {
+        let sx = sink.origin_x + x.to_f64() * sink.scale
+        let sy = sink.origin_y - y.to_f64() * sink.scale
+        sink.out.push_str("M${sx} ${sy} ")
+        sink.commands += 1
+    }
+    fn line_to(mut sink: Self, x: f32, y: f32) {
+        let sx = sink.origin_x + x.to_f64() * sink.scale
+        let sy = sink.origin_y - y.to_f64() * sink.scale
+        sink.out.push_str("L${sx} ${sy} ")
+        sink.commands += 1
+    }
+    fn quad_to(mut sink: Self, cx: f32, cy: f32, x: f32, y: f32) {
+        let scx = sink.origin_x + cx.to_f64() * sink.scale
+        let scy = sink.origin_y - cy.to_f64() * sink.scale
+        let sx = sink.origin_x + x.to_f64() * sink.scale
+        let sy = sink.origin_y - y.to_f64() * sink.scale
+        sink.out.push_str("Q${scx} ${scy} ${sx} ${sy} ")
+        sink.commands += 1
+    }
+    fn cubic_to(mut sink: Self, c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32) {
+        let s1x = sink.origin_x + c1x.to_f64() * sink.scale
+        let s1y = sink.origin_y - c1y.to_f64() * sink.scale
+        let s2x = sink.origin_x + c2x.to_f64() * sink.scale
+        let s2y = sink.origin_y - c2y.to_f64() * sink.scale
+        let sx = sink.origin_x + x.to_f64() * sink.scale
+        let sy = sink.origin_y - y.to_f64() * sink.scale
+        sink.out.push_str("C${s1x} ${s1y} ${s2x} ${s2y} ${sx} ${sy} ")
+        sink.commands += 1
+    }
+    fn close(mut sink: Self) {
+        sink.out.push_str("Z ")
+        sink.commands += 1
+    }
+}
+
+/// Measure horizontal advance width of an ASCII string using exact TrueType `hmtx` metrics.
+pub fn measure_ttf_width(face: text.font.Face, text: str, font_px: f64) -> f64 {
+    let upem = face.metrics().units_per_em.to_f64()
+    if upem <= 0.0 { return measure_vector_text_width(text, font_px) }
+    let scale = font_px / upem
+    let w: f64 = 0.0
+    let i: u64 = 0
+    while i < text.len() {
+        let cp = text.byte(i).to_u32()
+        if face.glyph_id(cp) is .Some(gid) {
+            let adv = face.advance_width(gid)
+            if adv > 0u16 {
+                w += adv.to_f64() * scale
+            } else {
+                w += font_px * 0.55
+            }
+        } else {
+            w += font_px * 0.55
+        }
+        i += 1
+    }
+    w
+}
+
+/// Emit filled quadratic-Bezier TrueType vector glyphs for `text` at `(x, y_baseline)`.
+pub fn push_ttf_text_svg(
+    mut out: std.bytes.Bytes,
+    face: text.font.Face,
+    mut scratch: text.font.Scratch,
+    text: str,
+    x: f64,
+    y_baseline: f64,
+    font_px: f64,
+    fill_hex: str,
+) -> u64 {
+    let upem = face.metrics().units_per_em.to_f64()
+    if upem <= 0.0 {
+        push_svg_vector_text(mut out, text, x, y_baseline - font_px, font_px, fill_hex, false)
+        return 0
+    }
+    let scale = font_px / upem
+    let sink = SvgBezierSink {
+        out: std.bytes.Bytes.with_capacity(text.len() * 64),
+        origin_x: x,
+        origin_y: y_baseline,
+        scale,
+        commands: 0,
+    }
+    let i: u64 = 0
+    while i < text.len() {
+        let cp = text.byte(i).to_u32()
+        if face.glyph_id(cp) is .Some(gid) {
+            let _ = try face.outline_into(gid, mut scratch, mut sink)
+            let adv = face.advance_width(gid)
+            if adv > 0u16 {
+                sink.origin_x += adv.to_f64() * scale
+            } else {
+                sink.origin_x += font_px * 0.55
+            }
+        } else {
+            sink.origin_x += font_px * 0.55
+        }
+        i += 1
+    }
+    if sink.commands > 0 {
+        let d = sink.out.to_str() ?? ""
+        out.push_str("<path d=\"${d}\" fill=\"${fill_hex}\" fill-rule=\"nonzero\"/>\n")
+    }
+    sink.commands
+}
+
+/// Render a publication-grade 600-DPI Energy Benchmark SVG using real TrueType `pkg/text/font`
+/// quadratic Bezier outlines (zero Chromium, zero runtime font rasterizer FFI!).
+pub fn render_truetype_energy_chart_svg(font_bytes: [u8], bars: [EnergyBarDatum], dark: bool) -> str {
+    let face = text.font.Face.from_bytes(font_bytes) catch {
+        _ => return render_energy_benchmark_svg(bars, dark),
+    }
+    let scratch = text.font.Scratch.new()
+    let bg = if dark { "#090c13" } else { "#ffffff" }
+    let fg = if dark { "#e2e8f0" } else { "#0f172a" }
+    let muted = if dark { "#94a3b8" } else { "#475569" }
+    let grid = if dark { "#1e293b" } else { "#e2e8f0" }
+    let bar_fill = if dark { "#38bdf8" } else { "#1d4ed8" }
+    let bar_pass = if dark { "#22c55e" } else { "#15803d" }
+    let acc_red = "#ef4444"
+
+    let out = std.bytes.Bytes.new()
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1160\" height=\"500\" viewBox=\"0 0 1160 500\">\n")
+    out.push_str("<rect width=\"1160\" height=\"500\" fill=\"${bg}\"/>\n")
+
+    let title = "Kubona Frontier Chemistry Benchmark (TrueType Vector Outlines)"
+    let tw = measure_ttf_width(face, title, 22.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, title, 580.0 - tw * 0.5, 36.0, 22.0, fg)
+    let sub = "Measured |E - E_FCI| (mHa, log10 scale) with 95% CI vs 1.6 mHa Chemical Accuracy Gate"
+    let sw = measure_ttf_width(face, sub, 13.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, sub, 580.0 - sw * 0.5, 58.0, 13.0, muted)
+
+    let px0: f64 = 115.0
+    let px1: f64 = 1100.0
+    let py0: f64 = 84.0
+    let py1: f64 = 395.0
+    let lo_l: f64 = -1.5
+    let hi_l: f64 = 2.6 // up to 400 mHa for stretched N2 RHF breakdown!
+
+    let ticks: [f64; 4] = [0.1, 1.0, 10.0, 100.0]
+    let tlabels: [str; 4] = ["0.1 mHa", "1.0 mHa", "10 mHa", "100 mHa"]
+    let ti: u64 = 0
+    while ti < 4 {
+        let lv = log10_clamped(ticks[ti], 0.03, 400.0)
+        let yy = py1 - ((lv - lo_l) / (hi_l - lo_l)) * (py1 - py0)
+        out.push_str("<line x1=\"${px0}\" y1=\"${yy}\" x2=\"${px1}\" y2=\"${yy}\" stroke=\"${grid}\" stroke-width=\"1\"/>\n")
+        let lw = measure_ttf_width(face, tlabels[ti], 12.0)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, tlabels[ti], px0 - lw - 10.0, yy + 4.0, 12.0, muted)
+        ti += 1
+    }
+
+    out.push_str("<line x1=\"${px0}\" y1=\"${py0}\" x2=\"${px0}\" y2=\"${py1}\" stroke=\"${fg}\" stroke-width=\"1.6\"/>\n")
+    out.push_str("<line x1=\"${px0}\" y1=\"${py1}\" x2=\"${px1}\" y2=\"${py1}\" stroke=\"${fg}\" stroke-width=\"1.6\"/>\n")
+
+    // 1.6 mHa chemical accuracy dashed gate line
+    let l16 = log10_clamped(1.6, 0.03, 400.0)
+    let y16 = py1 - ((l16 - lo_l) / (hi_l - lo_l)) * (py1 - py0)
+    let dx: f64 = px0
+    while dx < px1 {
+        let x2 = if dx + 10.0 > px1 { px1 } else { dx + 10.0 }
+        out.push_str("<line x1=\"${dx}\" y1=\"${y16}\" x2=\"${x2}\" y2=\"${y16}\" stroke=\"${acc_red}\" stroke-width=\"2.0\"/>\n")
+        dx += 16.0
+    }
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, "1.6 mHa Chemical Accuracy Gate", px1 - 210.0, y16 - 7.0, 12.0, acc_red)
+
+    let n = bars.len()
+    if n > 0 {
+        let slot = (px1 - px0) / n.to_f64()
+        let bw = if slot * 0.56 > 88.0 { 88.0 } else { slot * 0.56 }
+        let i: u64 = 0
+        while i < n {
+            let b = bars[i]
+            let cx = px0 + (i.to_f64() + 0.5) * slot
+            let lv = log10_clamped(b.delta_mha, 0.03, 400.0)
+            let by = py1 - ((lv - lo_l) / (hi_l - lo_l)) * (py1 - py0)
+            let bh = py1 - by
+            let fill = if b.delta_mha <= 1.6 { bar_pass } else { bar_fill }
+            out.push_str("<rect x=\"${cx - bw * 0.5}\" y=\"${by}\" width=\"${bw}\" height=\"${bh}\" rx=\"4\" fill=\"${fill}\" opacity=\"0.92\"/>\n")
+            let label_top = by
+            if b.ci95_mha > 0.0 {
+                let hi_v = b.delta_mha + b.ci95_mha
+                let lo_v = if b.delta_mha > b.ci95_mha { b.delta_mha - b.ci95_mha } else { 0.032 }
+                let y_hi = py1 - ((log10_clamped(hi_v, 0.03, 400.0) - lo_l) / (hi_l - lo_l)) * (py1 - py0)
+                let y_lo = py1 - ((log10_clamped(lo_v, 0.03, 400.0) - lo_l) / (hi_l - lo_l)) * (py1 - py0)
+                if y_hi < label_top { label_top = y_hi }
+                out.push_str("<line x1=\"${cx}\" y1=\"${y_hi}\" x2=\"${cx}\" y2=\"${y_lo}\" stroke=\"${fg}\" stroke-width=\"1.8\"/>\n")
+                out.push_str("<line x1=\"${cx - 6.0}\" y1=\"${y_hi}\" x2=\"${cx + 6.0}\" y2=\"${y_hi}\" stroke=\"${fg}\" stroke-width=\"1.8\"/>\n")
+                out.push_str("<line x1=\"${cx - 6.0}\" y1=\"${y_lo}\" x2=\"${cx + 6.0}\" y2=\"${y_lo}\" stroke=\"${fg}\" stroke-width=\"1.8\"/>\n")
+            }
+            let val_s = "${fmt2(b.delta_mha)} mHa"
+            let vw = measure_ttf_width(face, val_s, 11.5)
+            let _ = push_ttf_text_svg(mut out, face, mut scratch, val_s, cx - vw * 0.5, label_top - 8.0, 11.5, fg)
+            let lbl_w = measure_ttf_width(face, b.label, 12.0)
+            let _ = push_ttf_text_svg(mut out, face, mut scratch, b.label, cx - lbl_w * 0.5, py1 + 24.0, 12.0, fg)
+            i += 1
+        }
+    }
+
+    let foot = "Pure-Blood pkg/text/font (LiberationSans SIL OFL) + pkg/svg analytic rasterizer | Zero Chromium"
+    let fw = measure_ttf_width(face, foot, 11.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, foot, 580.0 - fw * 0.5, 476.0, 11.0, muted)
+    out.push_str("</svg>\n")
+    out.to_str() ?? ""
+}
+
+pub fn render_truetype_energy_chart_png(
+    font_bytes: [u8],
+    bars: [EnergyBarDatum],
+    width: u32,
+    dark: bool,
+) -> Vec<u8> fails { FigureError } {
+    let svg_s = render_truetype_energy_chart_svg(font_bytes, bars, dark)
+    let h = ((width.to_u64() * 500) / 1160).to_u32()
+    rasterize_svg_to_png(svg_s, width, h, dark)?
+}

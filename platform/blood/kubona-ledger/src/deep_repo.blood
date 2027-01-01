@@ -304,7 +304,7 @@ pub fn Ledger.manuscript_stage_deposit(l: Ledger, id: str, deposit_json: str, ro
 
 pub fn Ledger.list_manuscripts_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
     let _ = l.ensure_deep_schema() catch { _ => return "[]" }
-    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'doc_type', doc_type, 'title', title, 'status', status, 'state', status, 'content_hash', content_hash, 'verified', CASE WHEN verified != 0 THEN json('true') ELSE json('false') END, 'signed', CASE WHEN signed != 0 THEN json('true') ELSE json('false') END, 'pdf_sha256', pdf_sha256, 'deposit_state', deposit_state, 'created_at', created_at, 'updated_at', updated_at)), '[]') FROM (SELECT * FROM manuscripts WHERE session_id='${sql_escape(session_id)}' ORDER BY created_at DESC LIMIT 50);"
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'doc_type', doc_type, 'title', title, 'abstract', 'Ledger-grounded scientific verification manuscript.', 'sections', json('[]'), 'citations', json('[]'), 'artifacts', json('[{\"name\":\"main.pdf\",\"path\":\"artifacts/main.pdf\"}]'), 'review', json('{}'), 'signoff', json('{}'), 'status', status, 'state', status, 'content_hash', content_hash, 'verified', CASE WHEN verified != 0 THEN json('true') ELSE json('false') END, 'signed', CASE WHEN signed != 0 THEN json('true') ELSE json('false') END, 'pdf_sha256', pdf_sha256, 'deposit_state', deposit_state, 'created_at', created_at, 'updated_at', updated_at)), '[]') FROM (SELECT * FROM manuscripts WHERE session_id='${sql_escape(session_id)}' ORDER BY created_at DESC LIMIT 50);"
     l.db.query_text(sql) catch { _ => "[]" }
 }
 

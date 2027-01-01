@@ -10,6 +10,7 @@ import {
   fetchBloodShaderWgsl,
   fetchBloodVisualScene,
   hasWebGpuSupport,
+  probeBloodVisualCapability,
   renderBloodPublicationChart,
   renderBloodShaderPng,
   subscribeBloodVisualScene,
@@ -68,8 +69,9 @@ export default function BloodShaderViewport({
   const [focusRes, setFocusRes] = useState<number>(initialParams?.focus_res ?? 45);
   const [chartKind, setChartKind] = useState<KubonaChartKind>('energy_benchmark');
 
-  const [renderMode, setRenderMode] = useState<'loading' | 'webgpu' | 'cpu_png' | 'error'>('loading');
+  const [renderMode, setRenderMode] = useState<'loading' | 'webgpu' | 'cpu_png' | 'unavailable' | 'error'>('loading');
   const [fps, setFps] = useState<number>(0);
+  const [lumaStd, setLumaStd] = useState<number | null>(null);
   const [wgslLen, setWgslLen] = useState<number>(0);
   const [evidenceId, setEvidenceId] = useState<string>('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -108,11 +110,18 @@ export default function BloodShaderViewport({
     let cancelled = false;
     gpuSessionRef.current?.destroy();
     gpuSessionRef.current = null;
-    setRenderMode('loading');
-    setStatus(`Compiling Blood WGSL (${shaderId})…`);
 
     const boot = async () => {
       try {
+        const supported = await probeBloodVisualCapability();
+        if (cancelled) return;
+        if (!supported) {
+          setRenderMode('unavailable');
+          setStatus('Blood visual kernel inactive on this daemon (enable kubonad-blood)');
+          return;
+        }
+        setRenderMode('loading');
+        setStatus(`Compiling Blood WGSL (${shaderId})…`);
         const [wgsl, controls, snap] = await Promise.all([
           fetchBloodShaderWgsl(shaderId),
           fetchBloodShaderControls(shaderId),
@@ -149,14 +158,24 @@ export default function BloodShaderViewport({
             return;
           }
           if (session) {
-            gpuSessionRef.current = session;
-            setRenderMode('webgpu');
-            setStatus(`Live WebGPU pipeline active (${shaderId} · ${wgsl.length} B WGSL · drag to orbit)`);
-            return;
+            const stats = await session.measureFrame();
+            if (cancelled) {
+              session.destroy();
+              return;
+            }
+            if (!stats.blank) {
+              gpuSessionRef.current = session;
+              setLumaStd(Math.round(stats.std * 10) / 10);
+              setRenderMode('webgpu');
+              setStatus(`Live WebGPU pipeline active (${shaderId} · ${wgsl.length} B WGSL · drag to orbit)`);
+              return;
+            }
+            // Blank headless WebGPU adapter detected: cleanly dispose & fall back to bit-identical CPU PNG
+            session.destroy();
           }
         }
 
-        // Automatic bit-identical CPU PNG fallback when WebGPU adapter is unavailable
+        // Automatic bit-identical CPU PNG fallback when WebGPU adapter is unavailable or headless-blank
         const rendered = await renderBloodShaderPng(shaderId, compact ? 420 : 640, compact ? 260 : 380, 0.35);
         if (cancelled) return;
         const url = URL.createObjectURL(rendered.blob);
@@ -185,25 +204,33 @@ export default function BloodShaderViewport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shaderId, webgpuCapable, compact]);
 
-  // Live MCP `bleed`-style SSE scene synchronization
+  // Live MCP `bleed`-style SSE scene synchronization (only when daemon advertises blood_visual)
   useEffect(() => {
-    const unsubscribe = subscribeBloodVisualScene((nextScene) => {
-      setScene(nextScene);
-      if (Number.isFinite(nextScene.bond_distance) && nextScene.bond_distance > 0) {
-        setBondDistance(nextScene.bond_distance);
-        applyUniform('bond_distance', nextScene.bond_distance);
-      }
-      if (Number.isFinite(nextScene.kappa) && nextScene.kappa >= 0) {
-        setKappa(nextScene.kappa);
-        applyUniform('kappa', nextScene.kappa);
-      }
-      if (Array.isArray(nextScene.focused_residues) && nextScene.focused_residues.length > 0) {
-        const res = nextScene.focused_residues[0];
-        setFocusRes(res);
-        applyUniform('focus_res', res);
-      }
+    let active = true;
+    let unsubscribe: (() => void) | null = null;
+    void probeBloodVisualCapability().then((supported) => {
+      if (!active || !supported) return;
+      unsubscribe = subscribeBloodVisualScene((nextScene) => {
+        setScene(nextScene);
+        if (Number.isFinite(nextScene.bond_distance) && nextScene.bond_distance > 0) {
+          setBondDistance(nextScene.bond_distance);
+          applyUniform('bond_distance', nextScene.bond_distance);
+        }
+        if (Number.isFinite(nextScene.kappa) && nextScene.kappa >= 0) {
+          setKappa(nextScene.kappa);
+          applyUniform('kappa', nextScene.kappa);
+        }
+        if (Array.isArray(nextScene.focused_residues) && nextScene.focused_residues.length > 0) {
+          const res = nextScene.focused_residues[0];
+          setFocusRes(res);
+          applyUniform('focus_res', res);
+        }
+      });
     });
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, [applyUniform]);
 
   // Sync external hosting surface parameters into live WebGPU uniforms
@@ -336,7 +363,6 @@ export default function BloodShaderViewport({
     <div
       className="space-y-3 rounded-card border border-border bg-field p-3 text-caption"
       data-testid="blood-shader-viewport"
-      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto none auto 380px' }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -440,12 +466,14 @@ export default function BloodShaderViewport({
           width={compact ? 520 : 640}
           height={compact ? 300 : 380}
           data-testid="blood-webgpu-canvas"
+          data-render-mode={renderMode}
+          data-webgpu-luma-std={lumaStd !== null ? String(lumaStd) : ''}
           aria-label={`Interactive Blood WebGPU viewport rendering ${shaderId}`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onWheel={onWheel}
-          className={`block w-full cursor-grab active:cursor-grabbing ${renderMode === 'cpu_png' ? 'hidden' : ''}`}
+          className={`block w-full cursor-grab active:cursor-grabbing ${renderMode === 'cpu_png' || renderMode === 'unavailable' ? 'hidden' : ''}`}
         />
         {renderMode === 'cpu_png' && previewUrl && (
           // eslint-disable-next-line @next/next/no-img-element

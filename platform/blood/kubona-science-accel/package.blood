@@ -1,0 +1,16 @@
+/// Kubona Phase 10A (`BLD2-02` & `BLD2-03`): Multi-Threaded Native Scientific Acceleration
+/// & Exact Rational / Roaring-Bitmap qLDPC Algebra.
+/// Pure safe Blood (zero FFI, zero unsafe) leveraging Blood's `pkg/blas`, `pkg/kmeans`,
+/// `pkg/rational`, `pkg/bitmap`, and `std.tasks.PoolTasks` work-stealing scheduler.
+Package {
+    name: "kubona_science_accel"
+    src: "src"
+    caps: [.Scheduler]
+    deps: [
+        Dep { name: "blas", source: .Blood },
+        Dep { name: "kmeans", source: .Blood, caps: [.Scheduler] },
+        Dep { name: "rational", source: .Blood },
+        Dep { name: "bitmap", source: .Blood },
+        Dep { name: "kubona_bioalign_core" },
+    ]
+}

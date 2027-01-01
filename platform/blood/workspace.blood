@@ -26,6 +26,7 @@ Workspace {
         "kubona-qir-cli",
         "kubona-bioalign-core",
         "kubona-bioalign-cli",
+        "kubona-science-accel",
         "kubona-verify",
         "kubona-analytics",
         "kubona-visual",

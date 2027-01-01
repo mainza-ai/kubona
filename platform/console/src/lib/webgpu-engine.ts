@@ -13,6 +13,7 @@ export interface BloodShaderControlParam {
   offset: number;
   control: string;
   label?: string;
+  lanes?: number[];
   value?: unknown;
   default?: unknown;
   min?: number;
@@ -30,29 +31,30 @@ export interface BloodShaderControlsManifest {
   params: BloodShaderControlParam[];
 }
 
+export interface WebGpuFrameStats {
+  mean: number;
+  std: number;
+  nonZeroRatio: number;
+  blank: boolean;
+}
+
 export interface WebGpuLiveSession {
   setParam: (key: string, value: number | string | number[]) => void;
   getFps: () => number;
   isWebGpuActive: () => boolean;
+  measureFrame: () => Promise<WebGpuFrameStats>;
   destroy: () => void;
 }
 
 // Minimal structural WebGPU types (avoids adding @webgpu/types dependency to bundle/tsconfig)
-interface MinimalGpuDevice {
-  createShaderModule: (desc: { code: string }) => unknown;
-  createBuffer: (desc: { size: number; usage: number }) => MinimalGpuBuffer;
-  createRenderPipeline: (desc: unknown) => MinimalGpuPipeline;
-  createBindGroup: (desc: unknown) => unknown;
-  createCommandEncoder: () => MinimalGpuEncoder;
-  queue: {
-    writeBuffer: (buf: MinimalGpuBuffer, offset: number, data: ArrayBuffer | ArrayBufferView) => void;
-    submit: (cmds: unknown[]) => void;
-  };
-  pushErrorScope?: (filter: string) => void;
-  popErrorScope?: () => Promise<unknown>;
+interface MinimalGpuBuffer {
+  mapAsync?: (mode: number) => Promise<void>;
+  getMappedRange?: () => ArrayBuffer;
+  unmap?: () => void;
   destroy?: () => void;
 }
-interface MinimalGpuBuffer {
+interface MinimalGpuTexture {
+  createView: () => unknown;
   destroy?: () => void;
 }
 interface MinimalGpuPipeline {
@@ -65,19 +67,47 @@ interface MinimalGpuEncoder {
     draw: (vertexCount: number, instanceCount: number, firstVertex: number, firstInstance: number) => void;
     end: () => void;
   };
+  copyTextureToBuffer?: (
+    src: { texture: MinimalGpuTexture },
+    dst: { buffer: MinimalGpuBuffer; bytesPerRow: number },
+    size: { width: number; height: number },
+  ) => void;
   finish: () => unknown;
 }
 interface MinimalGpuContext {
   configure: (desc: { device: MinimalGpuDevice; format: string; alphaMode: string }) => void;
-  getCurrentTexture: () => { createView: () => unknown };
+  getCurrentTexture: () => MinimalGpuTexture;
+}
+interface MinimalGpuDevice {
+  createShaderModule: (desc: { code: string }) => unknown;
+  createBuffer: (desc: { size: number; usage: number }) => MinimalGpuBuffer;
+  createTexture?: (desc: {
+    size: { width: number; height: number };
+    format: string;
+    usage: number;
+  }) => MinimalGpuTexture;
+  createRenderPipeline: (desc: unknown) => MinimalGpuPipeline;
+  createBindGroup: (desc: unknown) => unknown;
+  createCommandEncoder: () => MinimalGpuEncoder;
+  queue: {
+    writeBuffer: (buf: MinimalGpuBuffer, offset: number, data: ArrayBuffer | ArrayBufferView) => void;
+    submit: (cmds: unknown[]) => void;
+  };
+  pushErrorScope?: (filter: string) => void;
+  popErrorScope?: () => Promise<unknown>;
+  destroy?: () => void;
 }
 interface MinimalNavigatorGpu {
   requestAdapter: () => Promise<{ requestDevice: () => Promise<MinimalGpuDevice> } | null>;
   getPreferredCanvasFormat: () => string;
 }
 
-const GPU_BUFFER_USAGE_UNIFORM = 0x0040;
+const GPU_BUFFER_USAGE_MAP_READ = 0x0001;
 const GPU_BUFFER_USAGE_COPY_DST = 0x0008;
+const GPU_BUFFER_USAGE_UNIFORM = 0x0040;
+const GPU_TEXTURE_USAGE_COPY_SRC = 0x0001;
+const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x0010;
+const GPU_MAP_MODE_READ = 0x0001;
 
 function parseColorRgb(val: unknown): [number, number, number] {
   if (Array.isArray(val) && val.length >= 3) {
@@ -105,15 +135,23 @@ export function packParamsUniformBuffer(
   const bytes = new Uint8Array(byteSize);
   const view = new DataView(bytes.buffer);
   for (const p of manifest.params) {
-    const raw = overrides[p.key] !== undefined ? overrides[p.key] : (p.value !== undefined ? p.value : p.default);
+    const hasOverride = overrides[p.key] !== undefined;
+    const raw = hasOverride
+      ? overrides[p.key]
+      : (Array.isArray(p.lanes) && p.lanes.length > 0
+          ? (p.lanes.length === 1 ? p.lanes[0] : p.lanes)
+          : (p.value !== undefined ? p.value : p.default));
     const off = p.offset;
     if (off < 0 || off + 4 > byteSize) continue;
     if (p.type === 'f32') {
-      view.setFloat32(off, Number(raw) || 0, true);
+      const v = Array.isArray(raw) ? Number(raw[0]) : Number(raw);
+      view.setFloat32(off, Number.isFinite(v) ? v : 0, true);
     } else if (p.type === 'u32') {
-      view.setUint32(off, Math.max(0, Math.round(Number(raw) || 0)), true);
+      const v = Array.isArray(raw) ? Number(raw[0]) : Number(raw);
+      view.setUint32(off, Math.max(0, Math.round(Number.isFinite(v) ? v : 0)), true);
     } else if (p.type === 'i32') {
-      view.setInt32(off, Math.round(Number(raw) || 0), true);
+      const v = Array.isArray(raw) ? Number(raw[0]) : Number(raw);
+      view.setInt32(off, Math.round(Number.isFinite(v) ? v : 0), true);
     } else if (p.type === 'vec2f' && off + 8 <= byteSize) {
       const arr = Array.isArray(raw) ? raw : [0, 0];
       view.setFloat32(off, Number(arr[0]) || 0, true);
@@ -154,14 +192,15 @@ export async function startBloodWebGpuCanvas(
     if (!ctx) return null;
 
     const format = gpu.getPreferredCanvasFormat();
-    ctx.configure({ device, format, alphaMode: 'opaque' });
+    const usePm = wgsl.includes('fn shader_fs_pm');
+    ctx.configure({ device, format, alphaMode: usePm ? 'premultiplied' : 'opaque' });
 
     device.pushErrorScope?.('validation');
     const shaderModule = device.createShaderModule({ code: wgsl });
     const pipeline = device.createRenderPipeline({
       layout: 'auto',
       vertex: { module: shaderModule, entryPoint: 'shader_vs' },
-      fragment: { module: shaderModule, entryPoint: 'shader_fs', targets: [{ format }] },
+      fragment: { module: shaderModule, entryPoint: usePm ? 'shader_fs_pm' : 'shader_fs', targets: [{ format }] },
       primitive: { topology: 'triangle-list' },
     });
     const validationErr = device.popErrorScope ? await device.popErrorScope() : null;
@@ -255,9 +294,8 @@ export async function startBloodWebGpuCanvas(
       io.observe(hostEl);
     }
 
-    const tick = (nowMs: number) => {
-      rafId = 0;
-      if (stopped || paused) return;
+    const renderOnce = (nowMs: number) => {
+      if (stopped) return;
       const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
       frameData[0] = canvas.width;
       frameData[1] = canvas.height;
@@ -285,6 +323,12 @@ export async function startBloodWebGpuCanvas(
       pass.draw(3, 1, 0, 0);
       pass.end();
       device.queue.submit([encoder.finish()]);
+    };
+
+    const tick = (nowMs: number) => {
+      rafId = 0;
+      if (stopped || paused) return;
+      renderOnce(nowMs);
 
       fpsFrames += 1;
       if (nowMs - fpsWindowStart >= 500) {
@@ -295,16 +339,94 @@ export async function startBloodWebGpuCanvas(
       }
       scheduleTick();
     };
+    renderOnce(performance.now());
     scheduleTick();
+
+    const measureFrame = async (): Promise<WebGpuFrameStats> => {
+      if (stopped || !device.createTexture) {
+        return { mean: 0, std: 0, nonZeroRatio: 0, blank: true };
+      }
+      const w = 64;
+      const h = 40;
+      const bytesPerRow = 256; // 64 * 4 = 256 (aligned to 256 bytes!)
+      const tex = device.createTexture({
+        size: { width: w, height: h },
+        format,
+        usage: GPU_TEXTURE_USAGE_RENDER_ATTACHMENT | GPU_TEXTURE_USAGE_COPY_SRC,
+      });
+      const readBuf = device.createBuffer({
+        size: bytesPerRow * h,
+        usage: GPU_BUFFER_USAGE_COPY_DST | GPU_BUFFER_USAGE_MAP_READ,
+      });
+      try {
+        const probeFrame = new Float32Array(8);
+        probeFrame[0] = w;
+        probeFrame[1] = h;
+        probeFrame[2] = (performance.now() - startMs) / 1000;
+        probeFrame[3] = 1.0;
+        probeFrame[4] = pointerX;
+        probeFrame[5] = pointerY;
+        probeFrame[6] = 1.0;
+        probeFrame[7] = 0.0;
+        device.queue.writeBuffer(frameBuf, 0, probeFrame);
+        const enc = device.createCommandEncoder();
+        const pass = enc.beginRenderPass({
+          colorAttachments: [
+            {
+              view: tex.createView(),
+              loadOp: 'clear',
+              storeOp: 'store',
+              clearValue: { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+            },
+          ],
+        });
+        pass.setPipeline(pipeline);
+        pass.setBindGroup(0, bindGroup);
+        pass.draw(3, 1, 0, 0);
+        pass.end();
+        enc.copyTextureToBuffer?.({ texture: tex }, { buffer: readBuf, bytesPerRow }, { width: w, height: h });
+        device.queue.submit([enc.finish()]);
+        if (!readBuf.mapAsync || !readBuf.getMappedRange) {
+          return { mean: 0, std: 0, nonZeroRatio: 0, blank: true };
+        }
+        await readBuf.mapAsync(GPU_MAP_MODE_READ);
+        const data = new Uint8Array(readBuf.getMappedRange());
+        const n = w * h;
+        let sum = 0;
+        let sumSq = 0;
+        let nonZero = 0;
+        for (let i = 0; i < n; i += 1) {
+          const o = i * 4;
+          const lum = 0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2];
+          sum += lum;
+          sumSq += lum * lum;
+          if (lum > 18) nonZero += 1;
+        }
+        readBuf.unmap?.();
+        const mean = sum / n;
+        const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+        const nonZeroRatio = nonZero / n;
+        // Restore full canvas dimensions in frameBuf and immediately re-render onscreen canvas!
+        renderOnce(performance.now());
+        return { mean, std, nonZeroRatio, blank: std < 6.0 || nonZeroRatio < 0.03 };
+      } catch {
+        return { mean: 0, std: 0, nonZeroRatio: 0, blank: true };
+      } finally {
+        tex.destroy?.();
+        readBuf.destroy?.();
+      }
+    };
 
     return {
       setParam: (key: string, value: number | string | number[]) => {
         overrides[key] = value;
         paramBytes = packParamsUniformBuffer(manifest, overrides);
         device.queue.writeBuffer(paramsBuf, 0, paramBytes);
+        renderOnce(performance.now());
       },
       getFps: () => currentFps,
       isWebGpuActive: () => true,
+      measureFrame,
       destroy: () => {
         stopped = true;
         if (rafId !== 0) cancelAnimationFrame(rafId);

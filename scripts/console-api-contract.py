@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GO = ROOT / "platform" / "core" / "pkg" / "api"
+BLOOD_API = ROOT / "platform" / "blood" / "kubona-api" / "src"
 CONSOLE = ROOT / "platform" / "console" / "src"
 NEXT_ROUTES = {"/api/config", "/api/lens-image"}
 
@@ -26,6 +27,14 @@ def backend_routes() -> set[str]:
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")
         out.update(re.findall(r's\.route\("([^"]+)"', text))
+    if BLOOD_API.is_dir():
+        for p in BLOOD_API.glob("*.blood"):
+            if p.name.endswith("_tests.blood"):
+                continue
+            text = p.read_text(encoding="utf-8", errors="ignore")
+            for m in re.finditer(r'b\.add\(\.[A-Za-z]+,\s*"(/api/[^"]+)"', text):
+                route = re.sub(r"\*[a-zA-Z0-9_]+", "", m.group(1))
+                out.add(route)
     return out
 
 

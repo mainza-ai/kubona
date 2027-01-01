@@ -1,0 +1,73 @@
+namespace kubona_science_accel
+
+fn make_helix(n: u64, shift: f64) -> Vec<kubona_bioalign_core.Vec3> {
+    let out: Vec<kubona_bioalign_core.Vec3> = []
+    let i: u64 = 0
+    while i < n {
+        let t = i.to_f64() * 1.745329
+        out.push(kubona_bioalign_core.vec3(2.3 * std.f64.cos(t) + shift, 2.3 * std.f64.sin(t), i.to_f64() * 1.5))
+        i += 1
+    }
+    out
+}
+
+test "BLD2-02 parallel PoolTasks BioAlign cohort search + pkg/kmeans clustering + pkg/blas Rayleigh-Ritz & Gram" {
+    provide { std.tasks.PoolTasks } {
+        let q = make_helix(24, 0.0)
+        let targets: Vec<Vec<kubona_bioalign_core.Vec3>> = [
+            make_helix(24, 0.0),
+            make_helix(24, 5.0),
+            make_helix(20, 1.0),
+        ]
+        let hits = parallel_bioalign_cohort_search(q.view_of(), targets.view_of())
+        assert hits.len() == 3
+        assert hits[0].tm_score_query >= 0.99 && hits[0].rmsd <= 1e-4
+        assert hits[1].tm_score_query >= 0.99 && hits[1].rmsd <= 1e-4
+
+        // Two well-separated 2D fold descriptor clusters
+        let pts: Vec<f64> = [
+            0.1, 0.2,  0.15, 0.18,  0.08, 0.22,
+            9.8, 9.9,  10.1, 9.7,   9.95, 10.05,
+        ]
+        let cl = cluster_scientific_vectors(pts.view_of(), 2, 2, 42) catch { _ => { assert false; return } }
+        assert cl.k == 2 && cl.labels.len() == 6 && cl.inertia < 1.0
+        assert cl.labels[0] == cl.labels[1] && cl.labels[1] == cl.labels[2]
+        assert cl.labels[3] == cl.labels[4] && cl.labels[4] == cl.labels[5]
+        assert cl.labels[0] != cl.labels[3]
+    }
+
+    // BLAS Rayleigh-Ritz on 2x2 Pauli-Z Hamiltonian diag(-1.1373, +0.4500) with ground state [1, 0]
+    let h: Vec<f64> = [-1.1373, 0.0, 0.0, 0.45]
+    let v: Vec<f64> = [1.0, 0.0]
+    let e = rayleigh_ritz_expectation(h.view_of(), v.view_of()) catch { _ => { assert false; return } }
+    assert std.f64.abs(e - (-1.1373)) < 1e-12
+
+    // BLAS Level-3 dgemm Gram matrix
+    let a: Vec<f64> = [1.0, 2.0, 3.0, 4.0]
+    let g = gram_matrix_dgemm(a.view_of(), 2, 2) catch { _ => { assert false; return } }
+    assert std.f64.abs(g[0] - 5.0) < 1e-12 && std.f64.abs(g[1] - 11.0) < 1e-12 && std.f64.abs(g[3] - 25.0) < 1e-12
+}
+
+test "BLD2-03 exact pkg/rational bounds & SIMD Roaring-bitmap BB-[[72,12,6]] CSS symplectic orthogonality" {
+    // Exact Rule-of-Three bound: 3 / 4000
+    let b = exact_rule_of_three(4000) catch { _ => { assert false; return } }
+    let (bn, bd) = b.to_ratio_i64() catch { _ => { assert false; return } }
+    assert bn == 3i64 && bd == 4000u64
+    assert (try exact_rule_of_three(0)) is .Err(.ZeroDenominator)
+
+    // Exact 1.6 mHa boundary check (zero float drift)
+    assert exact_within_chemical_accuracy(1600i64)
+    assert exact_within_chemical_accuracy(-1599i64)
+    assert !exact_within_chemical_accuracy(1601i64)
+
+    // Exact BB-[[72,12,6]] qLDPC Roaring parity-check matrices: H_X * H_Z^T = 0 (mod 2)
+    let bb72 = build_bb72_roaring_code()
+    assert bb72.n == 72u32 && bb72.k == 12u32 && bb72.hx_rows.len() == 36 && bb72.hz_rows.len() == 36
+    assert verify_css_symplectic_orthogonality(bb72)
+
+    // Single-qubit Z error on qubit 0 triggers exact weight-3 X-syndrome!
+    let err = bitmap.Roaring.new()
+    let _ = err.insert(0u32)
+    let syn = compute_x_syndrome(bb72, err)
+    assert syn.len() == 3
+}

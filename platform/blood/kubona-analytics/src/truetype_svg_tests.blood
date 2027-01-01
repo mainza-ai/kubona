@@ -1,0 +1,29 @@
+namespace kubona_analytics
+
+test "VIS3-02 pkg/text/font TrueType quadratic Bezier outliner renders 600-DPI chart PNG from LiberationSans" {
+    let font_bytes: Vec<u8> = provide { std.sys.Host } {
+        std.sys.Fs.read("kubona-analytics/assets/LiberationSans-Regular.ttf") catch {
+            _ => std.sys.Fs.read("assets/LiberationSans-Regular.ttf") catch {
+                _ => { let e: Vec<u8> = []; e }
+            }
+        }
+    }
+    assert font_bytes.len() > 50000
+
+    let bars: Vec<EnergyBarDatum> = [
+        EnergyBarDatum { label: "N2 RHF (2.2A)", delta_mha: 142.5, ci95_mha: 0.0 },
+        EnergyBarDatum { label: "N2 SQD-CI", delta_mha: 1.12, ci95_mha: 0.34 },
+        EnergyBarDatum { label: "Heron ZNE", delta_mha: 6.84, ci95_mha: 1.20 },
+        EnergyBarDatum { label: "Heron ISA-CDR", delta_mha: 0.94, ci95_mha: 0.28 },
+    ]
+    let svg_s = render_truetype_energy_chart_svg(font_bytes.view_of(), bars.view_of(), true)
+    assert svg_s.contains("Q") && svg_s.contains("fill-rule=\"nonzero\"")
+    assert svg_s.len() > 12000
+
+    let png = render_truetype_energy_chart_png(font_bytes.view_of(), bars.view_of(), 960u32, true) catch {
+        _ => { assert false; return }
+    }
+    assert png.len() > 4000
+    // PNG magic signature
+    assert png[0] == 137u8 && png[1] == 80u8 && png[2] == 78u8 && png[3] == 71u8
+}

@@ -15,8 +15,8 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | Console test files | 242 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
 | Console test cases | 1402 | `it(` / `test(` declarations in console test files |
 | Rust tests | 42 | `#[test]` attributes under `platform/crates` |
-| Blood packages | 30 | `*/package.blood` manifests under `platform/blood` |
-| Blood tests | 80 | top-level `test "..."` declarations under `platform/blood` |
+| Blood packages | 31 | `*/package.blood` manifests under `platform/blood` |
+| Blood tests | 94 | top-level `test "..."` declarations under `platform/blood` |
 | MCP servers | 9 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 96 | reviewed `platform/contracts/mcp-catalog.json` |
 | Wiki pages | 215 | markdown files under `wiki/` |

@@ -9,6 +9,7 @@ Package {
     name: "kubona_analytics"
     src: "src"
     caps: []
+    test_caps: [.Fs]
     deps: [
         Dep { name: "parquet", source: .Blood },
         Dep { name: "mermaid", source: .Blood },
@@ -17,5 +18,8 @@ Package {
         Dep { name: "image", source: .Blood },
         Dep { name: "pdf", source: .Blood },
         Dep { name: "bibtex", source: .Blood },
+        Dep { name: "gguf", source: .Blood },
+        Dep { name: "syntax", source: .Blood },
+        Dep { name: "text.font", source: .Blood },
     ]
 }

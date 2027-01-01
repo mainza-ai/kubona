@@ -1,0 +1,39 @@
+/// Kubona Phase 10B (`BLD2-07`): Deterministic Blood Micro-Benchmarks for
+/// `pkg/blas` Rayleigh-Ritz, `pkg/bitmap` BB-[[72,12,6]] CSS symplectic check,
+/// and `pkg/kmeans` structural fold clustering (`blood bench kubona-science-accel`).
+namespace kubona_science_accel
+
+pub fn bench_bb72_symplectic_check(iters: u64) -> u64 {
+    let code = build_bb72_roaring_code()
+    let passed: u64 = 0
+    let i: u64 = 0
+    while i < iters {
+        if verify_css_symplectic_orthogonality(code) { passed += 1 }
+        i += 1
+    }
+    passed
+}
+
+pub fn bench_rayleigh_ritz_4x4(iters: u64) -> f64 {
+    let h: Vec<f64> = [
+        -1.137, 0.0, 0.0, 0.181,
+        0.0, -0.475, 0.181, 0.0,
+        0.0, 0.181, -0.475, 0.0,
+        0.181, 0.0, 0.0, 0.214,
+    ]
+    let v: Vec<f64> = [0.99, 0.0, 0.0, -0.14]
+    let acc: f64 = 0.0
+    let i: u64 = 0
+    while i < iters {
+        acc += rayleigh_ritz_expectation(h.view_of(), v.view_of()) catch { _ => 0.0 }
+        i += 1
+    }
+    acc
+}
+
+test "BLD2-07 benchmark kernels run deterministically with bounded output" {
+    let c = bench_bb72_symplectic_check(3)
+    assert c == 3
+    let e = bench_rayleigh_ritz_4x4(10)
+    assert e < -11.0 && e > -12.0
+}

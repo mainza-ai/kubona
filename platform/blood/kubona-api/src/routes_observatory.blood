@@ -72,6 +72,7 @@ pub fn register_observatory_routes(mut b: http.RouterBuilder) fails { http.Route
     b.add(.Post, "/api/workbench/layout", 330)?
     b.add(.Get, "/api/workbench/view", 331)?
     b.add(.Post, "/api/workbench/view", 332)?
+    b.add(.Put, "/api/workbench/view", 398)?
 
     // Lab, Autoresearch, Metasearch, Discovery, Workflows, Agents, Skills, Jobs, Loops, Ops (44 patterns -> 333..380)
     b.add(.Get, "/api/lab/board", 333)?
@@ -286,7 +287,7 @@ pub fn handle_observatory_route(mut req: http.Request) -> Option<http.Response>
             defer l.close()
             .Some(http.Response.text(200, l.get_kv("workbench_view", "{\"ok\":true,\"active_surface\":\"overview\"}")).with_content_type("application/json"))
         },
-        332 => {
+        332 | 398 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
             let _ = l.set_kv("workbench_view", raw_body_or_empty_obj(req)) catch { _ => () }
