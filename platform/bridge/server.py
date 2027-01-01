@@ -2057,6 +2057,39 @@ class QuantumBridgeServicer(kubona_pb2_grpc.QuantumBridgeServiceServicer):
                     "result_version": "experiment-result-v1",
                     **status,
                 }
+            elif kind == "mcp_tool":
+                # REM-01: Execute any of the 96 reviewed Python scientific MCP tools
+                # proxied from Blood `kubona-mcp` over the authenticated 0600 UDS bridge.
+                from kubona.mcp.result_contract import normalize_result
+                from kubona.mcp.servers._mount import build_gateway
+
+                tool_name = str(spec.get("tool") or "").strip()
+                raw_args = spec.get("arguments")
+                if not tool_name:
+                    reset_vendor_pin(pin_token)
+                    return kubona_pb2.ExperimentResponse(
+                        ok=False, error_message="mcp_tool requires non-empty tool name", result_json="")
+                if raw_args is None:
+                    raw_args = {}
+                if not isinstance(raw_args, dict):
+                    reset_vendor_pin(pin_token)
+                    return kubona_pb2.ExperimentResponse(
+                        ok=False, error_message="mcp_tool arguments must be a JSON object", result_json="")
+                gw = getattr(self, "_blood_mcp_gateway", None)
+                if gw is None:
+                    gw = build_gateway(require_auth=False)
+                    self._blood_mcp_gateway = gw
+                target_server = None
+                for sname, tools_map in gw._registry.items():
+                    if tool_name in tools_map:
+                        target_server = sname
+                        break
+                if target_server is None:
+                    reset_vendor_pin(pin_token)
+                    return kubona_pb2.ExperimentResponse(
+                        ok=False, error_message=f"unknown MCP catalog tool: {tool_name}", result_json="")
+                raw_out = gw.call(target_server, tool_name, dict(raw_args))
+                result = normalize_result(target_server, tool_name, raw_out, plane="bridge-uds")
             elif kind == "hardware_preflight":
                 from kubona.providers.qiskit_provider import QiskitProvider
                 from kubona.schema import load_provider

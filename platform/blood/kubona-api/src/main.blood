@@ -742,6 +742,7 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
         b.add(.Post, "/api/codesign/evaluate", 45)?
         b.add(.Post, "/api/workflows/plan", 46)?
         b.add(.Post, "/api/manuscripts/compose", 47)?
+        b.add(.Get, "/api/wasm/kubona_compute.wasm", 48)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -1874,6 +1875,15 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                 defer l.close()
                 let _ = l.store_manuscript_artifact(input.manuscript_id, "manuscript_response.json", sha, resp.response_json, "plain", "", resp.response_json.len()) catch { _ => () }
                 http.Response.text(200, "{\"ok\":${resp.ok},\"manuscript_id\":\"${input.manuscript_id}\",\"sha256\":\"${sha}\",\"artifacts_count\":${resp.artifacts.len()}}").with_content_type("application/json")
+            },
+            48 => {
+                let wasm_path = "${ApiCtx.contracts_dir()}/kubona_compute.wasm"
+                let bytes = std.sys.Fs.read(wasm_path) catch {
+                    _ => return http.Response.json(404, ErrorResp { ok: false, error: "wasm_artifact_not_found" }),
+                }
+                http.Response.bytes(200, move bytes)
+                    .with_content_type("application/wasm")
+                    .with_header("cache-control", "public, max-age=3600")
             },
             _ => {
                 // Opt-in Strangler Reverse-Proxy Fallback to Go kubonad for non-migrated Console routes

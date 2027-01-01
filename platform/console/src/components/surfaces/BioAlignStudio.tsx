@@ -31,6 +31,7 @@ import { Checkbox, Field, FileInput, Select, TextArea } from '@/components/ui/Fo
 import { Disclosure } from '@/components/ui/Structure';
 import { asRecord } from '@/lib/guards';
 import { formatDecimal, formatPercent } from '@/lib/format-science';
+import { loadBloodWasmCompute, type BloodWasmCompute } from '@/lib/blood-wasm';
 import {
   createBioConjecture,
   fetchBioConjectureById,
@@ -804,6 +805,39 @@ export function BioAlignStudio({
     [targets],
   );
 
+  const [wasmCompute, setWasmCompute] = useState<BloodWasmCompute | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void loadBloodWasmCompute().then((mod) => {
+      if (!cancelled && mod) setWasmCompute(mod);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const wasmPreviewTm = useMemo<number | null>(() => {
+    if (!wasmCompute || !activeQueryChain) return null;
+    const primaryTarget = targetModels[0]?.resolvedChain;
+    if (!primaryTarget) return null;
+    if (activeQueryChain.residues.length < 4 || primaryTarget.residues.length < 4) return null;
+    const qFlat = new Float64Array(activeQueryChain.residues.length * 3);
+    for (let i = 0; i < activeQueryChain.residues.length; i += 1) {
+      const r = activeQueryChain.residues[i];
+      qFlat[i * 3] = r.x;
+      qFlat[i * 3 + 1] = r.y;
+      qFlat[i * 3 + 2] = r.z;
+    }
+    const tFlat = new Float64Array(primaryTarget.residues.length * 3);
+    for (let i = 0; i < primaryTarget.residues.length; i += 1) {
+      const r = primaryTarget.residues[i];
+      tFlat[i * 3] = r.x;
+      tFlat[i * 3 + 1] = r.y;
+      tFlat[i * 3 + 2] = r.z;
+    }
+    return wasmCompute.bioalignRigidTm(qFlat, tFlat);
+  }, [wasmCompute, activeQueryChain, targetModels]);
+
   const draftTargets = useMemo<BioDraftTarget[]>(
     () => targetModels.map((target) => ({
       id: target.id,
@@ -1443,6 +1477,11 @@ export function BioAlignStudio({
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone="info"><Dna className="mr-1 inline h-3 w-3" aria-hidden="true" />BioAlign Studio</Badge>
             <Badge tone="warning">Computational lead only</Badge>
+            {wasmPreviewTm !== null && (
+              <Badge tone="info" data-testid="bioalign-wasm-preview">
+                Blood Wasm32 preview TM≈{wasmPreviewTm.toFixed(3)}
+              </Badge>
+            )}
             <span className="font-code text-caption uppercase tracking-wider text-muted">
               structure-led conjectures · linked evidence · honest gates
             </span>

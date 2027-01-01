@@ -173,6 +173,29 @@ fi
 KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="${BRIDGE_TOKEN}" "${BRIDGE_BIN}"
 KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="${BRIDGE_TOKEN}" "${BRIDGE_BIN}" --stream
 
+# REM-01: Verify Blood kubona-mcp proxies reviewed Python catalog tools live over 0600 UDS
+KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="${BRIDGE_TOKEN}" KUBONA_MCP_CATALOG_PATH="${ROOT}/platform/contracts/mcp-catalog.json" \
+"${PY_BIN}" - "${MCP_BIN}" <<'PY'
+import json, subprocess, sys
+msgs = [
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"rem01-ci","version":"1"}}},
+    {"jsonrpc":"2.0","method":"notifications/initialized"},
+    {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"compile_circuit","arguments":{"circuit_qasm":"OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\nh q[0];\ncx q[0],q[1];"}}},
+    {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"policy_summary","arguments":{}}},
+]
+p = subprocess.run([sys.argv[1]], input="\n".join(json.dumps(m) for m in msgs)+"\n", text=True, capture_output=True, timeout=30)
+assert p.returncode == 0, (p.returncode, p.stderr)
+got = 0
+for line in p.stdout.splitlines():
+    if not line.strip(): continue
+    obj = json.loads(line)
+    if obj.get("id") in (2, 3):
+        assert not obj["result"].get("isError", False), obj
+        got += 1
+assert got == 2, f"expected 2 catalog MCP UDS responses, got {got}"
+print("OK: Blood kubona-mcp live UDS catalog proxy (compile_circuit + policy_summary) passed")
+PY
+
 set +e
 KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="wrong-token" "${BRIDGE_BIN}" >/dev/null 2>&1
 BAD_RC=$?

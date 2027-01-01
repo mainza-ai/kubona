@@ -123,17 +123,25 @@ export async function createBloodWasmCompute(bytes: BufferSource): Promise<Blood
 
 let cachedPromise: Promise<BloodWasmCompute | null> | null = null;
 
-export function loadBloodWasmCompute(url = '/wasm/kubona_compute.wasm'): Promise<BloodWasmCompute | null> {
+export function loadBloodWasmCompute(
+  url = '/wasm/kubona_compute.wasm',
+  fallbackUrl = '/api/wasm/kubona_compute.wasm',
+): Promise<BloodWasmCompute | null> {
   if (cachedPromise) return cachedPromise;
   cachedPromise = (async () => {
-    try {
-      const resp = await fetch(url);
-      if (!resp.ok) return null;
-      const bytes = await resp.arrayBuffer();
-      return await createBloodWasmCompute(bytes);
-    } catch {
-      return null;
+    for (const candidate of [url, fallbackUrl]) {
+      if (!candidate) continue;
+      try {
+        const resp = await fetch(candidate);
+        if (!resp.ok) continue;
+        const bytes = await resp.arrayBuffer();
+        if (bytes.byteLength < 8) continue;
+        return await createBloodWasmCompute(bytes);
+      } catch {
+        // Try next candidate or gracefully disable browser Wasm acceleration.
+      }
     }
+    return null;
   })();
   return cachedPromise;
 }
