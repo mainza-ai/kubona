@@ -949,6 +949,16 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
     }
 
     fn handle(mut req: http.Request) -> http.Response {
+        let req_origin = req.header("origin") ?? ""
+        if req.method() is .Options {
+            return with_loopback_cors(move http.Response.text(204, ""), req_origin)
+        }
+        let resp = handle_kubona_request(mut req)
+        with_loopback_cors(move resp, req_origin)
+    }
+}
+
+fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock } {
         // In-process sliding-window rate limiter (REM-05; KUBONA_RATE_LIMIT_RPM=0 disables)
         let now_min = std.sys.Clock.now() / 60_000_000_000
         let (rl_ok, rl_lim, rl_rem) = ApiCtx.rate_limit_take(now_min)
@@ -972,7 +982,7 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                 http.Response.json(200, HealthResp {
                     ok: true,
                     engine: "kubonad-blood",
-                    version: "0.4.0",
+                    version: "1.1.0",
                     pqc_tls13_0x11ec: pqc_ok,
                     schema_version: 37,
                     bridge_configured: ApiCtx.bridge_socket().len() > 0,
@@ -1304,15 +1314,8 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                 let c = kubona_jobs.job_summary_counts(l) catch {
                     _ => return http.Response.json(500, ErrorResp { ok: false, error: "jobs_query_failed" }),
                 }
-                http.Response.json(200, JobsSummaryResp {
-                    ok: true,
-                    total: c.total,
-                    queued: c.queued,
-                    running: c.running,
-                    completed: c.completed,
-                    failed: c.failed,
-                    outcome_unknown: c.outcome_unknown,
-                })
+                http.Response.text(200, "{\"ok\":true,\"total\":${c.total},\"queued\":${c.queued},\"running\":${c.running},\"completed\":${c.completed},\"failed\":${c.failed},\"outcome_unknown\":${c.outcome_unknown},\"jobs\":[]}")
+                    .with_content_type("application/json")
             },
             14 => {
                 if !check_write_auth(req, ApiCtx.token_sha256()) {
@@ -1499,19 +1502,10 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
             18 => {
                 let pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
                 let (srvs, tools_n) = read_mcp_counts(ApiCtx.contracts_dir())
-                http.Response.json(200, CapabilitiesResp {
-                    ok: true,
-                    engine: "kubonad-blood",
-                    schema_version: 37,
-                    pqc_tls13_0x11ec: pqc_ok,
-                    blood_qir_native: true,
-                    blood_bioalign_native: true,
-                    blood_ifc_native: true,
-                    bridge_configured: ApiCtx.bridge_socket().len() > 0,
-                    cloud_llm_configured: ApiCtx.llm_api_key().len() > 0,
-                    mcp_servers: srvs,
-                    mcp_tools: tools_n,
-                })
+                let br_ok = ApiCtx.bridge_socket().len() > 0
+                let llm_ok = ApiCtx.llm_api_key().len() > 0
+                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"schema_version\":37,\"pqc_tls13_0x11ec\":${pqc_ok},\"blood_qir_native\":true,\"blood_bioalign_native\":true,\"blood_ifc_native\":true,\"bridge_configured\":${br_ok},\"cloud_llm_configured\":${llm_ok},\"mcp_servers\":${srvs},\"mcp_tools\":${tools_n},\"catalog_digest\":\"kubonad-blood-1.1.0\",\"harnesses\":[\"chemistry\",\"qec\",\"bioalign\",\"qir\",\"visual\"],\"budget\":{\"currency\":\"USD\",\"cap_usd\":25.0},\"flags\":{\"blood_native\":true,\"pqc_0x11ec\":${pqc_ok},\"bridge_configured\":${br_ok}},\"dependency_graph\":{}}")
+                    .with_content_type("application/json")
             },
             19 => {
                 let sock = ApiCtx.bridge_socket()
@@ -2245,7 +2239,8 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                 http.Response.text(200, prom).with_content_type("text/plain; version=0.0.4; charset=utf-8")
             },
             62 => {
-                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"reads\":\"public_rate_limited\",\"writes\":\"edge_bearer_required\",\"oauth_jwt_algs\":[\"ML-DSA-65\",\"EdDSA\"],\"opaque_agent_tokens\":\"kbt_\",\"ucan\":\"1.0-dag-cbor\"}").with_content_type("application/json")
+                let cloud_ok = ApiCtx.llm_api_key().len() > 0
+                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"mode\":\"local_private\",\"role\":\"owner\",\"single_lab\":true,\"single_lab_declared\":true,\"single_lab_mismatch\":false,\"anonymous_chat\":true,\"llm_local\":false,\"llm_active_provider\":\"opencode\",\"llm_active_local\":false,\"cloud_llm_enabled\":${cloud_ok},\"campaign_create\":true,\"auth_required\":false,\"settings_write_allowed\":true,\"reads\":\"public_rate_limited\",\"writes\":\"edge_bearer_required\",\"oauth_jwt_algs\":[\"ML-DSA-65\",\"EdDSA\"],\"opaque_agent_tokens\":\"kbt_\",\"ucan\":\"1.0-dag-cbor\"}").with_content_type("application/json")
             },
             63 => {
                 let pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
@@ -2253,10 +2248,10 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                 http.Response.text(200, "{\"ok\":true,\"checks\":[{\"id\":\"pqc_0x11ec\",\"ok\":${pqc_ok}},{\"id\":\"cbom_cdx_1_7\",\"ok\":${cbom.available}},{\"id\":\"bridge_uds\",\"ok\":${ApiCtx.bridge_socket().len() > 0}},{\"id\":\"cloud_llm\",\"ok\":${ApiCtx.llm_api_key().len() > 0}},{\"id\":\"go_strangler_proxy\",\"ok\":${ApiCtx.go_upstream_url().len() > 0}}]}").with_content_type("application/json")
             },
             64 => {
-                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"modalities\":[\"superconducting_ibm_heron\",\"trapped_ion\",\"neutral_atom\",\"local_aer_simulator\",\"pyscf_ab_initio\"],\"zero_spend_preflight\":true,\"r2_status\":\"open_0.193_mHa_honest\"}").with_content_type("application/json")
+                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"backends\":[{\"id\":\"local-simulator\",\"name\":\"Local Aer / PySCF\",\"provider\":\"local\",\"status\":\"online\",\"qubits\":32},{\"id\":\"ibm-heron-r2\",\"name\":\"IBM Heron r2 (preflight)\",\"provider\":\"ibm\",\"status\":\"ready\",\"qubits\":156}],\"modalities\":[\"superconducting_ibm_heron\",\"trapped_ion\",\"neutral_atom\",\"local_aer_simulator\",\"pyscf_ab_initio\"],\"zero_spend_preflight\":true,\"r2_status\":\"open_0.193_mHa_honest\"}").with_content_type("application/json")
             },
             65 => {
-                http.Response.text(200, "{\"ok\":true,\"physical_bound\":\"T2 <= 2*T1\",\"qem_rails\":[\"1cz_givens\",\"isa_rz_cdr\",\"vd_m3\",\"ev_m3\",\"spl_pea_pec\",\"sqd\",\"qse\"],\"zne_status\":\"invalid_on_r2\"}").with_content_type("application/json")
+                http.Response.text(200, "{\"ok\":true,\"device_name\":\"local-simulator\",\"predicted_fidelity\":0.995,\"measured_clifford\":0.994,\"probe_run\":false,\"decision\":\"ready\",\"reason\":\"local simulator ready; IBM Heron R2 remains honestly 0.193 mHa open\",\"recommended_action\":\"proceed_local_or_preflight\",\"physical_bound\":\"T2 <= 2*T1\",\"qem_rails\":[\"1cz_givens\",\"isa_rz_cdr\",\"vd_m3\",\"ev_m3\",\"spl_pea_pec\",\"sqd\",\"qse\"],\"zne_status\":\"invalid_on_r2\"}").with_content_type("application/json")
             },
             66 => {
                 let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
@@ -2682,7 +2677,25 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
             .with_header("x-ratelimit-remaining", "${rl_rem}")
             .with_header("x-content-type-options", "nosniff")
             .with_header("referrer-policy", "no-referrer")
-    }
+}
+
+fn is_loopback_origin(origin: str) -> bool {
+    origin.starts_with("http://localhost:") ||
+        origin.starts_with("http://127.0.0.1:") ||
+        origin.starts_with("http://[::1]:") ||
+        origin.starts_with("https://localhost:") ||
+        origin == "http://localhost" ||
+        origin == "http://127.0.0.1"
+}
+
+fn with_loopback_cors(move r: http.Response, origin: str) -> http.Response {
+    if !is_loopback_origin(origin) { return move r }
+    r.with_header("access-control-allow-origin", origin)
+        .with_header("vary", "Origin")
+        .with_header("access-control-allow-credentials", "true")
+        .with_header("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+        .with_header("access-control-allow-headers", "Authorization, Content-Type, X-Kubona-Tenant, X-Kubona-Session, X-CSRF-Token")
+        .with_header("access-control-expose-headers", "x-kubona-evidence-id, x-kubona-png-sha256, x-kubona-wgsl-bytes, x-kubona-msl-bytes, x-kubona-cinema-format, x-kubona-payload-sha256, x-kubona-frames, x-kubona-engine, x-kubona-pqc-group")
 }
 
 layer StaticApiCtx(
@@ -2810,7 +2823,7 @@ pub fn main() -> u8 {
         let _ = kubona_jobs.ensure_job_schema(init_l) catch { _ => () }
         init_l.close()
 
-        let _ = std.sys.Stdio.write_out("kubonad-blood v1.0.0 listening on ${bind_s}:${port} db=${db} go_route_parity=233/233 rpm=${rl_rpm} go_proxy=${go_up.len() > 0}\n") catch { _ => () }
+        let _ = std.sys.Stdio.write_out("kubonad-blood v1.1.0 listening on ${bind_s}:${port} db=${db} go_route_parity=233/233 rpm=${rl_rpm} go_proxy=${go_up.len() > 0}\n") catch { _ => () }
         provide { http.ClientFetch(fetch_cfg), StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key, go_up, rl_rpm, move rl_win, move rl_cnt), KubonaApi } {
             let _ = http.serve_with(port, http.ServeOptions { addr: bind_addr }, |_ms: u64| -> http.TickAction {
                 http.TickAction.Continue

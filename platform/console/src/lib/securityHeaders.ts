@@ -31,7 +31,7 @@ export function buildCsp(nonce: string): string {
   if (!cleanNonce) throw new Error('CSP nonce is required');
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${cleanNonce}' 'strict-dynamic'`,
+    `script-src 'self' 'nonce-${cleanNonce}' 'strict-dynamic' 'wasm-unsafe-eval'`,
     "worker-src 'self'",
     `style-src 'self' '${MANUSCRIPT_READER_STYLE_HASH}'`,
     "style-src-attr 'unsafe-inline'",

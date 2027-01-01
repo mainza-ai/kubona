@@ -31,7 +31,8 @@ describe('HSTS predicate (non-local deployments only)', () => {
 describe('CSP nonce policy', () => {
   it('allows scripts by per-request nonce without script unsafe-inline', () => {
     const csp = buildCsp('abc123+/=');
-    expect(csp).toContain("script-src 'self' 'nonce-abc123+/=' 'strict-dynamic'");
+    expect(csp).toContain("script-src 'self' 'nonce-abc123+/=' 'strict-dynamic' 'wasm-unsafe-eval'");
+    expect(csp).not.toContain("'unsafe-eval'");
     expect(csp).not.toContain("script-src 'self' 'unsafe-inline'");
     expect(csp).not.toContain('ws:');
     expect(csp).not.toContain('wss:');

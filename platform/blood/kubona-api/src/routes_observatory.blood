@@ -159,7 +159,10 @@ pub fn handle_observatory_route(mut req: http.Request) -> Option<http.Response>
         307 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            .Some(http.Response.text(200, l.get_kv("llm_settings", "{\"ok\":true,\"provider\":\"opencode\",\"model\":\"${ApiCtx.llm_model()}\",\"cloud_configured\":${ApiCtx.llm_api_key().len() > 0}}")).with_content_type("application/json"))
+            let cloud_ok = ApiCtx.llm_api_key().len() > 0
+            let mdl = ApiCtx.llm_model()
+            let def_json = "{\"ok\":true,\"schema_version\":1,\"provider\":\"opencode\",\"active_provider\":\"opencode\",\"model\":\"${mdl}\",\"active_model\":\"${mdl}\",\"air_gapped\":false,\"temperature\":0.2,\"max_tokens\":4096,\"disable_dsml_fallback\":false,\"revision\":1,\"providers\":{\"opencode\":{\"configured\":${cloud_ok},\"model\":\"${mdl}\"}},\"role_assignments\":{},\"provider_health\":{},\"model_aliases\":{},\"role_catalog\":[],\"cloud_configured\":${cloud_ok}}"
+            .Some(http.Response.text(200, l.get_kv("llm_settings", def_json)).with_content_type("application/json"))
         },
         308 => {
             if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
@@ -189,7 +192,7 @@ pub fn handle_observatory_route(mut req: http.Request) -> Option<http.Response>
             .Some(http.Response.text(200, "{\"ok\":true,\"bootstrapped\":true,\"suite\":\"chemistry-problem-v1\"}").with_content_type("application/json"))
         },
         316 => .Some(http.Response.text(200, "{\"ok\":true,\"route\":\"cloud_opencode\",\"air_gapped\":false}").with_content_type("application/json")),
-        317 => .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"ports\":[8080,3000],\"pqc_0x11ec\":${kubona_crypto.verify_tls13_hybrid_group()}}").with_content_type("application/json")),
+        317 => .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"radar_endpoints\":[],\"ports\":[8080,3000],\"pqc_0x11ec\":${kubona_crypto.verify_tls13_hybrid_group()}}").with_content_type("application/json")),
 
         // Observatory, Webhooks, Canvas, Workbench 320..332
         320 => {

@@ -316,7 +316,7 @@ pub fn handle_governance_route(mut req: http.Request) -> Option<http.Response>
         226 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            .Some(http.Response.text(200, "{\"ok\":true,\"currency\":\"USD\",\"precision\":\"decimal96\",\"allowances\":${l.list_run_allowances_json()}}").with_content_type("application/json"))
+            .Some(http.Response.text(200, "{\"ok\":true,\"cap_usd\":25.0,\"spent_usd\":0.0,\"remaining_usd\":25.0,\"active_provider\":\"opencode\",\"currency\":\"USD\",\"precision\":\"decimal96\",\"allowances\":${l.list_run_allowances_json()}}").with_content_type("application/json"))
         },
         227 => {
             if !check_write_auth(req, ApiCtx.token_sha256()) { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }

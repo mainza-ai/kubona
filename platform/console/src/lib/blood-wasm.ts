@@ -6,6 +6,8 @@
  * BioAlign v2 rigid TM-score estimation, canonical JSON evidence validation, and IFC checks.
  */
 
+import { API_BASE } from './api';
+
 export interface BloodWasmExports {
   memory: WebAssembly.Memory;
   __wasm_call_ctors?: () => void;
@@ -125,11 +127,12 @@ let cachedPromise: Promise<BloodWasmCompute | null> | null = null;
 
 export function loadBloodWasmCompute(
   url = '/wasm/kubona_compute.wasm',
-  fallbackUrl = '/api/wasm/kubona_compute.wasm',
+  fallbackUrl?: string,
 ): Promise<BloodWasmCompute | null> {
   if (cachedPromise) return cachedPromise;
+  const backendFallback = fallbackUrl ?? `${API_BASE}/api/wasm/kubona_compute.wasm`;
   cachedPromise = (async () => {
-    for (const candidate of [url, fallbackUrl]) {
+    for (const candidate of [url, backendFallback]) {
       if (!candidate) continue;
       try {
         const resp = await fetch(candidate);

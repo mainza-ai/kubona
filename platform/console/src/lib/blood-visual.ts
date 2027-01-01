@@ -8,6 +8,8 @@
  * Flight Recorder lossless FFV1/PNG/GIF reel export (`POST /api/visual/cinema/export`).
  */
 
+import { API_BASE, authHeaders } from './api';
+
 export type KubonaShaderId =
   | 'orbital_density'
   | 'epistemic_orb'
@@ -56,9 +58,10 @@ export function hasWebGpuSupport(): boolean {
 
 export async function fetchBloodShaderWgsl(
   shaderId: KubonaShaderId,
-  baseUrl = '',
+  baseUrl?: string,
 ): Promise<string> {
-  const res = await fetch(`${baseUrl}/api/visual/shaders/${encodeURIComponent(shaderId)}`);
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/shaders/${encodeURIComponent(shaderId)}`);
   if (!res.ok) {
     throw new Error(`Blood shader WGSL unavailable (HTTP ${res.status})`);
   }
@@ -70,9 +73,10 @@ export async function renderBloodShaderPng(
   width = 320,
   height = 200,
   timeS = 0.0,
-  baseUrl = '',
+  baseUrl?: string,
 ): Promise<BloodShaderRenderResult> {
-  const res = await fetch(`${baseUrl}/api/visual/render`, {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/render`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ shader_id: shaderId, width, height, time_s: timeS }),
@@ -102,13 +106,17 @@ export async function exportBloodCinemaReel(
     endParam?: number;
   },
   bearerToken?: string,
-  baseUrl = '',
+  baseUrl?: string,
 ): Promise<BloodCinemaExportResult> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const headers: Record<string, string> = {
+    ...authHeaders(),
+    'Content-Type': 'application/json',
+  };
   if (bearerToken) {
     headers.Authorization = `Bearer ${bearerToken}`;
   }
-  const res = await fetch(`${baseUrl}/api/visual/cinema/export`, {
+  const res = await fetch(`${root}/api/visual/cinema/export`, {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -135,8 +143,9 @@ export async function exportBloodCinemaReel(
   };
 }
 
-export async function fetchBloodVisualScene(baseUrl = ''): Promise<BloodVisualSceneSnapshot> {
-  const res = await fetch(`${baseUrl}/api/visual/scene`);
+export async function fetchBloodVisualScene(baseUrl?: string): Promise<BloodVisualSceneSnapshot> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/scene`);
   if (!res.ok) {
     throw new Error(`Blood visual scene unavailable (HTTP ${res.status})`);
   }
