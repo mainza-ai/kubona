@@ -1,0 +1,121 @@
+/// Pure-Blood Zero-FFI Vector Glyph Outliner (`VIS2-03`):
+/// Emits crisp analytic anti-aliased SVG `<path d="..."/>` vector typography so `pkg/svg`
+/// rasterizes razor-sharp publication labels, axis ticks, legends, and DAG node text with
+/// ZERO Chromium, ZERO external font files, and ZERO blank boxes on every OS/container!
+namespace kubona_analytics
+
+/// Exact horizontal width of a vector-outlined string (used for collision-free Pareto label repulsion).
+pub fn measure_vector_text_width(text: str, font_px: f64) -> f64 {
+    let n = text.len().to_f64()
+    n * font_px * 0.62
+}
+
+/// Emit a single crisp geometric stroke glyph on a `6x10` design grid scaled to `(x, y, size)`.
+/// Coordinates are Y-down (SVG space), `y` is the top of the cap-height box.
+fn push_glyph_strokes(mut out: std.bytes.Bytes, ch: u8, x: f64, y: f64, s: f64) {
+    let u = s / 10.0
+    let x0 = x
+    let x1 = x + 1.5 * u
+    let xm = x + 2.6 * u
+    let x2 = x + 4.2 * u
+    let xr = x + 5.2 * u
+    let y0 = y
+    let y1 = y + 2.4 * u
+    let ym = y + 5.0 * u
+    let y2 = y + 7.6 * u
+    let yb = y + 10.0 * u
+    let uc = if ch >= 'a' && ch <= 'z' { ch - 32u8 } else { ch }
+    match uc {
+        'A' => out.push_str("M${x0} ${yb} L${xm} ${y0} L${xr} ${yb} M${x1} ${y2} L${x2} ${y2} "),
+        'B' => out.push_str("M${x0} ${y0} L${x0} ${yb} L${x2} ${yb} L${xr} ${y2} L${x2} ${ym} L${x0} ${ym} M${x2} ${ym} L${xr} ${y1} L${x2} ${y0} L${x0} ${y0} "),
+        'C' => out.push_str("M${xr} ${y1} L${x2} ${y0} L${x1} ${y0} L${x0} ${y1} L${x0} ${y2} L${x1} ${yb} L${x2} ${yb} L${xr} ${y2} "),
+        'D' => out.push_str("M${x0} ${y0} L${x0} ${yb} L${x2} ${yb} L${xr} ${y2} L${xr} ${y1} L${x2} ${y0} Z "),
+        'E' => out.push_str("M${xr} ${y0} L${x0} ${y0} L${x0} ${yb} L${xr} ${yb} M${x0} ${ym} L${x2} ${ym} "),
+        'F' => out.push_str("M${xr} ${y0} L${x0} ${y0} L${x0} ${yb} M${x0} ${ym} L${x2} ${ym} "),
+        'G' => out.push_str("M${xr} ${y1} L${x2} ${y0} L${x1} ${y0} L${x0} ${y1} L${x0} ${y2} L${x1} ${yb} L${xr} ${yb} L${xr} ${ym} L${xm} ${ym} "),
+        'H' => out.push_str("M${x0} ${y0} L${x0} ${yb} M${xr} ${y0} L${xr} ${yb} M${x0} ${ym} L${xr} ${ym} "),
+        'I' => out.push_str("M${x1} ${y0} L${x2} ${y0} M${xm} ${y0} L${xm} ${yb} M${x1} ${yb} L${x2} ${yb} "),
+        'J' => out.push_str("M${xr} ${y0} L${xr} ${y2} L${x2} ${yb} L${x1} ${yb} L${x0} ${y2} "),
+        'K' => out.push_str("M${x0} ${y0} L${x0} ${yb} M${xr} ${y0} L${x0} ${ym} L${xr} ${yb} "),
+        'L' => out.push_str("M${x0} ${y0} L${x0} ${yb} L${xr} ${yb} "),
+        'M' => out.push_str("M${x0} ${yb} L${x0} ${y0} L${xm} ${ym} L${xr} ${y0} L${xr} ${yb} "),
+        'N' => out.push_str("M${x0} ${yb} L${x0} ${y0} L${xr} ${yb} L${xr} ${y0} "),
+        'O' => out.push_str("M${x1} ${y0} L${x2} ${y0} L${xr} ${y1} L${xr} ${y2} L${x2} ${yb} L${x1} ${yb} L${x0} ${y2} L${x0} ${y1} Z "),
+        'P' => out.push_str("M${x0} ${yb} L${x0} ${y0} L${x2} ${y0} L${xr} ${y1} L${x2} ${ym} L${x0} ${ym} "),
+        'Q' => out.push_str("M${x1} ${y0} L${x2} ${y0} L${xr} ${y1} L${xr} ${y2} L${x2} ${yb} L${x1} ${yb} L${x0} ${y2} L${x0} ${y1} Z M${xm} ${y2} L${xr} ${yb} "),
+        'R' => out.push_str("M${x0} ${yb} L${x0} ${y0} L${x2} ${y0} L${xr} ${y1} L${x2} ${ym} L${x0} ${ym} M${xm} ${ym} L${xr} ${yb} "),
+        'S' => out.push_str("M${xr} ${y1} L${x2} ${y0} L${x1} ${y0} L${x0} ${y1} L${x1} ${ym} L${x2} ${ym} L${xr} ${y2} L${x2} ${yb} L${x1} ${yb} L${x0} ${y2} "),
+        'T' => out.push_str("M${x0} ${y0} L${xr} ${y0} M${xm} ${y0} L${xm} ${yb} "),
+        'U' => out.push_str("M${x0} ${y0} L${x0} ${y2} L${x1} ${yb} L${x2} ${yb} L${xr} ${y2} L${xr} ${y0} "),
+        'V' => out.push_str("M${x0} ${y0} L${xm} ${yb} L${xr} ${y0} "),
+        'W' => out.push_str("M${x0} ${y0} L${x1} ${yb} L${xm} ${ym} L${x2} ${yb} L${xr} ${y0} "),
+        'X' => out.push_str("M${x0} ${y0} L${xr} ${yb} M${xr} ${y0} L${x0} ${yb} "),
+        'Y' => out.push_str("M${x0} ${y0} L${xm} ${ym} L${xr} ${y0} M${xm} ${ym} L${xm} ${yb} "),
+        'Z' => out.push_str("M${x0} ${y0} L${xr} ${y0} L${x0} ${yb} L${xr} ${yb} "),
+        '0' => out.push_str("M${x1} ${y0} L${x2} ${y0} L${xr} ${y1} L${xr} ${y2} L${x2} ${yb} L${x1} ${yb} L${x0} ${y2} L${x0} ${y1} Z M${x1} ${y2} L${x2} ${y1} "),
+        '1' => out.push_str("M${x1} ${y1} L${xm} ${y0} L${xm} ${yb} M${x1} ${yb} L${x2} ${yb} "),
+        '2' => out.push_str("M${x0} ${y1} L${x1} ${y0} L${x2} ${y0} L${xr} ${y1} L${x0} ${yb} L${xr} ${yb} "),
+        '3' => out.push_str("M${x0} ${y1} L${x1} ${y0} L${x2} ${y0} L${xr} ${y1} L${x2} ${ym} L${xm} ${ym} M${x2} ${ym} L${xr} ${y2} L${x2} ${yb} L${x1} ${yb} L${x0} ${y2} "),
+        '4' => out.push_str("M${x2} ${yb} L${x2} ${y0} L${x0} ${y2} L${xr} ${y2} "),
+        '5' => out.push_str("M${xr} ${y0} L${x0} ${y0} L${x0} ${ym} L${x2} ${ym} L${xr} ${y2} L${x2} ${yb} L${x0} ${yb} "),
+        '6' => out.push_str("M${xr} ${y0} L${x1} ${y0} L${x0} ${y1} L${x0} ${y2} L${x1} ${yb} L${x2} ${yb} L${xr} ${y2} L${x2} ${ym} L${x0} ${ym} "),
+        '7' => out.push_str("M${x0} ${y0} L${xr} ${y0} L${x1} ${yb} "),
+        '8' => out.push_str("M${x1} ${y0} L${x2} ${y0} L${xr} ${y1} L${x2} ${ym} L${x1} ${ym} L${x0} ${y1} Z M${x1} ${ym} L${x0} ${y2} L${x1} ${yb} L${x2} ${yb} L${xr} ${y2} L${x2} ${ym} "),
+        '9' => out.push_str("M${xr} ${ym} L${x1} ${ym} L${x0} ${y1} L${x1} ${y0} L${x2} ${y0} L${xr} ${y1} L${xr} ${y2} L${x2} ${yb} L${x0} ${yb} "),
+        '.' => out.push_str("M${xm} ${y2 + 1.6 * u} L${xm} ${yb} "),
+        ',' => out.push_str("M${xm} ${y2 + 1.2 * u} L${x1} ${yb + 1.0 * u} "),
+        ':' => out.push_str("M${xm} ${y1} L${xm} ${y1 + 0.8 * u} M${xm} ${y2} L${xm} ${y2 + 0.8 * u} "),
+        '-' => out.push_str("M${x0} ${ym} L${xr} ${ym} "),
+        '+' => out.push_str("M${x0} ${ym} L${xr} ${ym} M${xm} ${y1} L${xm} ${y2} "),
+        '=' => out.push_str("M${x0} ${ym - 1.2 * u} L${xr} ${ym - 1.2 * u} M${x0} ${ym + 1.2 * u} L${xr} ${ym + 1.2 * u} "),
+        '_' => out.push_str("M${x0} ${yb} L${xr} ${yb} "),
+        '/' => out.push_str("M${x0} ${yb} L${xr} ${y0} "),
+        '(' => out.push_str("M${x2} ${y0} L${x1} ${y1} L${x1} ${y2} L${x2} ${yb} "),
+        ')' => out.push_str("M${x1} ${y0} L${x2} ${y1} L${x2} ${y2} L${x1} ${yb} "),
+        '[' => out.push_str("M${x2} ${y0} L${x1} ${y0} L${x1} ${yb} L${x2} ${yb} "),
+        ']' => out.push_str("M${x1} ${y0} L${x2} ${y0} L${x2} ${yb} L${x1} ${yb} "),
+        '|' => out.push_str("M${xm} ${y0} L${xm} ${yb} "),
+        '<' => out.push_str("M${xr} ${y1} L${x0} ${ym} L${xr} ${y2} "),
+        '>' => out.push_str("M${x0} ${y1} L${xr} ${ym} L${x0} ${y2} "),
+        '%' => out.push_str("M${x0} ${yb} L${xr} ${y0} M${x0} ${y0} L${x1} ${y1} M${x2} ${y2} L${xr} ${yb} "),
+        '#' => out.push_str("M${x1} ${y0} L${x1} ${yb} M${x2} ${y0} L${x2} ${yb} M${x0} ${y1} L${xr} ${y1} M${x0} ${y2} L${xr} ${y2} "),
+        _ => (),
+    }
+}
+
+/// Append a complete SVG `<path .../>` rendering `text` at `(x, y)` (top-left) in crisp anti-aliased vector strokes.
+pub fn push_svg_vector_text(mut out: std.bytes.Bytes, text: str, x: f64, y: f64, font_px: f64, color_hex: str, bold: bool) {
+    let b: [u8] = text
+    if b.len() == 0 { return }
+    let sw = if bold { font_px * 0.145 } else { font_px * 0.105 }
+    let sw_clamped = if sw < 1.1 { 1.1 } else { sw }
+    out.push_str("<path d=\"")
+    let adv = font_px * 0.62
+    let i: u64 = 0
+    while i < b.len() {
+        let ch = b[i]
+        if ch != ' ' {
+            let cx = x + i.to_f64() * adv
+            // Render lowercase slightly scaled down for crisp visual hierarchy
+            if ch >= 'a' && ch <= 'z' {
+                push_glyph_strokes(mut out, ch, cx, y + font_px * 0.22, font_px * 0.78)
+            } else {
+                push_glyph_strokes(mut out, ch, cx, y, font_px)
+            }
+        }
+        i += 1
+    }
+    out.push_str("\" fill=\"none\" stroke=\"${color_hex}\" stroke-width=\"${sw_clamped}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n")
+}
+
+/// Centered vector text helper.
+pub fn push_svg_vector_text_centered(mut out: std.bytes.Bytes, text: str, cx: f64, y: f64, font_px: f64, color_hex: str, bold: bool) {
+    let w = measure_vector_text_width(text, font_px)
+    push_svg_vector_text(mut out, text, cx - w * 0.5, y, font_px, color_hex, bold)
+}
+
+/// Right-aligned vector text helper (for Y-axis tick labels).
+pub fn push_svg_vector_text_right(mut out: std.bytes.Bytes, text: str, rx: f64, y: f64, font_px: f64, color_hex: str, bold: bool) {
+    let w = measure_vector_text_width(text, font_px)
+    push_svg_vector_text(mut out, text, rx - w, y, font_px, color_hex, bold)
+}

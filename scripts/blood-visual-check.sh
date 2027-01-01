@@ -57,22 +57,28 @@ def req(method, path, body=None, auth=False):
     except urllib.error.HTTPError as e:
         return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read()
 
-# VIS-01: Shaders catalog, WGSL, Metal MSL, CPU PNG render, WCAG contrast
+# VIS-01: Shaders catalog (5 shaders in kubona-visual-v2), WGSL, Metal MSL, CPU PNG render, WCAG contrast
 st, _, b = req("GET", "/api/visual/shaders")
 cat = json.loads(b)
-assert st == 200 and len(cat["shaders"]) == 4 and cat["openpbr_materials"] >= 20, cat
+assert st == 200 and len(cat["shaders"]) >= 5 and cat["openpbr_materials"] >= 20, cat
 st, _, wgsl = req("GET", "/api/visual/shaders/orbital_density")
 assert st == 200 and b"fn shade" in wgsl, st
 st, _, msl = req("GET", "/api/visual/shaders/orbital_density?target=msl")
 assert st == 200 and b"metal" in msl.lower(), st
+st, _, ctrls = req("GET", "/api/visual/shaders/pes_manifold_3d?target=controls")
+cj = json.loads(ctrls)
+assert st == 200 and cj.get("shader") == "pes_manifold_3d" and len(cj.get("params", [])) > 0, cj
 st, hdr, png = req("POST", "/api/visual/render", {"shader_id": "qec_ler_terrain", "width": 64, "height": 48, "time_s": 0.0})
 assert st == 200 and png[:4] == b"\x89PNG" and hdr.get("x-kubona-evidence-id", "").startswith("ev_"), (st, hdr)
 st, _, wcag = req("POST", "/api/visual/contrast-check", {"fg_hex": "#f2f2f7", "bg_hex": "#090c13"})
 w = json.loads(wcag)
 assert st == 200 and w["aa_normal"] is True and w["aaa_normal"] is True, w
-print(f"  VIS-01 OK: 4 shaders (WGSL={len(wgsl)}B, MSL={len(msl)}B, PNG={len(png)}B, WCAG={w['ratio']:.2f}:1)")
+print(f"  VIS-01 OK: {len(cat['shaders'])} shaders (WGSL={len(wgsl)}B, MSL={len(msl)}B, PNG={len(png)}B, WCAG={w['ratio']:.2f}:1)")
 
-# VIS-02: Zero-browser 600-DPI Mermaid->SVG->PNG figure + native PDF preflight
+# VIS-02: Zero-browser vector-outlined publication charts + 600-DPI figure + native PDF preflight
+for ck in ("energy_benchmark", "qec_threshold", "qec_pareto", "provenance_dag"):
+    st_c, hdr_c, cpng = req("POST", "/api/visual/chart", {"chart_kind": ck, "width": 1040, "dark": True})
+    assert st_c == 200 and cpng[:4] == b"\x89PNG" and len(cpng) > 10000, (ck, st_c, len(cpng))
 st, hdr, fig = req("POST", "/api/provenance/figure", {
     "session_id": "vis-s1", "molecule": "H2", "fci_ha": -1.137306,
     "evidence_id": "ev_vis02", "verdict": "supported", "width": 640, "height": 0, "dark": False

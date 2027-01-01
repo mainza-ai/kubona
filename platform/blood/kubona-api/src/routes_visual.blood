@@ -64,6 +64,13 @@ struct CinemaExportReq {
     end_param: f64,
 }
 
+@derive(std.Json)
+struct VisualChartReq {
+    chart_kind: str,
+    width: u32,
+    dark: bool,
+}
+
 pub fn register_visual_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(.Get, "/api/visual/shaders", 400)?
     b.add(.Get, "/api/visual/shaders/*rest", 401)?
@@ -75,6 +82,7 @@ pub fn register_visual_routes(mut b: http.RouterBuilder) fails { http.RouteConfl
     b.add(.Post, "/api/visual/scene", 407)?
     b.add(.Get, "/api/visual/scene/stream", 408)?
     b.add(.Post, "/api/visual/cinema/export", 409)?
+    b.add(.Post, "/api/visual/chart", 410)?
 }
 
 pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs {
@@ -105,10 +113,31 @@ pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs
             .Some(http.Response.text(200, wgsl).with_content_type("text/wgsl; charset=utf-8").with_header("x-kubona-shader-target", "wgsl"))
         },
         402 => {
-            let input: VisualRenderReq = try { req.json<VisualRenderReq>()? } catch { http.Answered { answer } => return .Some(answer) }
-            let w = if input.width == 0u32 { 256u32 } else if input.width > 1024u32 { 1024u32 } else { input.width }
-            let h = if input.height == 0u32 { 192u32 } else if input.height > 1024u32 { 1024u32 } else { input.height }
-            let res = kubona_visual.render_shader_png(input.shader_id, w, h, input.time_s.to_f32(), []) catch {
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })),
+            }
+            let shader_id = json_get_str(doc, "shader_id", "orbital_density")
+            let w_raw = json_get_f64(doc, "width", 256.0).to_u32()
+            let h_raw = json_get_f64(doc, "height", 192.0).to_u32()
+            let time_s = json_get_f64(doc, "time_s", 0.0)
+            let w = if w_raw == 0u32 { 256u32 } else if w_raw > 1024u32 { 1024u32 } else { w_raw }
+            let h = if h_raw == 0u32 { 192u32 } else if h_raw > 1024u32 { 1024u32 } else { h_raw }
+            let overrides: Vec<(str, str)> = []
+            match try doc.get("params") {
+                .Ok(pobj) => {
+                    let sp = json_get_f64(pobj, "species", -1.0)
+                    if sp >= 0.0 { overrides.push(("molecule_id", "${sp}")) }
+                    let mid = json_get_f64(pobj, "molecule_id", -1.0)
+                    if mid >= 0.0 { overrides.push(("molecule_id", "${mid}")) }
+                    let bd = json_get_f64(pobj, "bond_distance", -1.0)
+                    if bd > 0.0 { overrides.push(("bond_distance", "${bd}")) }
+                    let kp = json_get_f64(pobj, "kappa", -1.0)
+                    if kp >= 0.0 { overrides.push(("kappa", "${kp}")) }
+                },
+                .Err(_) => (),
+            }
+            let res = kubona_visual.render_shader_png_kv(shader_id, w, h, time_s.to_f32(), overrides.view_of()) catch {
                 _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "shader_render_failed" })),
             }
             .Some(http.Response.bytes(200, move res.png)
@@ -233,6 +262,17 @@ pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs
                 .with_header("x-kubona-evidence-id", res.evidence_id)
                 .with_header("x-kubona-payload-sha256", res.payload_sha256)
                 .with_header("x-kubona-frames", "${res.frame_count}"))
+        },
+        410 => {
+            let input: VisualChartReq = try { req.json<VisualChartReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let fig = kubona_analytics.render_publication_chart_png(input.chart_kind, input.dark, input.width) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "chart_render_failed" })),
+            }
+            .Some(http.Response.bytes(200, move fig.png)
+                .with_content_type("image/png")
+                .with_header("x-kubona-png-sha256", fig.png_sha256)
+                .with_header("x-kubona-svg-bytes", "${fig.svg_bytes}")
+                .with_header("x-kubona-figure-dims", "${fig.width}x${fig.height}"))
         },
         _ => .None,
     }

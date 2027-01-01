@@ -221,11 +221,28 @@ pub fn loop_summary_counts(l: kubona_ledger.Ledger) -> LoopCounts needs { kubona
 pub fn list_sessions_json(l: kubona_ledger.Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } fails { JobError } {
     ensure_job_schema(l)?
     let cap = if limit == 0 || limit > 200 { 100 } else { limit }
-    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'title', COALESCE(title,''), 'tenant_id', tenant_id, 'status', COALESCE(status,'active'))), '[]') FROM (SELECT id, title, tenant_id, status FROM sessions ORDER BY created_at DESC LIMIT ${cap});"
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'title', COALESCE(title,''), 'tenant_id', tenant_id, 'status', COALESCE(status,'active'), 'created_at', COALESCE(created_at, strftime('%Y-%m-%dT%H:%M:%SZ','now')), 'updated_at', COALESCE(updated_at, strftime('%Y-%m-%dT%H:%M:%SZ','now')))), '[]') FROM (SELECT id, title, tenant_id, status, created_at, updated_at FROM sessions ORDER BY created_at DESC LIMIT ${cap});"
     l.db.query_text(sql) catch {
         kubona_sqlite.SqlError.ExecFailed { code } => fail JobError.SqlFailed { code },
         _ => "[]",
     }
+}
+
+/// Fetch one session object formatted to match Kubona Console `session` contract.
+pub fn get_session_json(l: kubona_ledger.Ledger, sid: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = ensure_job_schema(l) catch { _ => return .None }
+    let sql = "SELECT json_object('id', id, 'title', COALESCE(title,''), 'tenant_id', tenant_id, 'status', COALESCE(status,'active'), 'created_at', COALESCE(created_at, strftime('%Y-%m-%dT%H:%M:%SZ','now')), 'updated_at', COALESCE(updated_at, strftime('%Y-%m-%dT%H:%M:%SZ','now'))) FROM sessions WHERE id = '${sql_esc(sid)}' LIMIT 1;"
+    let res = l.db.query_text(sql) catch { _ => "" }
+    if res.len() == 0 { .None } else { .Some(res) }
+}
+
+/// List durable jobs formatted to match Kubona Console `jobs.list` contract.
+pub fn list_jobs_json(l: kubona_ledger.Ledger, session_id: str, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = ensure_job_schema(l) catch { _ => return "[]" }
+    let cap = if limit == 0 || limit > 200 { 100 } else { limit }
+    let where_c = if session_id.len() > 0 { "WHERE session_id = '${sql_esc(session_id)}'" } else { "" }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', COALESCE(session_id,''), 'status', CASE status WHEN 'JOB_STATUS_QUEUED' THEN 'queued' WHEN 'JOB_STATUS_RUNNING' THEN 'running' WHEN 'JOB_STATUS_COMPLETED' THEN 'completed' WHEN 'JOB_STATUS_FAILED' THEN 'failed' WHEN 'JOB_STATUS_CANCELLED' THEN 'cancelled' WHEN 'JOB_STATUS_OUTCOME_UNKNOWN' THEN 'outcome_unknown' ELSE LOWER(COALESCE(status,'queued')) END, 'status_code', CASE status WHEN 'JOB_STATUS_QUEUED' THEN 1 WHEN 'JOB_STATUS_RUNNING' THEN 2 WHEN 'JOB_STATUS_COMPLETED' THEN 3 WHEN 'JOB_STATUS_FAILED' THEN 4 WHEN 'JOB_STATUS_CANCELLED' THEN 5 ELSE 6 END, 'job_type', COALESCE(job_type,'experiment'), 'params_json', CASE WHEN json_valid(params_json) THEN json(params_json) ELSE json('{}') END, 'result_json', CASE WHEN json_valid(result_json) THEN json(result_json) ELSE json('{}') END, 'created_at', COALESCE(created_at, strftime('%Y-%m-%dT%H:%M:%SZ','now')), 'completed_at', COALESCE(completed_at,''), 'compiler_used', COALESCE(compiler_used,''), 'fallback_estimate', CASE WHEN fallback_estimate != 0 THEN json('true') ELSE json('false') END)), '[]') FROM (SELECT id, session_id, status, job_type, params_json, result_json, created_at, completed_at, compiler_used, fallback_estimate FROM jobs ${where_c} ORDER BY created_at DESC LIMIT ${cap});"
+    l.db.query_text(sql) catch { _ => "[]" }
 }
 
 pub struct QecSummary {

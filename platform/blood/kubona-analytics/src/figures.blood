@@ -42,7 +42,7 @@ pub fn rasterize_svg_to_png(svg_bytes: [u8], width: u32, height: u32, dark_bg: b
     image.png_encode(img) catch { _ => fail FigureError.PngEncodeFailed }
 }
 
-/// End-to-end deterministic provenance DAG: Mermaid -> SVG 1.1 -> analytic AA PNG + SHA-256 digest.
+/// End-to-end deterministic provenance DAG with crisp pure-Blood outlined typography (`VIS2-03`).
 pub fn render_provenance_figure_png(
     session_id: str,
     molecule: str,
@@ -53,9 +53,7 @@ pub fn render_provenance_figure_png(
     height: u32,
     dark: bool,
 ) -> FigurePngResult fails { FigureError } {
-    let svg_str = render_provenance_svg(session_id, molecule, fci_ha, evidence_id, verdict, dark) catch {
-        _ => fail FigureError.SvgRenderFailed,
-    }
+    let svg_str = render_labelled_provenance_dag_svg(session_id, molecule, fci_ha, evidence_id, verdict, dark)
     let svg_len = svg_str.len()
     let png = rasterize_svg_to_png(svg_str, width, height, dark)?
     let png_sha = std.enc.hex_str(std.crypto.sha256(png.view_of()))

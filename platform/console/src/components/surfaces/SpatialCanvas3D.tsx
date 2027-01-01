@@ -19,6 +19,8 @@ import { admetGeometry, builtinGeometry, builtinKey, type MoleculeGeometry } fro
 import { QecLerTerrain } from './QecLerTerrain';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { Button } from '@/components/ui/Button';
+
+const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
 import { Select } from '@/components/ui/Forms';
 import { fmtFixed } from '@/lib/guards';
 import {
@@ -179,6 +181,7 @@ export function SpatialCanvas3D({
   
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showGhostContour, setShowGhostContour] = useState(true);
+  const [showBloodGpu, setShowBloodGpu] = useState(false);
   // R-23 measured FPS (rAF timestamps through the pure accumulator;
   // state updates at most once per second so the meter costs nothing).
   const [fps, setFps] = useState<number | null>(null);
@@ -2027,6 +2030,25 @@ export function SpatialCanvas3D({
               </div>
             </details>
           )}
+          {/* Blood WebGPU Volumetric Orbital & 3D PES Engine (`VIS2-04`) */}
+          <div className="pt-2 border-t border-border space-y-2">
+            <Button
+              variant="secondary"
+              size="compact"
+              onClick={() => setShowBloodGpu((v) => !v)}
+            >
+              {showBloodGpu ? 'Hide Blood WebGPU 3D Volumetric' : 'Open Blood WebGPU 3D Volumetric'}
+            </Button>
+            {showBloodGpu && (
+              <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood WebGPU engine…</div>}>
+                <LazyBloodShaderViewport
+                  defaultShader="orbital_density"
+                  compact
+                  initialParams={{ bond_distance: selectedCoordinates?.r ?? 0.735 }}
+                />
+              </React.Suspense>
+            )}
+          </div>
           </div>
         </div>
         </div>

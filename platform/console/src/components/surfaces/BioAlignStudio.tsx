@@ -30,6 +30,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Checkbox, Field, FileInput, Select, TextArea } from '@/components/ui/Forms';
 import { Disclosure } from '@/components/ui/Structure';
 import { asRecord } from '@/lib/guards';
+
+const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
 import { formatDecimal, formatPercent } from '@/lib/format-science';
 import { loadBloodWasmCompute, type BloodWasmCompute } from '@/lib/blood-wasm';
 import {
@@ -2506,6 +2508,18 @@ export function BioAlignStudio({
               </ol>
             </div>
           )}
+
+          <Disclosure summary="Blood WebGPU Contact, PAE & Hinge Map">
+            <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood WebGPU contact map…</div>}>
+              <LazyBloodShaderViewport
+                defaultShader="bioalign_contact"
+                compact
+                initialParams={{
+                  focus_res: selectedResidue?.index ?? 45,
+                }}
+              />
+            </React.Suspense>
+          </Disclosure>
 
           <p className="flex items-start gap-1.5 text-caption text-faint">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />

@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   exportBloodCinemaReel,
+  fetchBloodShaderControls,
   fetchBloodShaderWgsl,
   fetchBloodVisualScene,
   hasWebGpuSupport,
+  renderBloodPublicationChart,
   renderBloodShaderPng,
 } from './blood-visual';
 
@@ -92,5 +94,42 @@ describe('blood-visual client (VIS-05)', () => {
     expect(scene.ok).toBe(true);
     expect(scene.scene.revision).toBe(3);
     expect(scene.scene.wire_cut_qubits).toEqual([1]);
+  });
+
+  it('fetches controls_json manifest and renders vector-outlined publication charts (VIS2-01/03)', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            v: 1,
+            shader: 'pes_manifold_3d',
+            name: 'PES 3D',
+            about: '3D Morse PES',
+            animated: true,
+            size: 32,
+            params: [{ key: 'bond_distance', type: 'f32', offset: 0, control: 'slider', default: 0.735 }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+          status: 200,
+          headers: {
+            'content-type': 'image/png',
+            'x-kubona-png-sha256': 'deadbeef0011',
+            'x-kubona-figure-dims': '1040x620',
+          },
+        }),
+      );
+
+    const controls = await fetchBloodShaderControls('pes_manifold_3d');
+    expect(controls.shader).toBe('pes_manifold_3d');
+    expect(controls.params[0]?.offset).toBe(0);
+
+    const chart = await renderBloodPublicationChart('qec_threshold', 1040, true);
+    expect(chart.pngSha256).toBe('deadbeef0011');
+    expect(chart.dims).toBe('1040x620');
+    expect(chart.blob.size).toBe(4);
   });
 });

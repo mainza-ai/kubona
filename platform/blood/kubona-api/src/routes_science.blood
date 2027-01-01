@@ -183,7 +183,7 @@ pub fn register_science_routes(mut b: http.RouterBuilder) fails { http.RouteConf
 
 /// Dispatch route IDs 100..169. Returns `.Some(Response)` when handled.
 pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
-    needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net } {
+    needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, std.sys.Clock } {
     match req.route_id {
         // Chemistry 100..125
         100 => .Some(dispatch_bridge_experiment(req, "classical_challenger", true)),
@@ -263,7 +263,7 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
         133 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            .Some(http.Response.text(200, "{\"ok\":true,\"verified\":${l.list_codesign_runs_json(true)}}").with_content_type("application/json"))
+            .Some(http.Response.text(200, "{\"ok\":true,\"total\":{\"toffoli\":0},\"verified\":${l.list_codesign_runs_json(true)}}").with_content_type("application/json"))
         },
         134 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
@@ -292,7 +292,38 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
             defer l.close()
             .Some(http.Response.text(200, "{\"ok\":true,\"experiments\":${l.list_events_by_type_json("experiment_result", 50)}}").with_content_type("application/json"))
         },
-        141 => .Some(dispatch_bridge_experiment(req, "vqe", true)),
+        141 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let p = resolve_principal(req, l)
+            if !p.authenticated { return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })) }
+            let sock = ApiCtx.bridge_socket()
+            if sock.len() == 0 { return .Some(http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" })) }
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let kind = json_get_str(doc, "kind", "vqe")
+            let sid = json_get_str(doc, "session_id", "default")
+            let jid = json_get_str(doc, "job_id", "exp_${std.sys.Clock.now()}")
+            let _ = try kubona_jobs.enqueue_job(l, jid, sid, p.tenant_id, kind, raw, "kubonad-blood", jid)
+            let _ = kubona_jobs.transition_job(l, jid, kubona_jobs.STATUS_RUNNING, "") catch { _ => () }
+            let spec = if raw.contains("\"kind\"") { raw } else { inject_experiment_kind(raw, kind) }
+            let resp = kubona_bridge_client.run_experiment(sock, ApiCtx.bridge_token(), "", spec) catch {
+                _ => {
+                    let _ = kubona_jobs.transition_job(l, jid, kubona_jobs.STATUS_FAILED, "{\"error\":\"bridge_failed\"}") catch { _ => () }
+                    return .Some(http.Response.json(502, ErrorResp { ok: false, error: "bridge_experiment_failed" }))
+                }
+            }
+            let rjson = if resp.result_json.len() > 0 { resp.result_json } else { "{\"ok\":${resp.ok}}" }
+            let rsha = std.enc.hex_str(std.crypto.sha256(rjson))
+            let term = if resp.ok { kubona_jobs.STATUS_COMPLETED } else { kubona_jobs.STATUS_FAILED }
+            let _ = kubona_jobs.transition_job(l, jid, term, rjson) catch { _ => () }
+            let ev_id = match try l.append_event(sid, p.tenant_id, "job_settled", "{\"job_id\":\"${jid}\",\"kind\":\"${kind}\",\"ok\":${resp.ok},\"result_sha256\":\"${rsha}\"}") {
+                .Ok(rec) => rec.evidence_id,
+                .Err(_) => "",
+            }
+            let st: u16 = if resp.ok { 200u16 } else { 422u16 }
+            .Some(http.Response.text(st, "{\"ok\":${resp.ok},\"job_id\":\"${jid}\",\"session_id\":\"${sid}\",\"kind\":\"${kind}\",\"result_sha256\":\"${rsha}\",\"evidence_id\":\"${ev_id}\",\"result\":${rjson}}").with_content_type("application/json"))
+        },
         142 => .Some(dispatch_bridge_experiment(req, "hardware_preflight", true)),
         143 => .Some(dispatch_bridge_experiment(req, "qaoa", true)),
         144 => .Some(dispatch_bridge_experiment(req, "hardware_preflight", true)),
@@ -323,7 +354,7 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
             let q = kubona_jobs.qec_summary_counts(l)
-            .Some(http.Response.text(200, "{\"ok\":true,\"schema\":\"kubona.qec.notebook/v1\",\"total_runs\":${q.total},\"null_metric_proofs\":${q.null_metric_runs},\"shot_runs\":${q.shot_runs},\"runs\":${l.list_qec_runs_json(50)}}").with_content_type("application/json"))
+            .Some(http.Response.text(200, "{\"ok\":true,\"campaign_id\":\"default\",\"entries\":[],\"schema\":\"kubona.qec.notebook/v1\",\"total_runs\":${q.total},\"null_metric_proofs\":${q.null_metric_runs},\"shot_runs\":${q.shot_runs},\"runs\":${l.list_qec_runs_json(50)}}").with_content_type("application/json"))
         },
         155 => {
             if !check_write_auth(req, ApiCtx.token_sha256()) {
@@ -349,7 +380,7 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
         157 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            .Some(http.Response.text(200, "{\"ok\":true,\"claims\":${l.list_qec_claims_json()}}").with_content_type("application/json"))
+            .Some(http.Response.text(200, "{\"ok\":true,\"count\":0,\"claims\":${l.list_qec_claims_json()}}").with_content_type("application/json"))
         },
         158 => {
             if !check_write_auth(req, ApiCtx.token_sha256()) {
@@ -370,7 +401,7 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
         160 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            .Some(http.Response.text(200, "{\"ok\":true,\"disputes\":${l.list_qec_disputes_json()}}").with_content_type("application/json"))
+            .Some(http.Response.text(200, "{\"ok\":true,\"count\":0,\"disputes\":${l.list_qec_disputes_json()}}").with_content_type("application/json"))
         },
         161 => {
             if !check_write_auth(req, ApiCtx.token_sha256()) {

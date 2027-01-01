@@ -68,8 +68,22 @@ pub fn Ledger.append_chat_message(l: Ledger, id: str, session_id: str, role: str
 
 pub fn Ledger.list_chat_messages_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
     let _ = l.ensure_extended_schema() catch { _ => return "[]" }
-    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"role\":\"' || REPLACE(role,'\"','\\\"') || '\",\"content\":\"' || REPLACE(content,'\"','\\\"') || '\"}' AS row_json FROM chat_messages ORDER BY created_at DESC LIMIT ${limit});"
+    let q = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'role', role, 'content', content, 'created_at', COALESCE(created_at, strftime('%Y-%m-%dT%H:%M:%SZ','now')))), '[]') FROM (SELECT id, session_id, role, content, created_at FROM chat_messages ORDER BY created_at ASC LIMIT ${limit});"
     l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.list_chat_messages_for_session_json(l: Ledger, session_id: str, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_extended_schema() catch { _ => return "[]" }
+    let q = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'role', role, 'content', content, 'created_at', COALESCE(created_at, strftime('%Y-%m-%dT%H:%M:%SZ','now')))), '[]') FROM (SELECT id, session_id, role, content, created_at FROM chat_messages WHERE session_id = '${sql_escape(session_id)}' ORDER BY created_at ASC LIMIT ${limit});"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.session_chat_stats(l: Ledger, session_id: str) -> (u64, u64) needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_extended_schema() catch { _ => return (0, 0) }
+    let where_c = if session_id.len() > 0 { "WHERE session_id = '${sql_escape(session_id)}'" } else { "" }
+    let turns = parse_u64_basic(l.db.query_text("SELECT COUNT(*) FROM chat_messages ${where_c};") catch { _ => "0" })
+    let chars = parse_u64_basic(l.db.query_text("SELECT COALESCE(SUM(LENGTH(content)), 0) FROM chat_messages ${where_c};") catch { _ => "0" })
+    (turns, chars)
 }
 
 pub fn Ledger.upsert_custom_agent(l: Ledger, id: str, name: str, role: str, cfg: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {

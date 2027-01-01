@@ -28,3 +28,18 @@ test "VIS-02 native BibTeX citation parser validates entries" {
     let n = count_bibtex_entries(bib) catch { _ => { assert false; return } }
     assert n == 1
 }
+
+test "VIS2-03 pure-Blood outlined publication charts render crisp labelled PNGs with zero blank boxes" {
+    let kinds: [str; 4] = ["energy_benchmark", "qec_threshold", "qec_pareto", "provenance_dag"]
+    let i: u64 = 0
+    while i < 4 {
+        let fig = render_publication_chart_png(kinds[i], false, 800u32) catch {
+            _ => { assert false; return }
+        }
+        assert fig.width == 800u32 && fig.height > 200u32
+        assert fig.svg_bytes > 4000u64
+        assert fig.png.len() > 2500u64
+        assert fig.png[0] == 0x89u8 && fig.png[1] == 0x50u8
+        i += 1
+    }
+}

@@ -2,24 +2,29 @@ namespace kubona_studio
 
 test "VIS-07 kubona-studio lays out headless GPU scene and handles shader + guard transitions" {
     let state = StudioState {}
-    let scene = ui.Scene.open<Msg>(128, 640.0, 520.0)
+    let scene = ui.Scene.open<Msg>(128, 900.0, 620.0)
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(state, mut shell, ui.OutlineText {}, draw)
 
-    let bar = ui.key("root").child("header").child("guard_bar")
+    let bar = ui.key("root").child("guard_bar")
     let fill = bar.child("fill")
     let .Some(bar_rect) = scene.rect_of(bar) else { assert false; return }
     let .Some(fill_rect) = scene.rect_of(fill) else { assert false; return }
-    assert bar_rect.w > 500.0
+    assert bar_rect.w > 700.0
     assert std.f32.abs(fill_rect.w - bar_rect.w) < 0.05
 
-    // Verify shader selection + proof capture via real ui.dispatch_with & CPU proof render
-    ui.dispatch_with(mut scene, mut state, .SelectShader(2u64), draw, on)
-    assert state.active_shader_ix == 2u64
+    let plot = ui.key("root").child("workspace").child("telemetry_pane").child("canvas_card").child("vqe_plot")
+    let .Some(plot_rect) = scene.rect_of(plot) else { assert false; return }
+    assert plot_rect.w >= 400.0 && plot_rect.h >= 150.0
+
+    // Verify shader + species selection + real SHA-256 visual proof capture via ui.dispatch_with
+    ui.dispatch_with(mut scene, mut state, .SelectShader(1u64), draw, on)
+    ui.dispatch_with(mut scene, mut state, .SelectSpecies(3u64), draw, on)
+    assert state.active_shader_ix == 1u64 && state.species_ix == 3u64
     ui.dispatch_with(mut scene, mut state, .CaptureProof, draw, on)
     let _ = scene.step_with(state, mut shell, ui.OutlineText {}, draw)
-    assert state.captures == 1u64
+    assert state.captures == 1u64 && state.last_png_bytes > 200u64
 
     let proof = kubona_visual.render_shader_png(SHADER_IDS[state.active_shader_ix], 32u32, 24u32, 0.0f32, []) catch {
         _ => { assert false; return }

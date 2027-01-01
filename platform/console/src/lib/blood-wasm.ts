@@ -130,9 +130,12 @@ export function loadBloodWasmCompute(
   fallbackUrl?: string,
 ): Promise<BloodWasmCompute | null> {
   if (cachedPromise) return cachedPromise;
-  const backendFallback = fallbackUrl ?? `${API_BASE}/api/wasm/kubona_compute.wasm`;
+  const backendUrl = fallbackUrl ?? (API_BASE ? `${API_BASE}/api/wasm/kubona_compute.wasm` : '/api/wasm/kubona_compute.wasm');
+  // Prefer live backend endpoint first when API_BASE is configured so Next.js static server
+  // does not emit a noisy 404 before falling back to kubonad-blood.
+  const candidates = API_BASE ? [backendUrl, url] : [url, backendUrl];
   cachedPromise = (async () => {
-    for (const candidate of [url, backendFallback]) {
+    for (const candidate of candidates) {
       if (!candidate) continue;
       try {
         const resp = await fetch(candidate);

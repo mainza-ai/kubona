@@ -289,9 +289,9 @@ pub fn Ledger.store_manuscript_artifact(
     }
 }
 
-/// List recent ledger events as a JSON array (read-only audit view).
+/// List recent ledger events as a JSON array matching Console `events.list` contract (`timestamp` + object `payload`).
 pub fn Ledger.list_events_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } fails { LedgerError } {
-    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":' || id || ',\"session_id\":\"' || REPLACE(COALESCE(session_id,''),'\"','\\\"') || '\",\"tenant_id\":\"' || REPLACE(COALESCE(tenant_id,''),'\"','\\\"') || '\",\"event_type\":\"' || REPLACE(COALESCE(event_type,''),'\"','\\\"') || '\",\"entry_hash\":\"' || COALESCE(entry_hash,'') || '\"}' AS row_json FROM ledger_events ORDER BY id DESC LIMIT ${limit});"
+    let q = "SELECT COALESCE(json_group_array(json_object('id', id, 'timestamp', COALESCE(timestamp, strftime('%Y-%m-%dT%H:%M:%SZ','now')), 'session_id', COALESCE(session_id,''), 'tenant_id', COALESCE(tenant_id,''), 'event_type', COALESCE(event_type,''), 'entry_hash', COALESCE(entry_hash,''), 'payload', CASE WHEN json_valid(payload) AND json_type(payload)='object' THEN json(payload) ELSE json('{}') END)), '[]') FROM (SELECT id, timestamp, session_id, tenant_id, event_type, entry_hash, payload FROM ledger_events ORDER BY id DESC LIMIT ${limit});"
     l.db.query_text(q) catch { _ => "[]" }
 }
 
@@ -395,4 +395,8 @@ pub fn Ledger.record_loop_steer(
 pub fn Ledger.list_events_by_type_json(l: Ledger, event_type: str, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
     let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":' || id || ',\"session_id\":\"' || REPLACE(COALESCE(session_id,''),'\"','\\\"') || '\",\"entry_hash\":\"' || COALESCE(entry_hash,'') || '\",\"payload\":' || COALESCE(NULLIF(payload,''),'{}') || '}' AS row_json FROM ledger_events WHERE event_type = '${sql_escape(event_type)}' ORDER BY id DESC LIMIT ${limit});"
     l.db.query_text(q) catch { _ => "[]" }
+}
+
+pub fn Ledger.count_events_by_type(l: Ledger, event_type: str) -> u64 needs { kubona_sqlite.SqlSys } {
+    parse_u64_basic(l.db.query_text("SELECT COUNT(*) FROM ledger_events WHERE event_type = '${sql_escape(event_type)}';") catch { _ => "0" })
 }

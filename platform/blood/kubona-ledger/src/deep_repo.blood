@@ -1,0 +1,348 @@
+/// Kubona Phase 7 Deep Stateful Control-Plane Repository (`DEEP-02`..`DEEP-07`):
+///   - Multi-lab Ed25519 challenge-response sessions & strict tenant isolation
+///   - Bitemporal Lab Claims, write-time Contradiction Disputes & Epistemic Amplitudes
+///   - Stateful Autonomous Missions with Atomic Lease CAS (`RT-07` fix) & Checkpoint Forking
+///   - 3-Format Manuscripts, Verification-v1, Ed25519+ML-DSA-65 Signoff Custody & Post-Sign Immutability
+///   - PRA Research Evidence Kernel (`negatives`, `twins`)
+namespace kubona_ledger
+
+pub struct AuthPrincipal {
+    pub authenticated: bool,
+    pub tenant_id: str,
+    pub role: str,
+    pub lab_admin: bool,
+    pub principal: str,
+}
+
+pub struct MissionRow {
+    pub id: str,
+    pub session_id: str,
+    pub tenant_id: str,
+    pub domain: str,
+    pub objective: str,
+    pub status: str,
+    pub lease_version: u64,
+    pub step_count: u64,
+    pub signed: bool,
+}
+
+pub struct ManuscriptRow {
+    pub id: str,
+    pub session_id: str,
+    pub tenant_id: str,
+    pub doc_type: str,
+    pub title: str,
+    pub status: str,
+    pub content_hash: str,
+    pub verified: bool,
+    pub signed: bool,
+    pub deposit_state: str,
+}
+
+pub fn Ledger.ensure_deep_schema(l: Ledger) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let ddl = "CREATE TABLE IF NOT EXISTS auth_challenges (nonce TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, pubkey_hex TEXT NOT NULL, message TEXT NOT NULL, expires_at TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS lab_claims (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', subject TEXT NOT NULL, statement TEXT NOT NULL, polarity TEXT NOT NULL DEFAULT 'supports', status TEXT NOT NULL DEFAULT 'active', provenance_tier TEXT NOT NULL DEFAULT 'ledger_verified', fixture INTEGER NOT NULL DEFAULT 0, alpha REAL NOT NULL DEFAULT 0.85, beta REAL NOT NULL DEFAULT 0.05, gamma REAL NOT NULL DEFAULT 0.10, evidence_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS lab_disputes (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', claim_a_id TEXT NOT NULL, claim_b_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', winner_claim_id TEXT NOT NULL DEFAULT '', resolution_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, resolved_at TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS missions (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', domain TEXT NOT NULL, objective TEXT NOT NULL, autonomy_level TEXT NOT NULL DEFAULT 'act', status TEXT NOT NULL DEFAULT 'created', lease_version INTEGER NOT NULL DEFAULT 0, step_count INTEGER NOT NULL DEFAULT 0, report_json TEXT NOT NULL DEFAULT '{}', report_sha256 TEXT NOT NULL DEFAULT '', report_sig_json TEXT NOT NULL DEFAULT '', report_signed INTEGER NOT NULL DEFAULT 0, cloned_from TEXT NOT NULL DEFAULT '', resumed_from_checkpoint TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS mission_steps (id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, step_index INTEGER NOT NULL, domain TEXT NOT NULL, status TEXT NOT NULL, job_id TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', result_json TEXT NOT NULL DEFAULT '{}', result_sha256 TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS mission_checkpoints (id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, step_index INTEGER NOT NULL, state_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS manuscripts (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', doc_type TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft', content_hash TEXT NOT NULL, body_json TEXT NOT NULL DEFAULT '{}', verified INTEGER NOT NULL DEFAULT 0, verify_json TEXT NOT NULL DEFAULT '{}', pdf_sha256 TEXT NOT NULL DEFAULT '', pdf_b64 TEXT NOT NULL DEFAULT '', signed INTEGER NOT NULL DEFAULT 0, signoff_json TEXT NOT NULL DEFAULT '', deposit_state TEXT NOT NULL DEFAULT 'unstaged', deposit_json TEXT NOT NULL DEFAULT '{}', rocrate_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS pra_negatives (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', kind TEXT NOT NULL, hypothesis TEXT NOT NULL, reason TEXT NOT NULL, payload_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS pra_twins (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', spec_json TEXT NOT NULL DEFAULT '{}', state_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);"
+    l.db.exec(ddl) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -60 },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// DEEP-02: Multi-Lab Ed25519 Challenges, Sessions & Strict Tenant Isolation
+// ---------------------------------------------------------------------------
+
+pub fn Ledger.store_auth_challenge(l: Ledger, nonce: str, tenant_id: str, pubkey_hex: str, message: str, expires_at: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let sql = "INSERT OR REPLACE INTO auth_challenges(nonce, tenant_id, pubkey_hex, message, expires_at, used) VALUES('${sql_escape(nonce)}','${sql_escape(tenant_id)}','${sql_escape(pubkey_hex)}','${sql_escape(message)}','${sql_escape(expires_at)}',0);"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -61 } }
+}
+
+pub fn Ledger.consume_auth_challenge(l: Ledger, nonce: str, tenant_id: str, pubkey_hex: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return .None }
+    let msg = l.db.query_text("SELECT message FROM auth_challenges WHERE nonce='${sql_escape(nonce)}' AND tenant_id='${sql_escape(tenant_id)}' AND LOWER(pubkey_hex)=LOWER('${sql_escape(pubkey_hex)}') AND used=0 LIMIT 1;") catch { _ => "" }
+    if msg.len() == 0 { return .None }
+    let _ = l.db.exec("UPDATE auth_challenges SET used=1 WHERE nonce='${sql_escape(nonce)}';") catch { _ => () }
+    .Some(msg)
+}
+
+pub fn Ledger.tenant_admin_pubkey(l: Ledger, tenant_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return "" }
+    l.db.query_text("SELECT COALESCE(admin_pubkey_hex,'') FROM tenants WHERE id='${sql_escape(tenant_id)}' LIMIT 1;") catch { _ => "" }
+}
+
+pub fn Ledger.tenant_exists(l: Ledger, tenant_id: str) -> bool needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return false }
+    parse_u64_basic(l.db.query_text("SELECT COUNT(*) FROM tenants WHERE id='${sql_escape(tenant_id)}';") catch { _ => "0" }) > 0
+}
+
+pub fn Ledger.lookup_auth_session_token(l: Ledger, token_hash_hex: str) -> Option<AuthPrincipal> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return .None }
+    let tid = l.db.query_text("SELECT tenant_id FROM auth_sessions WHERE token_hash='${sql_escape(token_hash_hex)}' AND revoked=0 LIMIT 1;") catch { _ => "" }
+    if tid.len() == 0 { return .None }
+    let role = l.db.query_text("SELECT role FROM auth_sessions WHERE token_hash='${sql_escape(token_hash_hex)}' AND revoked=0 LIMIT 1;") catch { _ => "member" }
+    let fp = l.db.query_text("SELECT pubkey_fp FROM auth_sessions WHERE token_hash='${sql_escape(token_hash_hex)}' AND revoked=0 LIMIT 1;") catch { _ => "" }
+    let is_admin = role == "owner" || role == "lab_admin"
+    .Some(AuthPrincipal {
+        authenticated: true,
+        tenant_id: tid,
+        role,
+        lab_admin: is_admin,
+        principal: "ed25519:${fp}",
+    })
+}
+
+pub fn Ledger.session_tenant_id(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    l.db.query_text("SELECT COALESCE(tenant_id,'') FROM sessions WHERE id='${sql_escape(session_id)}' LIMIT 1;") catch { _ => "" }
+}
+
+pub fn Ledger.list_sessions_for_tenant_json(l: Ledger, tenant_id: str, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let cap = if limit == 0 || limit > 200 { 100 } else { limit }
+    let where_c = if tenant_id.len() > 0 { "WHERE tenant_id='${sql_escape(tenant_id)}'" } else { "" }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'title', COALESCE(title,''), 'tenant_id', tenant_id, 'status', COALESCE(status,'active'), 'created_at', COALESCE(created_at, strftime('%Y-%m-%dT%H:%M:%SZ','now')), 'updated_at', COALESCE(updated_at, strftime('%Y-%m-%dT%H:%M:%SZ','now')))), '[]') FROM (SELECT id, title, tenant_id, status, created_at, updated_at FROM sessions ${where_c} ORDER BY created_at DESC LIMIT ${cap});"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+// ---------------------------------------------------------------------------
+// DEEP-06: Bitemporal Lab Claims, Write-Time Disputes & Epistemic Amplitudes
+// ---------------------------------------------------------------------------
+
+pub fn Ledger.create_lab_claim(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    tenant_id: str,
+    subject: str,
+    statement: str,
+    polarity: str,
+    provenance_tier: str,
+    fixture: bool,
+    alpha: f64,
+    beta: f64,
+    gamma: f64,
+    evidence_json: str
+) -> Option<str> needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let fix_i = if fixture { "1" } else { "0" }
+    let sql = "INSERT OR REPLACE INTO lab_claims(id, session_id, tenant_id, subject, statement, polarity, status, provenance_tier, fixture, alpha, beta, gamma, evidence_json, created_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${sql_escape(subject)}','${sql_escape(statement)}','${sql_escape(polarity)}','active','${sql_escape(provenance_tier)}',${fix_i},${alpha},${beta},${gamma},'${sql_escape(evidence_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -62 } }
+    // Write-time contradiction detection on matching (session_id, subject) with opposite polarity
+    let opp = if polarity == "contradicts" { "supports" } else { "contradicts" }
+    let conflict_id = l.db.query_text("SELECT id FROM lab_claims WHERE session_id='${sql_escape(session_id)}' AND subject='${sql_escape(subject)}' AND polarity='${sql_escape(opp)}' AND id <> '${sql_escape(id)}' ORDER BY created_at DESC LIMIT 1;") catch { _ => "" }
+    if conflict_id.len() > 0 {
+        let did = "dsp_${id}"
+        let dsql = "INSERT OR IGNORE INTO lab_disputes(id, session_id, tenant_id, claim_a_id, claim_b_id, status, created_at) VALUES('${sql_escape(did)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${sql_escape(conflict_id)}','${sql_escape(id)}','open',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+        let _ = l.db.exec(dsql) catch { _ => () }
+        return .Some(did)
+    }
+    .None
+}
+
+pub fn Ledger.list_lab_claims_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "[]" }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'tenant_id', tenant_id, 'subject', subject, 'statement', statement, 'polarity', polarity, 'status', status, 'provenance_tier', provenance_tier, 'fixture', CASE WHEN fixture != 0 THEN json('true') ELSE json('false') END, 'alpha', alpha, 'beta', beta, 'gamma', gamma, 'evidence', CASE WHEN json_valid(evidence_json) THEN json(evidence_json) ELSE json('{}') END, 'created_at', created_at)), '[]') FROM (SELECT * FROM lab_claims WHERE session_id='${sql_escape(session_id)}' ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.list_lab_disputes_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "[]" }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'claim_a_id', claim_a_id, 'claim_b_id', claim_b_id, 'status', status, 'winner_claim_id', winner_claim_id, 'resolution_note', resolution_note, 'created_at', created_at, 'resolved_at', resolved_at)), '[]') FROM (SELECT * FROM lab_disputes WHERE session_id='${sql_escape(session_id)}' ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.resolve_lab_dispute(l: Ledger, dispute_id: str, winner_claim_id: str, note: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let exists = parse_u64_basic(l.db.query_text("SELECT COUNT(*) FROM lab_disputes WHERE id='${sql_escape(dispute_id)}';") catch { _ => "0" })
+    if exists == 0 { fail LedgerError.SqlFailed { code: -404 } }
+    let sql = "UPDATE lab_disputes SET status='resolved', winner_claim_id='${sql_escape(winner_claim_id)}', resolution_note='${sql_escape(note)}', resolved_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(dispute_id)}';"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -63 } }
+}
+
+pub fn Ledger.session_epistemics_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "{\"alpha_corroborated\":0.0,\"beta_contested\":0.0,\"gamma_unverified\":1.0,\"statement\":\"No evaluated claim yet.\",\"status\":\"UNVERIFIED\"}" }
+    let res = l.db.query_text("SELECT json_object('alpha_corroborated', alpha, 'beta_contested', beta, 'gamma_unverified', gamma, 'claim_id', id, 'statement', statement, 'status', CASE WHEN alpha >= 0.85 THEN 'COLLAPSED_VERIFIED' ELSE 'ACTIVE' END) FROM lab_claims WHERE session_id='${sql_escape(session_id)}' AND fixture=0 ORDER BY created_at DESC LIMIT 1;") catch { _ => "" }
+    if res.len() > 0 { res } else { "{\"alpha_corroborated\":0.0,\"beta_contested\":0.0,\"gamma_unverified\":1.0,\"statement\":\"No evaluated claim yet.\",\"status\":\"UNVERIFIED\"}" }
+}
+
+// ---------------------------------------------------------------------------
+// DEEP-05: Stateful Missions with Atomic Lease CAS (`RT-07`) & Checkpoints
+// ---------------------------------------------------------------------------
+
+pub fn Ledger.create_mission(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    tenant_id: str,
+    domain: str,
+    objective: str,
+    autonomy_level: str,
+    cloned_from: str,
+    resumed_from_checkpoint: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let sql = "INSERT INTO missions(id, session_id, tenant_id, domain, objective, autonomy_level, status, lease_version, step_count, cloned_from, resumed_from_checkpoint, created_at, updated_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${sql_escape(domain)}','${sql_escape(objective)}','${sql_escape(autonomy_level)}','created',0,0,'${sql_escape(cloned_from)}','${sql_escape(resumed_from_checkpoint)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -64 } }
+}
+
+pub fn Ledger.get_mission_row(l: Ledger, id: str) -> Option<MissionRow> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return .None }
+    let sid = l.db.query_text("SELECT session_id FROM missions WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if sid.len() == 0 { return .None }
+    let tid = l.db.query_text("SELECT tenant_id FROM missions WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "default" }
+    let dom = l.db.query_text("SELECT domain FROM missions WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    let obj = l.db.query_text("SELECT objective FROM missions WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    let st = l.db.query_text("SELECT status FROM missions WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "created" }
+    let lv = parse_u64_basic(l.db.query_text("SELECT lease_version FROM missions WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "0" })
+    let sc = parse_u64_basic(l.db.query_text("SELECT step_count FROM missions WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "0" })
+    let sg = parse_u64_basic(l.db.query_text("SELECT report_signed FROM missions WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "0" }) != 0
+    .Some(MissionRow { id: id.clone(), session_id: sid, tenant_id: tid, domain: dom, objective: obj, status: st, lease_version: lv, step_count: sc, signed: sg })
+}
+
+pub fn Ledger.mission_update_status(l: Ledger, id: str, status: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    l.db.exec("UPDATE missions SET status='${sql_escape(status)}', updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(id)}';") catch { _ => fail LedgerError.SqlFailed { code: -65 } }
+}
+
+/// Atomic Compare-And-Swap on `lease_version` (closes `RT-07` concurrent mission step loss).
+/// Uses SQLite `UPDATE ... WHERE lease_version = expected RETURNING lease_version` so a stale
+/// caller with `expected_version = 0` after `lease_version` already moved to `1` gets empty
+/// output (0 rows modified) and is strictly refused.
+pub fn Ledger.mission_try_acquire_lease(l: Ledger, id: str, expected_version: u64) -> bool needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return false }
+    let next_v = expected_version + 1
+    let updated = l.db.query_text("UPDATE missions SET lease_version=${next_v}, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(id)}' AND lease_version=${expected_version} RETURNING lease_version;") catch { _ => "" }
+    updated.len() > 0 && parse_u64_basic(updated) == next_v
+}
+
+pub fn Ledger.mission_record_step(
+    l: Ledger,
+    mission_id: str,
+    step_id: str,
+    step_index: u64,
+    domain: str,
+    status: str,
+    job_id: str,
+    summary: str,
+    result_json: str,
+    result_sha256: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let sql = "INSERT INTO mission_steps(id, mission_id, step_index, domain, status, job_id, summary, result_json, result_sha256, created_at) VALUES('${sql_escape(step_id)}','${sql_escape(mission_id)}',${step_index},'${sql_escape(domain)}','${sql_escape(status)}','${sql_escape(job_id)}','${sql_escape(summary)}','${sql_escape(result_json)}','${sql_escape(result_sha256)}',strftime('%Y-%m-%dT%H:%M:%SZ','now')); UPDATE missions SET step_count=${step_index}, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(mission_id)}';"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -66 } }
+}
+
+pub fn Ledger.mission_record_checkpoint(l: Ledger, mission_id: str, cp_id: str, step_index: u64, state_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let sql = "INSERT OR REPLACE INTO mission_checkpoints(id, mission_id, step_index, state_json, created_at) VALUES('${sql_escape(cp_id)}','${sql_escape(mission_id)}',${step_index},'${sql_escape(state_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -67 } }
+}
+
+pub fn Ledger.mission_seal_report(l: Ledger, id: str, report_json: str, report_sha256: str, report_sig_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let sql = "UPDATE missions SET status='completed', report_json='${sql_escape(report_json)}', report_sha256='${sql_escape(report_sha256)}', report_sig_json='${sql_escape(report_sig_json)}', report_signed=1, updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(id)}';"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -68 } }
+}
+
+pub fn Ledger.list_missions_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "[]" }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'tenant_id', tenant_id, 'domain', domain, 'objective', objective, 'autonomy_level', autonomy_level, 'status', status, 'lease_version', lease_version, 'step_count', step_count, 'report_sha256', report_sha256, 'report_signed', CASE WHEN report_signed != 0 THEN json('true') ELSE json('false') END, 'cloned_from', cloned_from, 'resumed_from_checkpoint', resumed_from_checkpoint, 'created_at', created_at, 'updated_at', updated_at)), '[]') FROM (SELECT * FROM missions WHERE session_id='${sql_escape(session_id)}' ORDER BY created_at DESC LIMIT 50);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+// ---------------------------------------------------------------------------
+// DEEP-04: 3-Format Manuscripts, Verification-v1, Signoff Custody & RO-Crate
+// ---------------------------------------------------------------------------
+
+pub fn Ledger.create_manuscript(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    tenant_id: str,
+    doc_type: str,
+    title: str,
+    content_hash: str,
+    body_json: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let sql = "INSERT INTO manuscripts(id, session_id, tenant_id, doc_type, title, status, content_hash, body_json, created_at, updated_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${sql_escape(doc_type)}','${sql_escape(title)}','draft','${sql_escape(content_hash)}','${sql_escape(body_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'),strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -69 } }
+}
+
+pub fn Ledger.get_manuscript_row(l: Ledger, id: str) -> Option<ManuscriptRow> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return .None }
+    let sid = l.db.query_text("SELECT session_id FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if sid.len() == 0 { return .None }
+    let tid = l.db.query_text("SELECT tenant_id FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "default" }
+    let dt = l.db.query_text("SELECT doc_type FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "white_paper" }
+    let ttl = l.db.query_text("SELECT title FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    let st = l.db.query_text("SELECT status FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "draft" }
+    let ch = l.db.query_text("SELECT content_hash FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    let vf = parse_u64_basic(l.db.query_text("SELECT verified FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "0" }) != 0
+    let sg = parse_u64_basic(l.db.query_text("SELECT signed FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "0" }) != 0
+    let dp = l.db.query_text("SELECT deposit_state FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "unstaged" }
+    .Some(ManuscriptRow { id: id.clone(), session_id: sid, tenant_id: tid, doc_type: dt, title: ttl, status: st, content_hash: ch, verified: vf, signed: sg, deposit_state: dp })
+}
+
+pub fn Ledger.manuscript_mark_verified(l: Ledger, id: str, verify_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    l.db.exec("UPDATE manuscripts SET verified=1, status='verified', verify_json='${sql_escape(verify_json)}', updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(id)}';") catch { _ => fail LedgerError.SqlFailed { code: -70 } }
+}
+
+pub fn Ledger.manuscript_store_pdf(l: Ledger, id: str, pdf_sha256: str, pdf_b64: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    l.db.exec("UPDATE manuscripts SET pdf_sha256='${sql_escape(pdf_sha256)}', pdf_b64='${sql_escape(pdf_b64)}', updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(id)}';") catch { _ => fail LedgerError.SqlFailed { code: -71 } }
+}
+
+pub fn Ledger.manuscript_signoff(l: Ledger, id: str, signoff_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    l.db.exec("UPDATE manuscripts SET signed=1, status='signed', signoff_json='${sql_escape(signoff_json)}', updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(id)}';") catch { _ => fail LedgerError.SqlFailed { code: -72 } }
+}
+
+pub fn Ledger.manuscript_stage_deposit(l: Ledger, id: str, deposit_json: str, rocrate_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    l.db.exec("UPDATE manuscripts SET status='deposit_ready', deposit_state='staged-needs-human-upload', deposit_json='${sql_escape(deposit_json)}', rocrate_json='${sql_escape(rocrate_json)}', updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(id)}';") catch { _ => fail LedgerError.SqlFailed { code: -73 } }
+}
+
+pub fn Ledger.list_manuscripts_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "[]" }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'doc_type', doc_type, 'title', title, 'status', status, 'state', status, 'content_hash', content_hash, 'verified', CASE WHEN verified != 0 THEN json('true') ELSE json('false') END, 'signed', CASE WHEN signed != 0 THEN json('true') ELSE json('false') END, 'pdf_sha256', pdf_sha256, 'deposit_state', deposit_state, 'created_at', created_at, 'updated_at', updated_at)), '[]') FROM (SELECT * FROM manuscripts WHERE session_id='${sql_escape(session_id)}' ORDER BY created_at DESC LIMIT 50);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.get_manuscript_rocrate(l: Ledger, id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "" }
+    l.db.query_text("SELECT rocrate_json FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+}
+
+pub fn Ledger.get_manuscript_pdf_b64(l: Ledger, id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "" }
+    l.db.query_text("SELECT pdf_b64 FROM manuscripts WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+}
+
+// ---------------------------------------------------------------------------
+// DEEP-07: PRA Research Evidence Kernel Persistence (`negatives`, `twins`)
+// ---------------------------------------------------------------------------
+
+pub fn Ledger.add_pra_negative(l: Ledger, id: str, session_id: str, tenant_id: str, kind: str, hypothesis: str, reason: str, payload_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let sql = "INSERT OR REPLACE INTO pra_negatives(id, session_id, tenant_id, kind, hypothesis, reason, payload_json, created_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${sql_escape(kind)}','${sql_escape(hypothesis)}','${sql_escape(reason)}','${sql_escape(payload_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -74 } }
+}
+
+pub fn Ledger.list_pra_negatives_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "[]" }
+    let where_c = if session_id.len() > 0 { "WHERE session_id='${sql_escape(session_id)}'" } else { "" }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'kind', kind, 'hypothesis', hypothesis, 'reason', reason, 'created_at', created_at)), '[]') FROM (SELECT * FROM pra_negatives ${where_c} ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.save_pra_twin(l: Ledger, id: str, session_id: str, tenant_id: str, spec_json: str, state_json: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.ensure_deep_schema()?
+    let sql = "INSERT OR REPLACE INTO pra_twins(id, session_id, tenant_id, spec_json, state_json, created_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${sql_escape(spec_json)}','${sql_escape(state_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch { _ => fail LedgerError.SqlFailed { code: -75 } }
+}
+
+pub fn Ledger.get_pra_twin_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return .None }
+    let out = l.db.query_text("SELECT json_object('id', id, 'session_id', session_id, 'spec', CASE WHEN json_valid(spec_json) THEN json(spec_json) ELSE json('{}') END, 'state', CASE WHEN json_valid(state_json) THEN json(state_json) ELSE json('{}') END, 'created_at', created_at) FROM pra_twins WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}

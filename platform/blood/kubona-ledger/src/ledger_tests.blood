@@ -112,3 +112,66 @@ test "Ledger schema-33 dual-signed events, Merkle checkpoints, and schema-34 man
         let _ = std.sys.Fs.remove("${db_path}.lock") catch { _ => () }
     }
 }
+
+test "Phase 7 deep_repo: Ed25519 challenge single-use, write-time contradiction disputes, atomic mission CAS lease, manuscript custody" {
+    provide { std.sys.Host, kubona_sqlite.SqlSys } {
+        let dir = "/tmp/kubona_ledger_deep_test"
+        let _ = std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        let db_path = "${dir}/ledger_deep.db"
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+
+        let l = Ledger.open(db_path) catch { _ => { assert false; return } }
+
+        // 1. Single-use Ed25519 auth challenge
+        let _ = l.store_auth_challenge("n-1", "lab-alpha", "abcd", "kubona-login:lab-alpha:n-1", "2028-01-01T00:00:00Z") catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert l.consume_auth_challenge("n-1", "lab-alpha", "abcd") is .Some(_)
+        // Replay must fail closed
+        assert l.consume_auth_challenge("n-1", "lab-alpha", "abcd") is .None
+
+        // 2. Write-time contradiction dispute + resolution
+        let d0 = l.create_lab_claim("c1", "s1", "lab-alpha", "H2_ground_state", "E=-1.1373 Ha", "supports", "ledger_verified", false, 0.92, 0.03, 0.05, "{}") catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert d0 is .None
+        let d1 = l.create_lab_claim("c2", "s1", "lab-alpha", "H2_ground_state", "E=-0.95 Ha", "contradicts", "ledger_verified", false, 0.20, 0.70, 0.10, "{}") catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert d1 is .Some(_)
+        let disputes_before = l.list_lab_disputes_json("s1")
+        assert disputes_before.contains("dsp_c2") && disputes_before.contains("\"open\"")
+        let _ = l.resolve_lab_dispute("dsp_c2", "c1", "PySCF FCI anchor wins") catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert l.list_lab_disputes_json("s1").contains("\"resolved\"")
+
+        // 3. Atomic mission lease CAS (RT-07)
+        let _ = l.create_mission("m1", "s1", "lab-alpha", "qec", "BB-72 & surface", "act", "", "") catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert l.mission_try_acquire_lease("m1", 0)
+        // Stale lease version 0 must be refused!
+        assert !l.mission_try_acquire_lease("m1", 0)
+        assert l.mission_try_acquire_lease("m1", 1)
+
+        // 4. Manuscript lifecycle custody
+        let _ = l.create_manuscript("ms1", "s1", "lab-alpha", "academic_preprint", "H2 Study", "hash1", "{}") catch {
+            _ => { l.close(); assert false; return }
+        }
+        let _ = l.manuscript_signoff("ms1", "{\"alg\":\"Ed25519+ML-DSA-65\"}") catch {
+            _ => { l.close(); assert false; return }
+        }
+        let ms_row = l.get_manuscript_row("ms1")
+        match ms_row {
+            .Some(r) => assert r.signed && r.status == "signed",
+            .None => assert false,
+        }
+
+        l.close()
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-wal") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-shm") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}.lock") catch { _ => () }
+    }
+}

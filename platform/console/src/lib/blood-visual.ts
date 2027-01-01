@@ -9,12 +9,20 @@
  */
 
 import { API_BASE, authHeaders } from './api';
+import type { BloodShaderControlsManifest } from './webgpu-engine';
 
 export type KubonaShaderId =
   | 'orbital_density'
+  | 'pes_manifold_3d'
   | 'epistemic_orb'
   | 'qec_ler_terrain'
   | 'bioalign_contact';
+
+export type KubonaChartKind =
+  | 'energy_benchmark'
+  | 'qec_threshold'
+  | 'qec_pareto'
+  | 'provenance_dag';
 
 export interface BloodShaderRenderResult {
   blob: Blob;
@@ -140,6 +148,65 @@ export async function exportBloodCinemaReel(
     evidenceId: res.headers.get('x-kubona-evidence-id') ?? '',
     payloadSha256: res.headers.get('x-kubona-payload-sha256') ?? '',
     frames: Number(res.headers.get('x-kubona-frames') ?? '0'),
+  };
+}
+
+export async function fetchBloodShaderControls(
+  shaderId: KubonaShaderId,
+  baseUrl?: string,
+): Promise<BloodShaderControlsManifest> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/shaders/${encodeURIComponent(shaderId)}?target=controls`);
+  if (!res.ok) {
+    throw new Error(`Blood shader controls unavailable (HTTP ${res.status})`);
+  }
+  return (await res.json()) as BloodShaderControlsManifest;
+}
+
+export async function renderBloodPublicationChart(
+  chartKind: KubonaChartKind,
+  width = 1040,
+  dark = true,
+  baseUrl?: string,
+): Promise<{ blob: Blob; pngSha256: string; dims: string }> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/chart`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chart_kind: chartKind, width, dark }),
+  });
+  if (!res.ok) {
+    throw new Error(`Blood chart render failed (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  return {
+    blob,
+    pngSha256: res.headers.get('x-kubona-png-sha256') ?? '',
+    dims: res.headers.get('x-kubona-figure-dims') ?? `${width}`,
+  };
+}
+
+export function subscribeBloodVisualScene(
+  onScene: (snapshot: BloodVisualSceneSnapshot['scene']) => void,
+  baseUrl?: string,
+): () => void {
+  if (typeof EventSource === 'undefined') return () => {};
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const es = new EventSource(`${root}/api/visual/scene/stream`);
+  const handler = (ev: MessageEvent) => {
+    try {
+      const parsed = JSON.parse(String(ev.data)) as BloodVisualSceneSnapshot['scene'];
+      if (parsed && typeof parsed.revision === 'number') {
+        onScene(parsed);
+      }
+    } catch {
+      // ignore malformed SSE heartbeat
+    }
+  };
+  es.addEventListener('scene', handler);
+  return () => {
+    es.removeEventListener('scene', handler);
+    es.close();
   };
 }
 

@@ -2,10 +2,13 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Select } from '@/components/ui/Forms';
 import { fetchQecRuns, type QecRunRecord } from '@/domain/research';
 import { formatLER } from '@/lib/format-science';
+
+const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
 
 /**
  * Non-chemistry 3D-mode stand-in for a QEC campaign: a measured LER terrain
@@ -17,6 +20,7 @@ export function QecLerTerrain({ sessionId, target }: { sessionId?: string; targe
   const [runs, setRuns] = useState<QecRunRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedFamily, setSelectedFamily] = useState<string>('auto');
+  const [showBloodTerrain, setShowBloodTerrain] = useState(false);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -223,6 +227,24 @@ export function QecLerTerrain({ sessionId, target }: { sessionId?: string; targe
           </li>
         ))}
       </ul>
+      <div className="pt-2 border-t border-border space-y-2">
+        <Button variant="secondary" size="compact" onClick={() => setShowBloodTerrain((v) => !v)}>
+          {showBloodTerrain ? 'Hide Blood WebGPU Cividis Terrain' : 'Open Blood WebGPU Cividis Terrain'}
+        </Button>
+        {showBloodTerrain && (
+          <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood WebGPU QEC terrain…</div>}>
+            <LazyBloodShaderViewport
+              defaultShader="qec_ler_terrain"
+              compact
+              initialParams={{
+                meas_p: measured[0]?.p_physical ?? 0.005,
+                meas_d: measured[0] ? effDist(measured[0]) : 5,
+                null_mask: 0,
+              }}
+            />
+          </React.Suspense>
+        )}
+      </div>
     </div>
   );
 }

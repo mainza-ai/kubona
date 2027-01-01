@@ -7,7 +7,10 @@ import { fetchEpistemics } from '@/lib/api';
 import { subscribeInvalidation } from '@/domain/invalidation';
 import { Chart } from '@/components/data/LazyChart';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
+import { Button } from '@/components/ui/Button';
 import type { ChartSpec } from '@/components/data/chart';
+
+const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
 
 interface EpistemicWavefunction {
   claim_id: string;
@@ -32,6 +35,7 @@ interface EpistemicManifoldProps {
 
 export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: EpistemicManifoldProps) {
   const [showDeepMath, setShowDeepMath] = useState(false);
+  const [showBloodOrb, setShowBloodOrb] = useState(false);
   const [data, setData] = useState<EpistemicResponse | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
 
@@ -73,14 +77,14 @@ export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: Epist
 
   const wavefunctions = data?.active_wavefunctions ?? [];
   const campaignClaim: EpistemicWavefunction | undefined = campaign?.epistemics ? {
-    claim_id: `claim-${campaign.target_system.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+    claim_id: `claim-${(campaign.target_system ?? 'session').toLowerCase().replace(/[^a-z0-9]/g, '')}`,
     record_id: (wavefunctions[0] as EpistemicWavefunction | undefined)?.record_id,
-    statement: campaign.epistemics.statement,
+    statement: campaign.epistemics.statement || 'Evaluated session epistemic state',
     alpha_corr: campaign.epistemics.alpha_corroborated,
     beta_cont: campaign.epistemics.beta_contested,
     gamma_unv: campaign.epistemics.gamma_unverified,
     collapsed: campaign.epistemics.status === 'COLLAPSED_VERIFIED',
-    status: campaign.epistemics.status,
+    status: campaign.epistemics.status || 'UNVERIFIED',
   } : undefined;
   const allClaims: EpistemicWavefunction[] = wavefunctions.length > 0
     ? wavefunctions
@@ -161,7 +165,7 @@ export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: Epist
 
   const claimBadgeLabel = (() => {
     if (!hasLive || !isVerified) return 'No verified claim — run the swarm';
-    const stmt = active.statement.toLowerCase();
+    const stmt = (active.statement ?? '').toLowerCase();
     if (stmt.includes('pes') || stmt.includes('potential energy surface') || stmt.includes('dissociation')) {
       return 'PES Protocol Verified';
     }
@@ -178,8 +182,8 @@ export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: Epist
   })();
   const showMolecularAnchorCopy =
     anchorStated &&
-    !active.statement.toLowerCase().includes('qaoa') &&
-    !active.statement.toLowerCase().includes('qec');
+    !(active.statement ?? '').toLowerCase().includes('qaoa') &&
+    !(active.statement ?? '').toLowerCase().includes('qec');
 
   return (
     <div data-provenance={hasLive ? 'measured' : undefined} className="relative min-h-[640px] rounded-sheet overflow-hidden bg-page border border-border shadow-xl flex flex-col justify-between p-8 select-none">
@@ -403,6 +407,26 @@ export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: Epist
             </div>
           </div>
         )}
+
+        <div className="mt-3 space-y-2">
+          <Button variant="secondary" size="compact" onClick={() => setShowBloodOrb((v) => !v)}>
+            {showBloodOrb ? 'Hide Blood WebGPU Epistemic Orb' : 'Open Blood WebGPU Epistemic Orb'}
+          </Button>
+          {showBloodOrb && (
+            <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood WebGPU orb…</div>}>
+              <LazyBloodShaderViewport
+                defaultShader="epistemic_orb"
+                compact
+                initialParams={{
+                  alpha: alphaNum ?? 0.5,
+                  beta: betaNum ?? 0.15,
+                  gamma: gammaNum ?? 0.35,
+                  kappa: Math.min(1, (betaNum ?? 0.15) * 1.4),
+                }}
+              />
+            </React.Suspense>
+          )}
+        </div>
       </div>
     </div>
   );

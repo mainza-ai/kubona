@@ -1,7 +1,7 @@
-/// Kubona Phase 6 Scientific Shader, Color Science & Deterministic CPU/GPU Visual Engine.
+/// Kubona Phase 8 Scientific 3D Raymarched Shader, Color Science & Deterministic CPU/GPU Visual Engine (`VIS2-02`).
 /// Every shader compiles from ONE canonical WGSL source to:
-///   1. Browser WebGPU / Linux wgpu WGSL (`Shader.wgsl()`)
-///   2. macOS Metal 3.x MSL (`Shader.msl()`)
+///   1. Browser WebGPU / Linux wgpu WGSL (`Shader.wgsl()`) -> 60-120 FPS interactive `<canvas>`
+///   2. macOS Metal 3.x MSL (`Shader.msl()`) -> native `kubona-studio` GPU viewport
 ///   3. Bit-identical headless CPU RGBA8/PNG renders (`Shader.render_cpu()` -> `image.png_encode()`)
 namespace kubona_visual
 
@@ -42,105 +42,416 @@ pub struct ContrastReport {
     pub aaa_normal: bool,
 }
 
-/// 1. Volumetric diatomic molecular orbital & electrostatic density cloud (`SpatialCanvas3D`).
-pub const WGSL_ORBITAL_DENSITY: str = "// @shader name(\"Kubona Orbital Density\") tags(quantum, chemistry, orbital)
-// @about(\"Volumetric bonding/antibonding diatomic molecular orbital density and phase lobes.\")
+/// 1. True 3D Volumetric Raymarched Molecular Orbital & Multi-Atom Nuclear Core (`SpatialCanvas3D`).
+/// Supports H2 (0), bent H2O 104.5 deg (1), triple-bonded N2 pi/sigma (2), and FeMoco [Fe7MoS9C] cluster (3).
+pub const WGSL_ORBITAL_DENSITY: str = "// @shader name(\"Kubona 3D Volumetric Molecular Orbital\") tags(quantum, chemistry, raymarch, 3d)
+// @about(\"3D volumetric raymarched molecular orbital density, signed phase lobes, nuclear ball-and-stick cores, and ACES tone mapping.\")
 struct Params {
-  // @color default(#090c13) label(\"Backdrop\")
+  // @color default(#060a12) label(\"Observatory Void\")
   bg_color: vec3f,
-  // @color default(#22d3ee) label(\"Positive Phase\")
+  // @color default(#22d3ee) label(\"Positive Phase (+psi)\")
   pos_lobe: vec3f,
-  // @color default(#f59e0b) label(\"Negative Phase\")
+  // @color default(#f59e0b) label(\"Negative Phase (-psi)\")
   neg_lobe: vec3f,
-  // @range(0.3, 2.5) step(0.01) default(0.74) label(\"Bond Distance (A)\")
+  // @range(0.0, 3.0) step(1.0) default(0.0) label(\"Species (0=H2 1=H2O 2=N2 3=FeMoco)\")
+  molecule_id: f32,
+  // @range(0.35, 2.5) step(0.01) default(0.74) label(\"Bond Distance (A)\")
   bond_distance: f32,
-  // @range(0.0, 1.0) step(0.01) default(0.15) label(\"Antibonding Mix\")
+  // @range(0.0, 1.0) step(0.01) default(0.22) label(\"Antibonding / Pi Mix\")
   antibonding_mix: f32,
-  // @range(0.2, 3.0) step(0.05) default(1.25) label(\"Exposure\")
+  // @range(-3.14, 3.14) step(0.02) default(0.45) label(\"Camera Yaw\")
+  cam_yaw: f32,
+  // @range(-1.2, 1.2) step(0.02) default(0.32) label(\"Camera Pitch\")
+  cam_pitch: f32,
+  // @range(2.2, 7.5) step(0.05) default(4.1) label(\"Camera Distance\")
+  cam_dist: f32,
+  // @range(0.4, 2.5) step(0.05) default(1.25) label(\"Isosurface Exposure\")
   exposure: f32,
 }
 
+fn rot_y(v: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+
+fn rot_x(v: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+}
+
+fn aces(x: vec3f) -> vec3f {
+  let a = x * (2.51 * x + 0.03);
+  let b = x * (2.43 * x + 0.59) + 0.14;
+  return clamp(a / b, vec3f(0.0), vec3f(1.0));
+}
+
+fn eval_orbital_psi(q: vec3f, sep: f32, mix_ab: f32, mol: f32) -> f32 {
+  if (mol < 0.5) {
+    let a = vec3f(-sep, 0.0, 0.0);
+    let b = vec3f(sep, 0.0, 0.0);
+    let ra = length(q - a);
+    let rb = length(q - b);
+    let pa = exp(-1.85 * ra);
+    let pb = exp(-1.85 * rb);
+    let pz = (q.y * 1.15) * (exp(-1.55 * ra) - exp(-1.55 * rb));
+    return mix(pa + pb, pa - pb + 0.45 * pz, mix_ab);
+  }
+  if (mol < 1.5) {
+    let o = vec3f(0.0, 0.25, 0.0);
+    let h1 = vec3f(-sep * 0.95, -sep * 0.72, 0.0);
+    let h2 = vec3f(sep * 0.95, -sep * 0.72, 0.0);
+    let ro = length(q - o);
+    let r1 = length(q - h1);
+    let r2 = length(q - h2);
+    let lone = (q.z * 1.45) * exp(-1.9 * ro);
+    let bond = exp(-1.7 * ro) + 0.85 * (exp(-2.0 * r1) + exp(-2.0 * r2));
+    return mix(bond * 0.7 + lone, lone * 1.35 - 0.5 * (exp(-2.0 * r1) - exp(-2.0 * r2)), mix_ab);
+  }
+  if (mol < 2.5) {
+    let n1 = vec3f(-sep * 0.9, 0.0, 0.0);
+    let n2 = vec3f(sep * 0.9, 0.0, 0.0);
+    let r1 = length(q - n1);
+    let r2 = length(q - n2);
+    let sigma = (q.x + sep * 0.9) * exp(-1.85 * r1) - (q.x - sep * 0.9) * exp(-1.85 * r2);
+    let pi_y = q.y * (exp(-1.65 * r1) + exp(-1.65 * r2));
+    let pi_z = q.z * (exp(-1.65 * r1) - exp(-1.65 * r2));
+    return mix(sigma * 0.85 + pi_y * 1.15, pi_y + pi_z * 1.25, mix_ab);
+  }
+  // FeMoco [Fe7MoS9C] active-space cluster (d-orbital multi-center harmonic cavity)
+  let r0 = length(q);
+  let cage1 = exp(-2.2 * length(q - vec3f(0.82, 0.45, 0.35))) - exp(-2.2 * length(q - vec3f(-0.82, -0.45, 0.35)));
+  let cage2 = exp(-2.2 * length(q - vec3f(0.0, 0.75, -0.62))) - exp(-2.2 * length(q - vec3f(0.0, -0.75, -0.62)));
+  let d_xy = (q.x * q.y - q.z * q.z * 0.5) * exp(-1.35 * r0) * 2.4;
+  return mix(d_xy + 0.95 * (cage1 + cage2), (cage1 - cage2) * 1.25 - d_xy * 0.7, mix_ab);
+}
+
+fn eval_nuclei_sdf(q: vec3f, sep: f32, mol: f32) -> f32 {
+  if (mol < 0.5) {
+    let d1 = length(q - vec3f(-sep, 0.0, 0.0)) - 0.14;
+    let d2 = length(q - vec3f(sep, 0.0, 0.0)) - 0.14;
+    let bx = clamp(q.x, -sep, sep);
+    let bond = length(q - vec3f(bx, 0.0, 0.0)) - 0.045;
+    return min(min(d1, d2), bond);
+  }
+  if (mol < 1.5) {
+    let o = length(q - vec3f(0.0, 0.25, 0.0)) - 0.19;
+    let h1 = length(q - vec3f(-sep * 0.95, -sep * 0.72, 0.0)) - 0.12;
+    let h2 = length(q - vec3f(sep * 0.95, -sep * 0.72, 0.0)) - 0.12;
+    return min(o, min(h1, h2));
+  }
+  if (mol < 2.5) {
+    let d1 = length(q - vec3f(-sep * 0.9, 0.0, 0.0)) - 0.17;
+    let d2 = length(q - vec3f(sep * 0.9, 0.0, 0.0)) - 0.17;
+    let bx = clamp(q.x, -sep * 0.9, sep * 0.9);
+    let bond = length(q - vec3f(bx, 0.0, 0.0)) - 0.055;
+    return min(min(d1, d2), bond);
+  }
+  let c0 = length(q) - 0.17;
+  let fe1 = length(q - vec3f(0.82, 0.45, 0.35)) - 0.15;
+  let fe2 = length(q - vec3f(-0.82, -0.45, 0.35)) - 0.15;
+  let fe3 = length(q - vec3f(0.0, 0.75, -0.62)) - 0.15;
+  let mo = length(q - vec3f(0.0, -0.75, -0.62)) - 0.18;
+  return min(c0, min(min(fe1, fe2), min(fe3, mo)));
+}
+
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
-  let p = aspect_uv(px) * 2.2;
-  let sep = clamp(params.bond_distance, 0.3, 2.5) * 0.45;
-  let a = vec2f(-sep, 0.0);
-  let b = vec2f(sep, 0.0);
-  let ra = length(p - a);
-  let rb = length(p - b);
-  let phi_a = exp(-2.2 * ra);
-  let phi_b = exp(-2.2 * rb);
-  let psi_bond = phi_a + phi_b;
-  let psi_anti = phi_a - phi_b;
-  let psi = mix(psi_bond, psi_anti, params.antibonding_mix);
-  let dens = clamp(psi * psi * params.exposure, 0.0, 1.0);
-  let phase = select(params.neg_lobe, params.pos_lobe, psi >= 0.0);
+  let p = aspect_uv(px) * 2.0;
+  let yaw = params.cam_yaw + frame.time * 0.28;
+  let pitch = params.cam_pitch;
+  let ro0 = vec3f(0.0, 0.0, params.cam_dist);
+  let rd0 = normalize(vec3f(p.x, p.y, -1.65));
+  let ro = rot_y(rot_x(ro0, pitch), yaw);
+  let rd = rot_y(rot_x(rd0, pitch), yaw);
+  let sep = clamp(params.bond_distance, 0.35, 2.5) * 0.68;
+
   let bg = srgb_to_linear(params.bg_color);
-  let lobe = srgb_to_linear(phase);
-  let ring = exp(-pow((dens - 0.35) * 9.0, 2.0)) * 0.35;
-  let core = (exp(-ra * 18.0) + exp(-rb * 18.0)) * 0.9;
-  let shimmer = 0.03 * sin(frame.time * 2.0 + (ra + rb) * 8.0);
-  var col = mix(bg, lobe, clamp(dens + shimmer, 0.0, 1.0)) + vec3f(ring + core) * lobe;
+  let c_pos = srgb_to_linear(params.pos_lobe);
+  let c_neg = srgb_to_linear(params.neg_lobe);
+  var accum = vec3f(0.0);
+  var trans = 1.0;
+
+  // Subtle floor laboratory reference grid at y = -1.35
+  if (rd.y < -0.02) {
+    let tg = (-1.35 - ro.y) / rd.y;
+    if (tg > 0.0 && tg < 18.0) {
+      let gp = ro + rd * tg;
+      let gx = abs(fract(gp.x * 1.5 + 0.5) - 0.5);
+      let gz = abs(fract(gp.z * 1.5 + 0.5) - 0.5);
+      let gline = max(smoothstep(0.035, 0.0, gx), smoothstep(0.035, 0.0, gz));
+      let fade = exp(-0.18 * length(gp.xz));
+      accum += vec3f(0.06, 0.16, 0.24) * gline * fade * 0.75;
+    }
+  }
+
+  // 36-step 3D volumetric orbital raymarch + nuclear core shading
+  let t_start = max(params.cam_dist - 2.4, 0.2);
+  let dt = 4.8 / 36.0;
+  let ldir = normalize(vec3f(0.6, 0.8, 0.5));
+  for (var i: i32 = 0; i < 36; i++) {
+    let t = t_start + (f32(i) + 0.5) * dt;
+    let q = ro + rd * t;
+    let d_nuc = eval_nuclei_sdf(q, sep, params.molecule_id);
+    if (d_nuc < 0.035) {
+      let n_est = normalize(q + vec3f(0.001, 0.002, 0.001));
+      let diff = max(dot(n_est, ldir), 0.18);
+      let spec = pow(max(dot(reflect(-ldir, n_est), -rd), 0.0), 24.0);
+      let core_col = vec3f(0.86, 0.93, 1.0) * diff + vec3f(1.0) * spec * 0.8;
+      accum += trans * core_col;
+      trans *= 0.08;
+      break;
+    }
+    let psi = eval_orbital_psi(q, sep, params.antibonding_mix, params.molecule_id);
+    let dens = psi * psi * params.exposure;
+    if (dens > 0.015) {
+      let lobe_col = select(c_neg, c_pos, psi >= 0.0);
+      // Translucent isosurface shell peaks at |psi|^2 = 0.22 and 0.65
+      let iso1 = exp(-pow((dens - 0.22) * 8.5, 2.0)) * 1.45;
+      let iso2 = exp(-pow((dens - 0.65) * 6.5, 2.0)) * 1.15;
+      let shell = (dens * 0.32 + iso1 + iso2) * dt;
+      let alpha = clamp(shell * 1.35, 0.0, 0.65);
+      let glow = lobe_col * (0.85 + 1.4 * iso1 + 0.9 * iso2);
+      accum += trans * glow * alpha;
+      trans *= (1.0 - alpha * 0.55);
+      if (trans < 0.02) { break; }
+    }
+  }
+
+  let vig = clamp(1.0 - 0.28 * dot(p, p), 0.35, 1.0);
+  let final_lin = aces((bg * vig) * trans + accum);
+  return vec4f(linear_to_srgb(final_lin), 1.0);
+}
+"
+
+/// 2. 3D Raymarched Potential Energy Surface & Vault Ghost Manifold (`SpatialCanvas3D` PES mode).
+pub const WGSL_PES_MANIFOLD_3D: str = "// @shader name(\"Kubona 3D PES Manifold & Vault Ghost\") tags(quantum, pes, 3d, raymarch)
+// @about(\"Interactive 3D raymarched Morse Potential Energy Surface over a dark observatory grid with FCI equilibrium minimum and uncertainty contours.\")
+struct Params {
+  // @color default(#060910) label(\"Void\")
+  bg_color: vec3f,
+  // @color default(#2dd4bf) label(\"Equilibrium Well\")
+  well_col: vec3f,
+  // @color default(#facc15) label(\"High Energy Wall\")
+  wall_col: vec3f,
+  // @range(0.4, 2.2) step(0.01) default(0.74) label(\"Equilibrium R_e (A)\")
+  r_eq: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.28) label(\"Vault Ghost Sigma\")
+  ghost_sigma: f32,
+  // @range(-3.14, 3.14) step(0.02) default(-0.55) label(\"Camera Yaw\")
+  cam_yaw: f32,
+  // @range(-1.25, 1.25) step(0.02) default(-0.52) label(\"Camera Pitch\")
+  cam_pitch: f32,
+  // @range(2.6, 7.0) step(0.05) default(4.2) label(\"Camera Distance\")
+  cam_dist: f32,
+}
+
+fn rot_y(v: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+
+fn rot_x(v: vec3f, a: f32) -> vec3f {
+  let c = cos(a);
+  let s = sin(a);
+  return vec3f(v.x, c * v.y - s * v.z, s * v.y + c * v.z);
+}
+
+fn pes_height(xz: vec2f, r_eq: f32) -> f32 {
+  let r = clamp(xz.x * 0.65 + 1.15, 0.35, 2.8);
+  let dr = r - r_eq;
+  let m = 1.0 - exp(-1.55 * dr);
+  let morse = 0.72 * (m * m) - 0.52;
+  let trans = 0.24 * xz.y * xz.y * (0.6 + 0.4 * exp(-0.8 * dr * dr));
+  return clamp(morse + trans, -0.65, 0.95);
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let p = aspect_uv(px) * 2.0;
+  let yaw = params.cam_yaw + frame.time * 0.14;
+  let ro = rot_y(rot_x(vec3f(0.0, 0.15, params.cam_dist), params.cam_pitch), yaw);
+  let rd = rot_y(rot_x(normalize(vec3f(p.x, p.y, -1.6)), params.cam_pitch), yaw);
+
+  let bg = srgb_to_linear(params.bg_color);
+  let c_well = srgb_to_linear(params.well_col);
+  let c_wall = srgb_to_linear(params.wall_col);
+  var col = bg;
+
+  // Base coordinate grid at y = -0.82
+  if (rd.y < -0.02) {
+    let tg = (-0.82 - ro.y) / rd.y;
+    if (tg > 0.0 && tg < 16.0) {
+      let gp = ro + rd * tg;
+      if (abs(gp.x) < 2.2 && abs(gp.z) < 2.2) {
+        let gx = abs(fract(gp.x * 2.5 + 0.5) - 0.5);
+        let gz = abs(fract(gp.z * 2.5 + 0.5) - 0.5);
+        let gl = max(smoothstep(0.04, 0.0, gx), smoothstep(0.04, 0.0, gz));
+        col += vec3f(0.07, 0.14, 0.22) * gl * 0.9;
+      }
+    }
+  }
+
+  // Analytic AABB slab intersection for [-1.75, 1.75] x [-0.75, 1.1] x [-1.75, 1.75] -> zero jagged box edge!
+  let bmin = vec3f(-1.75, -0.75, -1.75);
+  let bmax = vec3f(1.75, 1.10, 1.75);
+  let inv_rd = vec3f(1.0 / select(rd.x, 0.0001, abs(rd.x) < 0.0001), 1.0 / select(rd.y, 0.0001, abs(rd.y) < 0.0001), 1.0 / select(rd.z, 0.0001, abs(rd.z) < 0.0001));
+  let t0v = (bmin - ro) * inv_rd;
+  let t1v = (bmax - ro) * inv_rd;
+  let tmin_v = min(t0v, t1v);
+  let tmax_v = max(t0v, t1v);
+  let t_enter = max(max(tmin_v.x, max(tmin_v.y, tmin_v.z)), 0.2);
+  let t_exit = min(tmax_v.x, min(tmax_v.y, tmax_v.z));
+  if (t_exit > t_enter) {
+    let dt = (t_exit - t_enter) / 64.0;
+    var t = t_enter;
+    let q0 = ro + rd * t;
+    var prev_h = q0.y - pes_height(q0.xz, params.r_eq);
+    for (var i: i32 = 1; i <= 64; i++) {
+      t = t_enter + f32(i) * dt;
+      let q_raw = ro + rd * t;
+      let h_raw = pes_height(q_raw.xz, params.r_eq);
+      let d = q_raw.y - h_raw;
+      if (d <= 0.0 && prev_h > 0.0) {
+        var t_lo = t - dt;
+        var t_hi = t;
+        for (var b: i32 = 0; b < 6; b++) {
+          let tm = 0.5 * (t_lo + t_hi);
+          let qm = ro + rd * tm;
+          if (qm.y - pes_height(qm.xz, params.r_eq) > 0.0) { t_lo = tm; } else { t_hi = tm; }
+        }
+        let q = ro + rd * (0.5 * (t_lo + t_hi));
+        let h = pes_height(q.xz, params.r_eq);
+        let eps = 0.025;
+        let hx = pes_height(q.xz + vec2f(eps, 0.0), params.r_eq) - h;
+        let hz = pes_height(q.xz + vec2f(0.0, eps), params.r_eq) - h;
+        let n = normalize(vec3f(-hx, eps, -hz));
+        let ldir = normalize(vec3f(0.45, 0.92, 0.35));
+        let diff = max(dot(n, ldir), 0.18);
+        let spec = pow(max(dot(reflect(-ldir, n), -rd), 0.0), 28.0);
+        let fres = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+        let elev = clamp((h + 0.58) / 1.35, 0.0, 1.0);
+        let c_mid = vec3f(0.08, 0.34, 0.62);
+        let base_tint = select(mix(c_mid, c_wall, (elev - 0.45) / 0.55), mix(c_well, c_mid, elev / 0.45), elev < 0.45);
+        var surf = base_tint * (0.48 + 0.58 * diff) + vec3f(0.85, 0.95, 1.0) * spec * 0.25;
+        let wx = smoothstep(0.045, 0.0, abs(fract(q.x * 4.5 + 0.5) - 0.5));
+        let wz = smoothstep(0.045, 0.0, abs(fract(q.z * 4.5 + 0.5) - 0.5));
+        let iso = smoothstep(0.040, 0.0, abs(fract(elev * 10.0) - 0.5));
+        surf = mix(surf, vec3f(0.88, 0.98, 1.0), max(max(wx, wz) * 0.22, iso * 0.34));
+        let r_eq_x = (params.r_eq - 1.15) / 0.65;
+        let d_min = length(q.xz - vec2f(r_eq_x, 0.0));
+        let beacon = exp(-d_min * d_min * 26.0);
+        surf += vec3f(0.15, 0.98, 0.85) * beacon * 1.15 + c_well * fres * 0.32;
+        surf += vec3f(0.25, 0.65, 0.95) * params.ghost_sigma * 0.14;
+        col = surf;
+        break;
+      }
+      prev_h = d;
+    }
+  }
   return vec4f(linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))), 1.0);
 }
 "
 
-/// 2. Tripartite Credibility Wavefunction Orb & Curvature Alarm (`EpistemicManifold`).
-pub const WGSL_EPISTEMIC_ORB: str = "// @shader name(\"Kubona Epistemic Orb\") tags(epistemic, wavefunction, consensus)
-// @about(\"Tripartite credibility wavefunction (P_corr, P_cont, P_unv) and kappa stagnation curvature fringes.\")
+/// 3. 3D Holographic Credibility Core & Orbiting 5-Agent Tribunal Swarm (`EpistemicManifold` — `screen.png` vision).
+pub const WGSL_EPISTEMIC_ORB: str = "// @shader name(\"Kubona 3D Epistemic Swarm & Credibility Core\") tags(epistemic, swarm, 3d, tribunal)
+// @about(\"3D raymarched holographic credibility core, concentric swarm orbital rings, 5 orbiting Tribunal agent beacons, and kappa curvature alarm.\")
 struct Params {
-  // @color default(#090c13) label(\"Backdrop\")
+  // @color default(#060a12) label(\"Observatory Backdrop\")
   bg_color: vec3f,
-  // @color default(#10b981) label(\"Corroborated\")
+  // @color default(#10b981) label(\"Corroborated (alpha)\")
   col_corr: vec3f,
-  // @color default(#f59e0b) label(\"Contested\")
+  // @color default(#f59e0b) label(\"Contested (beta)\")
   col_cont: vec3f,
-  // @color default(#6366f1) label(\"Unverified\")
+  // @color default(#38bdf8) label(\"Unverified (gamma)\")
   col_unv: vec3f,
-  // @range(0.0, 1.0) step(0.01) default(0.82) label(\"P Corroborated\")
+  // @range(0.0, 1.0) step(0.01) default(0.84) label(\"P Corroborated\")
   p_corr: f32,
-  // @range(0.0, 1.0) step(0.01) default(0.10) label(\"P Contested\")
+  // @range(0.0, 1.0) step(0.01) default(0.09) label(\"P Contested\")
   p_cont: f32,
-  // @range(0.0, 1.0) step(0.01) default(0.08) label(\"P Unverified\")
+  // @range(0.0, 1.0) step(0.01) default(0.07) label(\"P Unverified\")
   p_unv: f32,
-  // @range(0.0, 1.0) step(0.01) default(0.22) label(\"Curvature Kappa\")
+  // @range(0.0, 1.0) step(0.01) default(0.18) label(\"Curvature Kappa\")
   kappa: f32,
 }
 
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
-  let p = aspect_uv(px) * 2.1;
+  let p = aspect_uv(px) * 2.15;
   let r = length(p);
   let ang = atan2(p.y, p.x);
   let norm_sum = max(params.p_corr + params.p_cont + params.p_unv, 0.0001);
   let w_corr = params.p_corr / norm_sum;
   let w_cont = params.p_cont / norm_sum;
   let w_unv = params.p_unv / norm_sum;
+
   let bg = srgb_to_linear(params.bg_color);
   let c1 = srgb_to_linear(params.col_corr);
   let c2 = srgb_to_linear(params.col_cont);
   let c3 = srgb_to_linear(params.col_unv);
-  let orb_tint = c1 * w_corr + c2 * w_cont + c3 * w_unv;
-  let ripple = 0.04 * sin(ang * 5.0 + frame.time * 1.8) * (0.3 + params.kappa);
-  let sphere = smoothstep(0.78 + ripple, 0.15, r);
-  let halo = exp(-pow((r - 0.72) * 5.5, 2.0)) * (0.55 + 0.45 * params.kappa);
-  let fringe = 0.5 + 0.5 * sin(r * (18.0 + 24.0 * params.kappa) - frame.time * 2.4);
-  let alarm = smoothstep(0.80, 0.90, params.kappa);
-  let alarm_col = mix(orb_tint, vec3f(0.95, 0.25, 0.18), alarm * 0.65);
-  var col = mix(bg, alarm_col * (0.72 + 0.28 * fringe), sphere) + alarm_col * halo;
+  let alarm = smoothstep(0.78, 0.90, params.kappa);
+  let core_tint = mix(c1 * w_corr + c2 * w_cont + c3 * w_unv, vec3f(0.98, 0.22, 0.18), alarm * 0.72);
+
+  // Subtle dark-graphite precision cross-grid + concentric orbital tracks (screen.png aesthetic)
+  let gx = smoothstep(0.012, 0.0, abs(fract(p.x * 3.0 + 0.5) - 0.5));
+  let gy = smoothstep(0.012, 0.0, abs(fract(p.y * 3.0 + 0.5) - 0.5));
+  var col = bg + vec3f(0.012, 0.024, 0.036) * max(gx, gy);
+
+  let ring1 = exp(-pow((r - 0.44) * 55.0, 2.0)) * 0.45;
+  let ring2 = exp(-pow((r - 0.74) * 58.0, 2.0)) * 0.30;
+  let ring3 = exp(-pow((r - 1.02) * 55.0, 2.0)) * 0.20;
+  col += core_tint * (ring1 + ring2 + ring3);
+
+  // 3D Lit Spherical Credibility Core (ray-sphere hit at r <= 0.34)
+  let core_rad = 0.33 + 0.018 * sin(ang * 4.0 + frame.time * 2.2) * (0.2 + params.kappa);
+  if (r < core_rad) {
+    let nz = sqrt(max(core_rad * core_rad - r * r, 0.0001)) / core_rad;
+    let n = vec3f(p.x / core_rad, p.y / core_rad, nz);
+    let ldir = normalize(vec3f(0.45, 0.65, 0.8));
+    let diff = max(dot(n, ldir), 0.15);
+    let fres = pow(1.0 - nz, 2.6);
+    let spec = pow(max(dot(reflect(-ldir, n), vec3f(0.0, 0.0, 1.0)), 0.0), 32.0);
+    let bands = 0.5 + 0.5 * sin((n.y * 14.0 + n.x * 6.0) * (1.0 + params.kappa * 2.0) - frame.time * 1.8);
+    let inner = core_tint * (0.35 + 0.55 * diff + 0.35 * bands) + vec3f(0.92, 0.98, 1.0) * (fres * 0.75 + spec * 0.7);
+    col = mix(col, inner, smoothstep(core_rad, core_rad - 0.018, r));
+  }
+  // Volumetric Fresnel corona
+  col += core_tint * exp(-pow((r - 0.34) * 7.5, 2.0)) * (0.52 + 0.45 * params.kappa);
+
+  // 5 Orbiting Tribunal Agent Beacons + Luminous Tether Filaments
+  for (var k: i32 = 0; k < 5; k++) {
+    let fk = f32(k);
+    let orbit_r = select(0.74, 0.44 + 0.28 * fract(fk * 0.618), k == 0 || k == 2);
+    let a = fk * 1.256637 + frame.time * (0.32 + 0.08 * fk);
+    let np = vec2f(cos(a), sin(a)) * orbit_r;
+    // Tether segment from origin to node
+    let proj = clamp(dot(p, np) / max(dot(np, np), 0.0001), 0.33 / orbit_r, 1.0);
+    let d_seg = length(p - np * proj);
+    let tether = exp(-d_seg * 85.0) * 0.28;
+    let d_node = length(p - np);
+    let node_col = select(c3, select(c2, c1, k < 2), k < 4);
+    let node_glow = exp(-d_node * 26.0) * 0.85 + smoothstep(0.055, 0.025, d_node) * 1.1;
+    let node_ring = exp(-pow((d_node - 0.078) * 55.0, 2.0)) * 0.55;
+    col += node_col * (tether + node_glow + node_ring);
+  }
   return vec4f(linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))), 1.0);
 }
 "
 
-/// 3. Colorblind-Safe Cividis QEC LER Terrain with Strict Hatched NULL Mask (`QecLerTerrain`).
-pub const WGSL_QEC_LER_TERRAIN: str = "// @shader name(\"Kubona QEC LER Terrain\") tags(qec, cividis, scientific)
-// @about(\"Perceptually uniform Cividis QEC logical error rate terrain with strict hatched NULL region masking.\")
+/// 4. Data-Driven 3D-Lit Cividis QEC LER Surface with Measured-Run Beacon & Strict Hatched NULL Mask (`QecLerTerrain`).
+pub const WGSL_QEC_LER_TERRAIN: str = "// @shader name(\"Kubona Cividis QEC LER Surface (Data-Anchored)\") tags(qec, cividis, scientific, null_masked)
+// @about(\"Perceptually uniform Cividis QEC logical error rate surface with 3D contour relief, break-even LER=p ridge, measured-run marker, and strict hatched NULL distance-proof mask.\")
 struct Params {
   // @range(0.001, 0.05) step(0.001) default(0.01) label(\"Threshold p_th\")
   p_threshold: f32,
   // @range(3.0, 21.0) step(2.0) default(9.0) label(\"Max Code Distance\")
   max_distance: f32,
-  // @range(0.0, 1.0) step(0.01) default(0.22) label(\"NULL Proof Mask Cutoff\")
+  // @range(0.0, 0.45) step(0.01) default(0.20) label(\"NULL Proof Mask Cutoff\")
   null_cutoff: f32,
-  // @range(0.0, 1.0) step(0.01) default(0.6) label(\"Contour Weight\")
+  // @range(0.0005, 0.025) step(0.0005) default(0.003) label(\"Measured Run p\")
+  meas_p: f32,
+  // @range(3.0, 21.0) step(1.0) default(6.0) label(\"Measured Run d\")
+  meas_d: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.75) label(\"Contour Relief\")
   contour_weight: f32,
 }
 
@@ -157,72 +468,124 @@ fn cividis(t: f32) -> vec3f {
   return mix(c3, c4, (x - 0.75) * 4.0);
 }
 
+fn qec_field(u: f32, v: f32, p_th: f32, max_d: f32) -> f32 {
+  let p_phys = mix(0.0005, 0.015, u);
+  let dist = mix(3.0, max(max_d, 3.0), 1.0 - v);
+  let ratio = clamp(p_phys / max(p_th, 0.001), 0.04, 1.65);
+  let ler = clamp(0.08 * pow(ratio, (dist + 1.0) * 0.34), 0.00001, 0.45);
+  return clamp((log(ler) + 11.2) / 10.2, 0.0, 1.0);
+}
+
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
-  // Strictly mask unmeasured non-shot distance-proof zone with neutral diagonal hatching
+  // Strictly mask unmeasured 0-shot MILP/GF(2) distance-proof zone with high-contrast diagonal hatching
   if (uv.x < params.null_cutoff) {
-    let diag = sin((px.x + px.y) * 0.45);
-    let stripe = select(0.11, 0.17, diag > 0.0);
-    return vec4f(vec3f(stripe, stripe + 0.01, stripe + 0.03), 1.0);
+    let diag = sin((px.x + px.y) * 0.52);
+    let stripe = select(0.09, 0.17, diag > 0.0);
+    let seam = smoothstep(0.010, 0.0, abs(uv.x - params.null_cutoff));
+    let base = vec3f(stripe, stripe + 0.015, stripe + 0.035);
+    return vec4f(mix(base, vec3f(0.92, 0.72, 0.22), seam * 0.9), 1.0);
   }
-  let p_phys = mix(0.0005, 0.025, uv.x);
-  let dist = mix(3.0, max(params.max_distance, 3.0), 1.0 - uv.y);
-  let ratio = clamp(p_phys / max(params.p_threshold, 0.001), 0.05, 2.5);
-  let ler = clamp(0.12 * pow(ratio, (dist + 1.0) * 0.5), 0.00001, 0.5);
-  let norm_val = clamp((log(ler) + 11.5) / 10.8, 0.0, 1.0);
-  var col = cividis(norm_val);
-  let contour = abs(fract(norm_val * 8.0) - 0.5);
-  let line = smoothstep(0.04, 0.0, contour) * params.contour_weight * 0.35;
+  let h = qec_field(uv.x, uv.y, params.p_threshold, params.max_distance);
+  let hx = qec_field(uv.x + 0.006, uv.y, params.p_threshold, params.max_distance) - h;
+  let hy = qec_field(uv.x, uv.y + 0.006, params.p_threshold, params.max_distance) - h;
+  let n = normalize(vec3f(-hx * 14.0, -hy * 14.0, 1.0));
+  let lit = 0.72 + 0.36 * max(dot(n, normalize(vec3f(-0.4, -0.5, 1.0))), 0.0);
+  var col = cividis(h) * lit;
+
+  // Fine grid + logarithmic iso-LER contour lines + threshold vertical ridge
+  let grid_x = smoothstep(0.005, 0.0, abs(fract(uv.x * 8.0) - 0.5)) * 0.10;
+  let grid_y = smoothstep(0.005, 0.0, abs(fract(uv.y * 6.0) - 0.5)) * 0.10;
+  let contour = smoothstep(0.038, 0.0, abs(fract(h * 10.0) - 0.5)) * params.contour_weight * 0.42;
   let th_x = clamp((params.p_threshold - 0.0005) / (0.025 - 0.0005), 0.0, 1.0);
-  let th_line = smoothstep(0.008, 0.0, abs(uv.x - th_x)) * 0.85;
-  col = mix(col, vec3f(0.95, 0.98, 1.0), line + th_line);
+  let th_line = smoothstep(0.006, 0.0, abs(uv.x - th_x)) * 0.9;
+  col = mix(col, vec3f(0.96, 0.98, 1.0), clamp(grid_x + grid_y + contour + th_line, 0.0, 0.95));
+
+  // Measured QEC Run Marker (e.g. BB-72 d=6, p=0.003) with pulsing Wilson-CI halo
+  let mx = clamp((params.meas_p - 0.0005) / (0.025 - 0.0005), params.null_cutoff + 0.04, 0.95);
+  let my = 1.0 - clamp((params.meas_d - 3.0) / max(params.max_distance - 3.0, 1.0), 0.05, 0.95);
+  let dm = length((uv - vec2f(mx, my)) * vec2f(1.5, 1.0));
+  let pulse = 0.028 + 0.006 * sin(frame.time * 3.0);
+  let halo = exp(-pow((dm - pulse) * 75.0, 2.0));
+  let dot_core = smoothstep(0.016, 0.008, dm);
+  col = mix(col, vec3f(0.08, 0.95, 0.85), clamp(halo * 0.85 + dot_core, 0.0, 1.0));
   return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)), 1.0);
 }
 "
 
-/// 4. BioAlign v2 Residue-Residue C-alpha Contact Map & Circular Permutation Visualizer (`BioAlignStudio`).
-pub const WGSL_BIOALIGN_CONTACT: str = "// @shader name(\"Kubona BioAlign Contact Map\") tags(bioalign, protein, structural)
-// @about(\"BioAlign v2 C-alpha contact distance map, flexible hinge boundary, and circular permutation shift.\")
+/// 5. BioAlign v2 C-alpha Contact & PAE Domain Matrix with Hinge Seam, 2M Circular Permutation & Active Residue Focus (`BioAlignStudio`).
+pub const WGSL_BIOALIGN_CONTACT: str = "// @shader name(\"Kubona BioAlign v2 Contact & PAE Domain Map\") tags(bioalign, protein, pae, structural)
+// @about(\"BioAlign v2 C-alpha pairwise contact & PAE block-domain heatmap with flexible hinge seam, 2M circular-permutation offset, and MCP residue spotlight.\")
 struct Params {
-  // @color default(#0b1120) label(\"Distant\")
+  // @color default(#070d19) label(\"High PAE / Distant\")
   col_far: vec3f,
-  // @color default(#38bdf8) label(\"Aligned Contact\")
+  // @color default(#0ea5e9) label(\"Domain Contact\")
   col_near: vec3f,
-  // @color default(#f43f5e) label(\"Hinge Seam\")
+  // @color default(#f43f5e) label(\"Flexible Hinge Seam\")
   col_hinge: vec3f,
-  // @range(0.0, 1.0) step(0.01) default(0.50) label(\"Hinge Position\")
+  // @color default(#22c55e) label(\"MCP Focused Residue\")
+  col_focus: vec3f,
+  // @range(0.15, 0.85) step(0.01) default(0.52) label(\"Hinge Domain Split\")
   hinge_pos: f32,
-  // @range(0.0, 0.5) step(0.01) default(0.0) label(\"Circular Perm Shift\")
+  // @range(0.0, 0.5) step(0.01) default(0.0) label(\"2M Circular Perm Shift\")
   cp_shift: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.32) label(\"Focused Residue Pos\")
+  focus_res: f32,
 }
 
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
-  let u_shifted = fract(uv.x + params.cp_shift);
-  let d_diag = abs(u_shifted - uv.y);
-  let helix = exp(-d_diag * 24.0);
-  let sheet = exp(-abs((u_shifted + uv.y) - 1.0) * 18.0) * 0.65;
-  let contact = clamp(helix + sheet, 0.0, 1.0);
+  let u_s = fract(uv.x + params.cp_shift);
+  let v = uv.y;
+  let hp = params.hinge_pos;
+  // Block-diagonal PAE domain confidence (N-lobe vs C-lobe around flexible hinge)
+  let in_d1 = select(0.0, 1.0, u_s < hp && v < hp);
+  let in_d2 = select(0.0, 1.0, u_s >= hp && v >= hp);
+  let pae_block = max(in_d1, in_d2) * 0.24;
+
+  // Alpha-helix diagonal band + antiparallel beta-sheet islands inside each domain
+  let d_diag = abs(u_s - v);
+  let helix = exp(-d_diag * 26.0) * (0.75 + 0.25 * cos((u_s + v) * 42.0));
+  let sheet1 = in_d1 * exp(-abs((u_s + v) - hp * 0.92) * 28.0) * 0.72;
+  let sheet2 = in_d2 * exp(-abs((u_s + v) - (1.0 + hp)) * 28.0) * 0.72;
+  let contact = clamp(pae_block + helix + sheet1 + sheet2, 0.0, 1.0);
+
   let bg = srgb_to_linear(params.col_far);
   let near = srgb_to_linear(params.col_near);
   let hinge = srgb_to_linear(params.col_hinge);
-  let seam = smoothstep(0.012, 0.0, min(abs(uv.x - params.hinge_pos), abs(uv.y - params.hinge_pos)));
+  let foc = srgb_to_linear(params.col_focus);
+
   var col = mix(bg, near, contact);
-  col = mix(col, hinge, seam * 0.85);
+  // Subtle residue coordinate ticks every 10%
+  let gx = smoothstep(0.004, 0.0, abs(fract(uv.x * 10.0) - 0.5)) * 0.08;
+  let gy = smoothstep(0.004, 0.0, abs(fract(uv.y * 10.0) - 0.5)) * 0.08;
+  col += vec3f(0.15, 0.25, 0.40) * (gx + gy);
+
+  // Flexible hinge boundary crosshair
+  let seam = smoothstep(0.009, 0.0, min(abs(uv.x - hp), abs(uv.y - hp)));
+  col = mix(col, hinge, seam * 0.88);
+
+  // MCP `canvas_focus_residues` spotlight band + active pocket reticle
+  let f_band = smoothstep(0.018, 0.0, min(abs(uv.x - params.focus_res), abs(uv.y - params.focus_res))) * 0.35;
+  let d_ret = length(uv - vec2f(params.focus_res, params.focus_res));
+  let reticle = exp(-pow((d_ret - 0.045) * 65.0, 2.0)) * 0.95;
+  col = mix(col, foc, clamp(f_band + reticle, 0.0, 1.0));
   return vec4f(linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))), 1.0);
 }
 "
 
 pub fn shader_catalog() -> Vec<ShaderMeta> {
     [
-        ShaderMeta { id: "orbital_density", title: "Volumetric Molecular Orbital Density", surface: "SpatialCanvas3D", summary: "Bonding/antibonding diatomic psi(r) density & phase lobes" },
-        ShaderMeta { id: "epistemic_orb", title: "Epistemic Credibility Wavefunction Orb", surface: "EpistemicManifold", summary: "Tripartite (P_corr, P_cont, P_unv) orb + kappa>=0.85 stagnation alarm" },
-        ShaderMeta { id: "qec_ler_terrain", title: "Cividis QEC LER Terrain (NULL-Masked)", surface: "QecLerTerrain", summary: "Colorblind-safe Cividis (p, d) LER surface with strict hatched NULL proof mask" },
-        ShaderMeta { id: "bioalign_contact", title: "BioAlign v2 Contact & Hinge Map", surface: "BioAlignStudio", summary: "C-alpha contact map with hinge seam and 2M circular-permutation offset" },
+        ShaderMeta { id: "orbital_density", title: "3D Volumetric Molecular Orbital (H2/H2O/N2/FeMoco)", surface: "SpatialCanvas3D", summary: "36-step 3D raymarched volumetric electron density, nuclear ball-and-stick cores, and ACES tone mapping" },
+        ShaderMeta { id: "pes_manifold_3d", title: "3D Potential Energy Surface & Vault Ghost", surface: "SpatialCanvas3D", summary: "3D raymarched Morse PES manifold with wireframe, iso-energy contours, FCI minimum beacon, and uncertainty sheen" },
+        ShaderMeta { id: "epistemic_orb", title: "3D Epistemic Swarm & Credibility Core", surface: "EpistemicManifold", summary: "3D lit credibility globe + concentric orbital rings + 5 orbiting Tribunal agent beacons + kappa>=0.85 alarm" },
+        ShaderMeta { id: "qec_ler_terrain", title: "Cividis QEC LER Surface (Data-Anchored & NULL-Masked)", surface: "QecLerTerrain", summary: "3D-shaded Cividis LER surface with threshold ridge, measured-run beacon, and strict hatched NULL distance-proof mask" },
+        ShaderMeta { id: "bioalign_contact", title: "BioAlign v2 Contact & PAE Domain Matrix", surface: "BioAlignStudio", summary: "Block-diagonal PAE domain & C-alpha contact map with hinge seam, 2M CP wrap, and MCP residue spotlight" },
     ]
 }
 
 pub fn load_kubona_shader(id: str) -> shader.Shader fails { VisualError } {
     let src = match id {
         "orbital_density" => WGSL_ORBITAL_DENSITY,
+        "pes_manifold_3d" => WGSL_PES_MANIFOLD_3D,
         "epistemic_orb" => WGSL_EPISTEMIC_ORB,
         "qec_ler_terrain" => WGSL_QEC_LER_TERRAIN,
         "bioalign_contact" => WGSL_BIOALIGN_CONTACT,
@@ -261,7 +624,7 @@ pub fn list_shaders_json() -> str {
     let mats = materials.catalog()
     let builtins = shader.library_ids()
     let b = std.bytes.Bytes.new()
-    b.push_str("{\"ok\":true,\"engine\":\"kubona-visual\",\"targets\":[\"wgsl\",\"msl\",\"cpu_png\"],\"openpbr_materials\":${mats.len()},\"builtin_library_count\":${builtins.len()},\"shaders\":[")
+    b.push_str("{\"ok\":true,\"engine\":\"kubona-visual-v2\",\"targets\":[\"webgpu_wgsl\",\"metal_msl\",\"cpu_png\"],\"openpbr_materials\":${mats.len()},\"builtin_library_count\":${builtins.len()},\"shaders\":[")
     let i: u64 = 0
     while i < items.len() {
         if i > 0 { b.push_byte(',') }
@@ -383,4 +746,22 @@ pub fn sample_noise_field(seed: u32, x: f32, y: f32, z: f32) -> (f32, f32, f32, 
     let n = noise.Noise { seed }
     let s = n.perlin3(x, y, z)
     (s.value, s.gradient.x, s.gradient.y, s.gradient.z)
+}
+
+/// Render a Kubona shader to PNG with string key/value parameter overrides (e.g. `molecule_id`, `bond_distance`).
+pub fn render_shader_png_kv(
+    id: str,
+    width: u32,
+    height: u32,
+    time_s: f32,
+    kvs: [(str, str)],
+) -> RenderResult fails { VisualError } {
+    let settings: Vec<shader.Setting> = []
+    let i: u64 = 0
+    while i < kvs.len() {
+        let (k, v) = kvs[i]
+        settings.push(shader.Setting { name: k.clone(), value: v.clone() })
+        i += 1
+    }
+    render_shader_png(id, width, height, time_s, settings.view_of())?
 }
