@@ -1,0 +1,69 @@
+/// Kubona VIS-08 Opt-In Scientific Audio Sonification (`caps: []`, muted by default).
+/// Generates deterministic 16-bit mono PCM RIFF WAVE cues when explicitly opted in:
+///   - `<= 1.6 mHa` chemical accuracy reached -> 880 Hz (A5 harmonic confirmation)
+///   - `1.6..10.0 mHa` converging             -> 440 Hz (A4 steady pulse)
+///   - `> 10.0 mHa` or Ring-0 watchdog alert  -> 220 Hz (A3 low alert)
+namespace kubona_cinema
+
+priv fn push_u16_le(mut out: std.bytes.Bytes, v: u16) {
+    out.push_byte((v & 0xffu16).to_u8())
+    out.push_byte(((v >> 8) & 0xffu16).to_u8())
+}
+
+priv fn push_u32_le(mut out: std.bytes.Bytes, v: u32) {
+    out.push_byte((v & 0xffu32).to_u8())
+    out.push_byte(((v >> 8) & 0xffu32).to_u8())
+    out.push_byte(((v >> 16) & 0xffu32).to_u8())
+    out.push_byte(((v >> 24) & 0xffu32).to_u8())
+}
+
+/// Returns empty bytes when `enabled == false` (strict muted-by-default posture).
+pub fn sonify_convergence_wav(residual_mha: f64, enabled: bool) -> Vec<u8> {
+    if !enabled { return [] }
+    let sr: u32 = 8000u32
+    let samples: u32 = 800u32 // 100 ms cue
+    let freq_hz: f64 = if residual_mha <= 1.6 { 880.0 } else if residual_mha <= 10.0 { 440.0 } else { 220.0 }
+    let data_bytes: u32 = samples * 2u32
+
+    let out = std.bytes.Bytes.with_capacity(44u64 + data_bytes.to_u64())
+    out.push_str("RIFF")
+    push_u32_le(mut out, 36u32 + data_bytes)
+    out.push_str("WAVE")
+    out.push_str("fmt ")
+    push_u32_le(mut out, 16u32)
+    push_u16_le(mut out, 1u16) // PCM
+    push_u16_le(mut out, 1u16) // Mono
+    push_u32_le(mut out, sr)
+    push_u32_le(mut out, sr * 2u32)
+    push_u16_le(mut out, 2u16)
+    push_u16_le(mut out, 16u16)
+    out.push_str("data")
+    push_u32_le(mut out, data_bytes)
+
+    let tau: f64 = 6.283185307179586
+    let i: u32 = 0u32
+    while i < samples {
+        let t = i.to_f64() / sr.to_f64()
+        let env = 1.0 - (i.to_f64() / samples.to_f64())
+        let s = std.f64.sin(tau * freq_hz * t) * 12000.0 * env
+        let pcm = s.to_i64().to_u16()
+        push_u16_le(mut out, pcm)
+        i += 1u32
+    }
+    out.into_vec()
+}
+
+test "VIS-08 scientific audio sonification is muted by default and deterministic when opted in" {
+    let muted = sonify_convergence_wav(0.5, false)
+    assert muted.len() == 0
+
+    let wav1 = sonify_convergence_wav(0.8, true)
+    let wav2 = sonify_convergence_wav(0.8, true)
+    assert wav1.len() == 44u64 + 1600u64
+    assert wav1[0] == 'R' && wav1[1] == 'I' && wav1[2] == 'F' && wav1[3] == 'F'
+    assert wav1[8] == 'W' && wav1[9] == 'A' && wav1[10] == 'V' && wav1[11] == 'E'
+    assert std.bytes.eq(wav1.view_of(), wav2.view_of())
+
+    let alert = sonify_convergence_wav(25.0, true)
+    assert !std.bytes.eq(wav1.view_of(), alert.view_of())
+}

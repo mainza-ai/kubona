@@ -1,0 +1,204 @@
+/// Kubona `VIS-04` 4D Flight Recorder Cinema Engine (`anomalyco/bloodshot` pattern).
+/// Renders deterministic discovery trajectories into:
+///   - Lossless archival FFV1 RGBA8 video frames (`pkg/ffv1`, CRC-verified bit-exact roundtrip)
+///   - Contact-sheet PNG strips (`pkg/image` `png_encode`)
+///   - GIF89a preview frames (`pkg/image` `gif_encode`)
+/// Every export is anchored by a canonical SHA-256 `evidence_id`.
+namespace kubona_cinema
+
+pub enum CinemaError {
+    InvalidParams,
+    RenderFailed,
+    Ffv1Failed,
+    ImageEncodeFailed,
+}
+
+pub struct CinemaExportResult {
+    pub format: str,
+    pub shader_id: str,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub frame_count: u64,
+    pub duration_ns: u64,
+    pub config_record_bytes: u64,
+    pub payload: Vec<u8>,
+    pub payload_sha256: str,
+    pub evidence_id: str,
+}
+
+/// Smoothly interpolate a scalar over frame index using Blood `pkg/timeline` nanosecond timestamps
+/// and `pkg/motion` damped spring curve semantics.
+pub fn sample_trajectory_param(start_val: f64, end_val: f64, frame_ix: u64, total_frames: u64) -> f64 {
+    if total_frames <= 1 { return end_val }
+    let u = frame_ix.to_f64() / (total_frames - 1).to_f64()
+    // Critically damped smoothstep envelope matching `motion.Spring` settle profile
+    let s = u * u * (3.0 - 2.0 * u)
+    start_val + (end_val - start_val) * s
+}
+
+priv fn render_trajectory_frame(
+    shader_id: str,
+    w: u32,
+    h: u32,
+    frame_ix: u64,
+    total_frames: u64,
+    fps_u32: u32,
+    start_param: f64,
+    end_param: f64,
+) -> (u64, Vec<u8>) fails { CinemaError } {
+    let fps: timeline.Fps = if fps_u32 < 1u32 { 1u32 } else if fps_u32 > 240u32 { 240u32 } else { fps_u32 }
+    let t_ns = timeline.frame_to_ns(frame_ix, fps)
+    let t_s = (t_ns.to_f64() / 1_000_000_000.0).to_f32()
+    let val = sample_trajectory_param(start_param, end_param, frame_ix, total_frames)
+    let overrides: Vec<shader.Setting> = []
+    if shader_id == "orbital_density" {
+        overrides.push(shader.Setting { name: "bond_distance", value: "${val}" })
+    } else if shader_id == "epistemic_orb" {
+        overrides.push(shader.Setting { name: "kappa", value: "${val}" })
+    } else if shader_id == "bioalign_contact" {
+        overrides.push(shader.Setting { name: "cp_shift", value: "${val}" })
+    }
+    let rgba = kubona_visual.render_shader_rgba(shader_id, w, h, t_s, overrides.view_of()) catch {
+        _ => fail CinemaError.RenderFailed,
+    }
+    (t_ns, move rgba)
+}
+
+/// Export a deterministic lossless FFV1 RGBA8 scientific discovery video reel (with CodecPrivate header).
+pub fn export_ffv1_reel(
+    shader_id: str,
+    width: u32,
+    height: u32,
+    fps: u32,
+    num_frames: u64,
+    start_param: f64,
+    end_param: f64,
+) -> CinemaExportResult fails { CinemaError } {
+    if width < 8 || height < 8 || width > 512 || height > 512 || num_frames == 0 || num_frames > 120 {
+        fail CinemaError.InvalidParams
+    }
+    let sz = ffv1.Size { width: width.to_u64(), height: height.to_u64() }
+    let opts = ffv1.EncoderOptions { format: .Rgba8, cols: 2u64, rows: 2u64, crc: true, gop: 1u64 }
+    let enc = ffv1.Encoder.new(sz, opts) catch { _ => fail CinemaError.Ffv1Failed }
+    let cfg = enc.configuration()
+    let cfg_len = cfg.len()
+
+    // Simple framed archival container: "KBF1" + u32 cfg_len + cfg + (u32 pkt_len + pkt) * N
+    let out = std.bytes.Bytes.new()
+    out.push_str("KBF1")
+    out.push_byte(((cfg_len >> 24) & 0xff).to_u8())
+    out.push_byte(((cfg_len >> 16) & 0xff).to_u8())
+    out.push_byte(((cfg_len >> 8) & 0xff).to_u8())
+    out.push_byte((cfg_len & 0xff).to_u8())
+    out.push_bytes(cfg.view_of())
+
+    let last_ns: u64 = 0
+    let f: u64 = 0
+    while f < num_frames {
+        let (t_ns, rgba) = render_trajectory_frame(shader_id, width, height, f, num_frames, fps, start_param, end_param)?
+        last_ns = t_ns
+        let pkt = enc.encode(rgba.view_of()) catch { _ => fail CinemaError.Ffv1Failed }
+        let plen = pkt.len()
+        out.push_byte(((plen >> 24) & 0xff).to_u8())
+        out.push_byte(((plen >> 16) & 0xff).to_u8())
+        out.push_byte(((plen >> 8) & 0xff).to_u8())
+        out.push_byte((plen & 0xff).to_u8())
+        out.push_bytes(pkt.view_of())
+        f += 1
+    }
+    let payload = out.into_vec()
+    let sha = std.enc.hex_str(std.crypto.sha256(payload.view_of()))
+    let meta = "{\"format\":\"ffv1_rgba8\",\"shader_id\":\"${shader_id}\",\"frames\":${num_frames},\"sha256\":\"${sha}\"}"
+    let ev = kubona_canonical.evidence_id(meta) catch { _ => "ev_${sha}" }
+    CinemaExportResult {
+        format: "ffv1_rgba8",
+        shader_id: shader_id.clone(),
+        width,
+        height,
+        fps,
+        frame_count: num_frames,
+        duration_ns: last_ns,
+        config_record_bytes: cfg_len,
+        payload: move payload,
+        payload_sha256: sha,
+        evidence_id: ev,
+    }
+}
+
+/// Export a horizontal PNG contact sheet strip (or GIF89a keyframe) of the 4D trajectory.
+pub fn export_contact_sheet(
+    shader_id: str,
+    frame_w: u32,
+    frame_h: u32,
+    fps: u32,
+    num_frames: u64,
+    start_param: f64,
+    end_param: f64,
+    as_gif: bool,
+) -> CinemaExportResult fails { CinemaError } {
+    if frame_w < 8 || frame_h < 8 || frame_w > 256 || frame_h > 256 || num_frames == 0 || num_frames > 16 {
+        fail CinemaError.InvalidParams
+    }
+    let total_w = frame_w * num_frames.to_u32()
+    let sheet_len = total_w.to_u64() * frame_h.to_u64() * 4u64
+    let sheet: Vec<u8> = []
+    let z: u64 = 0
+    while z < sheet_len { sheet.push(0u8); z += 1 }
+
+    let last_ns: u64 = 0
+    let f: u64 = 0
+    while f < num_frames {
+        let (t_ns, rgba) = render_trajectory_frame(shader_id, frame_w, frame_h, f, num_frames, fps, start_param, end_param)?
+        last_ns = t_ns
+        let y: u64 = 0
+        while y < frame_h.to_u64() {
+            let x: u64 = 0
+            while x < frame_w.to_u64() {
+                let src = (y * frame_w.to_u64() + x) * 4u64
+                let dst = (y * total_w.to_u64() + f * frame_w.to_u64() + x) * 4u64
+                sheet[dst] = rgba[src]
+                sheet[dst + 1] = rgba[src + 1]
+                sheet[dst + 2] = rgba[src + 2]
+                sheet[dst + 3] = rgba[src + 3]
+                x += 1
+            }
+            y += 1
+        }
+        f += 1
+    }
+    let encoded = if as_gif {
+        // Quantize smooth continuous shader gradients to a 6x6x6 (216-color) palette for GIF89a
+        let q: Vec<u8> = []
+        let qi: u64 = 0
+        while qi + 3 < sheet.len() {
+            q.push(((sheet[qi].to_u64() * 5u64 + 127u64) / 255u64 * 51u64).to_u8())
+            q.push(((sheet[qi + 1].to_u64() * 5u64 + 127u64) / 255u64 * 51u64).to_u8())
+            q.push(((sheet[qi + 2].to_u64() * 5u64 + 127u64) / 255u64 * 51u64).to_u8())
+            q.push(255u8)
+            qi += 4u64
+        }
+        let qimg = image.Image { w: total_w, h: frame_h, pixels: move q }
+        image.gif_encode(qimg) catch { _ => fail CinemaError.ImageEncodeFailed }
+    } else {
+        let img = image.Image { w: total_w, h: frame_h, pixels: move sheet }
+        image.png_encode(img) catch { _ => fail CinemaError.ImageEncodeFailed }
+    }
+    let fmt = if as_gif { "gif89a_contact_sheet" } else { "png_contact_sheet" }
+    let sha = std.enc.hex_str(std.crypto.sha256(encoded.view_of()))
+    let meta = "{\"format\":\"${fmt}\",\"shader_id\":\"${shader_id}\",\"frames\":${num_frames},\"sha256\":\"${sha}\"}"
+    let ev = kubona_canonical.evidence_id(meta) catch { _ => "ev_${sha}" }
+    CinemaExportResult {
+        format: fmt,
+        shader_id: shader_id.clone(),
+        width: total_w,
+        height: frame_h,
+        fps,
+        frame_count: num_frames,
+        duration_ns: last_ns,
+        config_record_bytes: 0u64,
+        payload: move encoded,
+        payload_sha256: sha,
+        evidence_id: ev,
+    }
+}

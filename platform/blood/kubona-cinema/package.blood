@@ -1,0 +1,17 @@
+/// Kubona Phase 6 4D Scientific Cinema & Lossless Archival Reel Engine (`VIS-04`).
+/// Inspired by `anomalyco/bloodshot`: pure Blood (`caps: []`), deterministic function of time
+/// `frame(t_ns)` over `pkg/timeline`, `pkg/motion`, `pkg/ffv1` (lossless RGBA8 video), and `pkg/image`.
+Package {
+    name: "kubona_cinema"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "timeline", source: .Blood },
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "ffv1", source: .Blood },
+        Dep { name: "image", source: .Blood },
+        Dep { name: "shader", source: .Blood },
+        Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_visual" },
+    ]
+}

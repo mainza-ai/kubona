@@ -1,0 +1,19 @@
+/// Kubona Phase 6 Pure-Blood Visual Intelligence & Scientific Shader Core (`VIS-01`).
+/// Zero capabilities (`caps: []`), zero FFI, zero unsafe:
+///   - 4 scientific WGSL shaders compiling to WGSL (WebGPU), MSL (Metal 3.x), and bit-identical CPU PNG renders
+///   - Perceptual color science (`pkg/color`: Display P3 / Rec.709 / WCAG 2.1 AA contrast verification)
+///   - OpenPBR 1.0 material catalog (`pkg/materials`) & analytic-gradient procedural noise (`pkg/noise`)
+///   - Deterministic pixel-exact golden diffing (`pkg/image`)
+Package {
+    name: "kubona_visual"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "shader", source: .Blood },
+        Dep { name: "color", source: .Blood },
+        Dep { name: "materials", source: .Blood },
+        Dep { name: "noise", source: .Blood },
+        Dep { name: "image", source: .Blood },
+        Dep { name: "kubona_canonical" },
+    ]
+}

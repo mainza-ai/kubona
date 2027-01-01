@@ -204,11 +204,13 @@ fn on_key(mut s: FlightState, ev: terminal.Event) -> tui.Action needs { kubona_c
     .None
 }
 
-fn parse_cli_args() -> (bool, str) needs { std.sys.Env } {
+fn parse_cli_args() -> (bool, str, str, str) needs { std.sys.Env } {
     let snapshot = false
     let url = std.sys.Env.var("KUBONA_API_URL") ?? ""
+    let graphics = ""
+    let shader_id = "orbital_density"
     let i: u64 = 0
-    while i < 8 {
+    while i < 16 {
         match std.sys.Env.arg(i) {
             .Some(a) => {
                 if a == "--snapshot" {
@@ -218,13 +220,29 @@ fn parse_cli_args() -> (bool, str) needs { std.sys.Env } {
                         url = u
                         i += 1
                     }
+                } else if a == "--graphics" {
+                    if std.sys.Env.arg(i + 1) is .Some(g) {
+                        graphics = g
+                        i += 1
+                    }
+                } else if a == "--graphics=kitty" {
+                    graphics = "kitty"
+                } else if a == "--graphics=braille" {
+                    graphics = "braille"
+                } else if a == "--graphics=off" {
+                    graphics = "off"
+                } else if a == "--render-shader" {
+                    if std.sys.Env.arg(i + 1) is .Some(s) {
+                        shader_id = s
+                        i += 1
+                    }
                 }
             },
             .None => break,
         }
         i += 1
     }
-    (snapshot, url)
+    (snapshot, url, graphics, shader_id)
 }
 
 fn is_loopback_http(url: str) -> bool {
@@ -233,7 +251,12 @@ fn is_loopback_http(url: str) -> bool {
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, kubona_crypto.PqcSys, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live } {
-        let (snapshot, url) = parse_cli_args()
+        let (snapshot, url, graphics, shader_id) = parse_cli_args()
+        if graphics.len() > 0 && graphics != "off" {
+            let rendered = render_terminal_visual(shader_id, graphics)
+            let _ = std.sys.Stdio.write_out(rendered) catch { _ => () }
+            if !snapshot { return 0u8 }
+        }
         let fetch_cfg = if is_loopback_http(url) {
             http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         } else {

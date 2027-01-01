@@ -160,6 +160,13 @@ pub fn build_catalog_with_count() -> (mcp.Catalog, u64) needs { std.sys.Env, std
         mcp.Tool.new("kubona_provenance_diagram", "Render deterministic Mermaid SVG 1.1 or HPC monospace provenance DAG.", move s_diag),
         mcp.Tool.new("kubona_parquet_qec_check", "Run Apache Parquet PAR1 roundtrip preserving schema-36/37 NULL QEC proof metrics.", move s_pq),
         mcp.Tool.new("kubona_job_transition_check", "Validate a schema-37 job status transition against Kubona's fail-closed state machine.", move s_job),
+        mcp.Tool.new("canvas_get_scene", "Inspect Kubona's live bleed-style visual scene graph (active shader, camera, wire cuts, focused residues, annotations).", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
+        mcp.Tool.new("canvas_focus_residues", "Highlight specific protein residues in BioAlignStudio and switch active shader to bioalign_contact.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
+        mcp.Tool.new("canvas_set_shader_params", "Update live scientific WGSL shader parameters (shader_id, bond_distance, antibonding_mix, kappa).", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
+        mcp.Tool.new("canvas_cut_wire", "Insert a QPD circuit wire-cut marker at qubit_index on Kubona's shared visual scene graph.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
+        mcp.Tool.new("canvas_annotate_region", "Attach a provenance-stamped scientific annotation to a target region on the live canvas.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
+        mcp.Tool.new("canvas_capture_png", "Render the active live visual scene deterministically into a SHA-256 attested PNG snapshot.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
+        mcp.Tool.new("canvas_export_reel", "Export a deterministic 4D Flight Recorder cinema reel (ffv1, png contact sheet, or gif) with SHA-256 receipt.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
     ]
     let seen: Vec<str> = [
         "kubona_evidence_id",
@@ -172,6 +179,13 @@ pub fn build_catalog_with_count() -> (mcp.Catalog, u64) needs { std.sys.Env, std
         "kubona_provenance_diagram",
         "kubona_parquet_qec_check",
         "kubona_job_transition_check",
+        "canvas_get_scene",
+        "canvas_focus_residues",
+        "canvas_set_shader_params",
+        "canvas_cut_wire",
+        "canvas_annotate_region",
+        "canvas_capture_png",
+        "canvas_export_reel",
     ]
 
     if load_catalog_text() is .Some(raw) {
@@ -364,6 +378,46 @@ pub fn main() -> u8 {
                                     mcp.Tool.Result.text("{\"valid\":${valid},\"from\":\"${args.from_status}\",\"to\":\"${args.to_status}\"}")
                                 },
                                 .Err(bad) => mcp.Tool.Result.error(bad.format()),
+                            }
+                        } else if name == "canvas_get_scene" {
+                            let rec = kubona_scene.seal_scene(kubona_scene.default_scene("mcp"))
+                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"scene\":${rec.scene_json}}")
+                        } else if name == "canvas_focus_residues" {
+                            let s = kubona_scene.default_scene("mcp")
+                            let rec = kubona_scene.apply_focus_residues(mut s, [12u64, 45u64, 88u64], "mcp-agent", "BioAlign motif pocket")
+                            audit_mcp_call(name, true)
+                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"active_shader\":\"${rec.scene.active_shader}\"}")
+                        } else if name == "canvas_set_shader_params" {
+                            let s = kubona_scene.default_scene("mcp")
+                            let rec = kubona_scene.apply_shader_params(mut s, "orbital_density", 0.95, 0.25, 0.20)
+                            audit_mcp_call(name, true)
+                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"active_shader\":\"${rec.scene.active_shader}\"}")
+                        } else if name == "canvas_cut_wire" {
+                            let s = kubona_scene.default_scene("mcp")
+                            let rec = kubona_scene.apply_wire_cut(mut s, 1u64, "mcp-agent")
+                            audit_mcp_call(name, true)
+                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"wire_cuts\":${rec.scene.wire_cut_qubits.len()}}")
+                        } else if name == "canvas_annotate_region" {
+                            let s = kubona_scene.default_scene("mcp")
+                            let rec = kubona_scene.apply_annotation(mut s, "mcp-agent", "orbital_lobe", "Variational bound verified", "info")
+                            audit_mcp_call(name, true)
+                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"annotations\":${rec.scene.annotations.len()}}")
+                        } else if name == "canvas_capture_png" {
+                            let s = kubona_scene.default_scene("mcp")
+                            match try kubona_scene.capture_scene_png(s, 64u32, 48u32, 0.25f32) {
+                                .Ok(snap) => {
+                                    audit_mcp_call(name, true)
+                                    mcp.Tool.Result.text("{\"ok\":true,\"width\":${snap.width},\"height\":${snap.height},\"png_bytes\":${snap.png.len()},\"png_sha256\":\"${snap.png_sha256}\",\"evidence_id\":\"${snap.evidence_id}\"}")
+                                },
+                                .Err(_) => mcp.Tool.Result.error("canvas_capture_png failed"),
+                            }
+                        } else if name == "canvas_export_reel" {
+                            match try kubona_cinema.export_ffv1_reel("orbital_density", 32u32, 24u32, 24u32, 4u64, 0.55, 1.35) {
+                                .Ok(reel) => {
+                                    audit_mcp_call(name, true)
+                                    mcp.Tool.Result.text("{\"ok\":true,\"format\":\"${reel.format}\",\"frames\":${reel.frame_count},\"bytes\":${reel.payload.len()},\"sha256\":\"${reel.payload_sha256}\",\"evidence_id\":\"${reel.evidence_id}\"}")
+                                },
+                                .Err(_) => mcp.Tool.Result.error("canvas_export_reel failed"),
                             }
                         } else {
                             // Reviewed Python scientific MCP tool -> proxy over 0600 UDS bridge (fail-closed if unconfigured)

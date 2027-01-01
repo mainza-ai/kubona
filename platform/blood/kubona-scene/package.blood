@@ -1,0 +1,13 @@
+/// Kubona Phase 6 Bidirectional Human + AI MCP Live Visual Scene Graph (`VIS-03`).
+/// Inspired by `anomalyco/bleed`: pure Blood (`caps: []`), canonical-JSON hashable scene state
+/// shared between the human scientist (Console WebGPU / kubona-studio) and AI agents (kubona-mcp).
+Package {
+    name: "kubona_scene"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "shader", source: .Blood },
+        Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_visual" },
+    ]
+}

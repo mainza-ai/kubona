@@ -98,6 +98,21 @@ Live workspace package and test counts are tracked automatically in `docs/repo-c
   / NIST FIPS 203 AWS-LC facade vectors, repeatable P3 audit evidence bundle
   (`scripts/blood-p3-audit-bundle.sh`), and upstream Blood C2SP/Wycheproof 53-suite replay
   (`C2SP/wycheproof@cb2308fa`: `15,068` vectors passed, `0` failed).
+- **Phase 6 (Visual intelligence, GPU shaders, 4D cinema & multi-surface interfaces — `VIS-01`–`VIS-08`):**
+  Added 4 pure-Blood/native visual packages (`kubona-visual`, `kubona-scene`, `kubona-cinema`,
+  `kubona-studio`, bringing `platform/blood/` to 30 packages): 4 scientific WGSL shaders
+  (`orbital_density`, `epistemic_orb`, `NULL`-masked Cividis `qec_ler_terrain`,
+  `bioalign_contact`) compiling to WebGPU WGSL + macOS Metal 3.x MSL + deterministic CPU PNG
+  with WCAG 2.1 AA contrast checking (`pkg/color`), zero-browser Mermaid→SVG→PNG figure
+  rasterization (`pkg/svg` + `pkg/image`) + native `pkg/pdf` structural preflight + `pkg/bibtex`,
+  `anomalyco/bleed`-style bidirectional Human/AI MCP live scene graph (`kubona-mcp` expanded
+  `106 → 113` tools + `/api/visual/scene/stream`), `anomalyco/bloodshot`-style lossless FFV1
+  RGBA8 & PNG/GIF89a 4D Flight Recorder cinema (`pkg/timeline` + `pkg/ffv1`), lazy Console
+  WebGPU/CPU integration (`BloodShaderViewport.tsx` + `blood-visual.ts` with `0.0 KiB`
+  first-load bundle growth), `kubona-tui` v2 inline Kitty Graphics Protocol APC + TrueColor
+  half-block SSH rendering, optional `1.5 MB` native Metal/Vulkan `kubona-studio` workstation
+  verified via `ui.Window.headless(.Dark)`, and muted-by-default WAV convergence sonification,
+  gated in CI by `scripts/blood-visual-check.sh`.
 - **Remaining external non-code gates before Go/Rust retirement:** Windows WSL2 host
   validation on a Windows machine (`REM-08` 3/4 hosts verified: macOS native, Linux x86_64 CI,
   and macOS Lima gVisor `runsc` VM) and the 14-day wall-clock green hosted CI soak + operator

@@ -1,8 +1,10 @@
-/// Kubona Phase 5 Pure-Blood Scientific Analytics, Provenance Diagrams & Sandboxed Post-Processing.
+/// Kubona Phase 5–6 Pure-Blood Scientific Analytics, Zero-Browser Publication Figures & PDF Preflight.
 /// Zero capabilities (`caps: []`), zero FFI, zero unsafe:
 ///   - Apache Parquet (`pkg/parquet`) columnar export preserving schema-36/37 NULL QEC metrics
 ///   - Deterministic Mermaid -> SVG 1.1 & ASCII provenance DAGs (`pkg/mermaid`)
-///   - Step- and memory-bounded Lua 5.1 scientific post-processing (`pkg/lua`)
+///   - Zero-browser 300/600-DPI analytic anti-aliased SVG -> PNG figure rasterizer (`pkg/svg` + `pkg/image`)
+///   - Native PDF 1.4–1.7 structural preflight validation & bounded text extraction (`pkg/pdf`)
+///   - BibTeX citation parsing (`pkg/bibtex`) and step/memory-bounded Lua 5.1 post-processing (`pkg/lua`)
 Package {
     name: "kubona_analytics"
     src: "src"
@@ -11,5 +13,9 @@ Package {
         Dep { name: "parquet", source: .Blood },
         Dep { name: "mermaid", source: .Blood },
         Dep { name: "lua", source: .Blood },
+        Dep { name: "svg", source: .Blood },
+        Dep { name: "image", source: .Blood },
+        Dep { name: "pdf", source: .Blood },
+        Dep { name: "bibtex", source: .Blood },
     ]
 }

@@ -945,6 +945,7 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
         register_science_routes(mut b)?
         register_governance_routes(mut b)?
         register_observatory_routes(mut b)?
+        register_visual_routes(mut b)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -2610,6 +2611,15 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                 }
                 if handle_observatory_route(mut req) is .Some(obs_resp) {
                     return obs_resp
+                        .with_header("x-kubona-engine", "blood")
+                        .with_header("x-kubona-pqc-group", "X25519MLKEM768")
+                        .with_header("x-ratelimit-limit", "${rl_lim}")
+                        .with_header("x-ratelimit-remaining", "${rl_rem}")
+                        .with_header("x-content-type-options", "nosniff")
+                        .with_header("referrer-policy", "no-referrer")
+                }
+                if handle_visual_route(mut req) is .Some(vis_resp) {
+                    return vis_resp
                         .with_header("x-kubona-engine", "blood")
                         .with_header("x-kubona-pqc-group", "X25519MLKEM768")
                         .with_header("x-ratelimit-limit", "${rl_lim}")

@@ -1,0 +1,94 @@
+/// Kubona VIS-02 Zero-Browser 600-DPI Publication Figure Rasterizer, PDF Preflight & BibTeX Validator.
+namespace kubona_analytics
+
+pub enum FigureError {
+    InvalidDimensions,
+    SvgRenderFailed,
+    PngEncodeFailed,
+    InvalidPdf,
+    InvalidBibtex,
+}
+
+pub struct FigurePngResult {
+    pub width: u32,
+    pub height: u32,
+    pub png: Vec<u8>,
+    pub png_sha256: str,
+    pub svg_bytes: u64,
+}
+
+pub struct PdfPreflightReport {
+    pub ok: bool,
+    pub pages: u64,
+    pub objects: u64,
+    pub streams: u64,
+    pub extracted_text_bytes: u64,
+}
+
+/// Rasterize arbitrary SVG 1.1 markup into analytic anti-aliased PNG bytes with zero browser/Chromium.
+pub fn rasterize_svg_to_png(svg_bytes: [u8], width: u32, height: u32, dark_bg: bool) -> Vec<u8> fails { FigureError } {
+    if width > 4096 || height > 4096 {
+        fail FigureError.InvalidDimensions
+    }
+    let bg = if dark_bg {
+        svg.Rgba8 { r: 9u8, g: 12u8, b: 19u8, a: 255u8 }
+    } else {
+        svg.Rgba8 { r: 255u8, g: 255u8, b: 255u8, a: 255u8 }
+    }
+    let surf = svg.render_with_background(svg_bytes, width.to_u64(), height.to_u64(), bg) catch {
+        _ => fail FigureError.SvgRenderFailed,
+    }
+    let img = image.Image { w: surf.width.to_u32(), h: surf.height.to_u32(), pixels: move surf.pixels }
+    image.png_encode(img) catch { _ => fail FigureError.PngEncodeFailed }
+}
+
+/// End-to-end deterministic provenance DAG: Mermaid -> SVG 1.1 -> analytic AA PNG + SHA-256 digest.
+pub fn render_provenance_figure_png(
+    session_id: str,
+    molecule: str,
+    fci_ha: f64,
+    evidence_id: str,
+    verdict: str,
+    width: u32,
+    height: u32,
+    dark: bool,
+) -> FigurePngResult fails { FigureError } {
+    let svg_str = render_provenance_svg(session_id, molecule, fci_ha, evidence_id, verdict, dark) catch {
+        _ => fail FigureError.SvgRenderFailed,
+    }
+    let svg_len = svg_str.len()
+    let png = rasterize_svg_to_png(svg_str, width, height, dark)?
+    let png_sha = std.enc.hex_str(std.crypto.sha256(png.view_of()))
+    let dec = image.png_decode(png.view_of(), image.Caps.default(), .Libpng) catch {
+        _ => fail FigureError.PngEncodeFailed,
+    }
+    FigurePngResult {
+        width: dec.w,
+        height: dec.h,
+        png: move png,
+        png_sha256: png_sha,
+        svg_bytes: svg_len,
+    }
+}
+
+/// Native pure-Blood PDF 1.4-1.7 structural preflight validation (`pkg/pdf`, fail-closed on malformed PDFs).
+pub fn preflight_pdf_bytes(data: [u8]) -> PdfPreflightReport fails { FigureError } {
+    let doc = pdf.parse_doc(data) catch { _ => fail FigureError.InvalidPdf }
+    let summary = pdf.check_doc(data, mut doc) catch { _ => fail FigureError.InvalidPdf }
+    let pages = pdf.collect_pages(data, mut doc) catch { _ => fail FigureError.InvalidPdf }
+    let text_buf = std.bytes.Bytes.new()
+    let _ = pdf.extract_all_text_with_limits(data, mut doc, pages.view_of(), mut text_buf, 1048576u64, 262144u64) catch { _ => () }
+    PdfPreflightReport {
+        ok: true,
+        pages: summary.pages,
+        objects: summary.objects,
+        streams: summary.streams,
+        extracted_text_bytes: text_buf.len(),
+    }
+}
+
+/// Parse BibTeX bibliography entries and return validated entry count (fail-closed on syntax error).
+pub fn count_bibtex_entries(src: str) -> u64 fails { FigureError } {
+    let entries = bibtex.parse(src) catch { _ => fail FigureError.InvalidBibtex }
+    entries.len()
+}

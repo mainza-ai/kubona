@@ -20,6 +20,9 @@ BLOOD="$(./scripts/install-blood.sh --print-bin)"
 # Run Phase 1 differential fuzz & real-crystal (1mbo vs 1ash) Blood vs Rust benchmark
 platform/.venv/bin/python scripts/blood-core-bench.py
 
+# Run Phase 6 visual intelligence, WGSL/MSL shaders, 4D FFV1 cinema & Kitty TUI gate
+./scripts/blood-visual-check.sh
+
 # Run Phase 5 P3 audit readiness bundle (CBOM, 233/233 routes, formal SMT, fuzz, cdylib, 1024 SSE)
 ./scripts/blood-p3-audit-bundle.sh
 
@@ -29,7 +32,7 @@ docker compose --env-file .env \
   -f platform/docker/compose.blood.yml up --build -d kubonad-blood bridge
 ```
 
-## Workspace Packages (26 Packages)
+## Workspace Packages (30 Packages)
 
 | Package | Phase | Role | Capabilities / FFI |
 | :--- | :---: | :--- | :--- |
@@ -54,10 +57,14 @@ docker compose --env-file .env \
 | `kubona-bioalign-core` | 1 | Pure Blood BioAlign v2 structural alignment library (`caps: []`, Kabsch, lDDT-Cα, Dali S, 2M CP, hinge DP, motif, 3Di) | Pure Blood (`caps: []`) |
 | `kubona-bioalign-cli` | 1 | Standalone drop-in CLI for `KUBONA_CORE_ENGINE=blood` / `KUBONA_BIOALIGN_BIN` (`1mbo.cif` vs `1ash.cif` parity `<= 1e-6`, `1.00x` Rust speed, 25/25 `test_bioalign.py`) | `.Env`, `.Stdio` |
 | `kubona-verify` | 1 | Exhaustive `pkg/verify` formal proofs (all 4 models: `Q-59` budget hold & ceiling, keyring custody irreversibility, UCAN tenant isolation & attenuation monotonicity, Go/Blood single-writer `flock` mutual exclusion & hash chain) + `SimDisk`/`SimFs` power-loss crash-consistency property tests | Test-only (`caps: []`) |
-| `kubona-analytics` | 5 | Pure-Blood Apache Parquet (`pkg/parquet`, preserving schema-36/37 NULL QEC metrics), deterministic Mermaid SVG 1.1 / ASCII provenance DAGs (`pkg/mermaid`), and step/memory-bounded Lua 5.1 post-processing sandbox (`pkg/lua`) | Pure Blood (`caps: []`) |
+| `kubona-analytics` | 5–6 | Pure-Blood Apache Parquet (`pkg/parquet`, preserving schema-36/37 NULL QEC metrics), deterministic Mermaid SVG 1.1 / ASCII provenance DAGs (`pkg/mermaid`), zero-browser 300/600-DPI analytic AA SVG→PNG figure rasterizer (`pkg/svg` + `pkg/image`), native `pkg/pdf` structural preflight, `pkg/bibtex`, and step/memory-bounded Lua 5.1 sandbox (`pkg/lua`) | Pure Blood (`caps: []`) |
+| `kubona-visual` | 6 | 4 scientific WGSL shaders (`orbital_density`, `epistemic_orb`, `qec_ler_terrain` NULL-masked, `bioalign_contact`) compiling to WebGPU WGSL + macOS Metal 3.x MSL + deterministic CPU PNG (`pkg/shader` + `pkg/image`), WCAG 2.1 AA/AAA contrast (`pkg/color`), OpenPBR 1.0 catalog (`pkg/materials`), and analytic-gradient noise (`pkg/noise`) | Pure Blood (`caps: []`) |
+| `kubona-scene` | 6 | `anomalyco/bleed`-style bidirectional Human + AI MCP visual scene graph (canonical SHA-256 `evidence_id`, camera, shader overrides, QIR wire-cuts, BioAlign residue focus, annotations, deterministic PNG snapshot) | Pure Blood (`caps: []`) |
+| `kubona-cinema` | 6 | `anomalyco/bloodshot`-style 4D Flight Recorder cinema (`pkg/timeline`, `pkg/motion`, `pkg/ffv1` lossless RGBA8 video, `pkg/image` PNG/GIF89a contact strips) + opt-in muted-by-default deterministic WAV convergence sonification | Pure Blood (`caps: []`) |
+| `kubona-studio` | 6 | Optional `< 2 MB` (`1.5 MB` arm64) native GPU desktop scientific workstation (`pkg/ui` + `pkg/ui/kit` + `motion.REFLOW`) targeting macOS Metal & Linux Vulkan (`wgpu-native`) with headless `ui.Window.headless(.Dark)` CI verification | `.Clock`, `.Env`, `.Fs`, `.Stdio`, `ui` |
 | `kubona-wasm` | 5 | Wasm32 (`wasm32-unknown-unknown --emit cdylib`) browser compute module (`191 KB` `kubona_compute.wasm`) exporting QIR, BioAlign v2 TM-score, canonical JSON, and IFC checks, wired into the Observatory Console via `platform/console/src/lib/blood-wasm.ts` | Pure Blood (`caps: []`, `ffi: kubona_wasm_*`) |
-| `kubona-mcp` | 2/5 | Native Blood MCP stdio JSON-RPC gateway (`pkg/mcp`) exposing **106 tools** (10 native Blood tools + all 96 reviewed Python catalog tools from `platform/contracts/mcp-catalog.json` proxied over `0600` UDS with optional schema-37 audit logging) | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, AWS-LC + SQLite FFI |
-| `kubona-tui` | 2 | `< 3 MB` HPC SSH Flight Recorder (`pkg/tui`) with interactive panels, `--url <base_url>` live HTTP telemetry attachment, `--snapshot` headless CI mode, and live PQC `0x11EC` probe | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, AWS-LC FFI |
+| `kubona-mcp` | 2/5/6 | Native Blood MCP stdio JSON-RPC gateway (`pkg/mcp`) exposing **113 tools** (17 native Blood tools incl. 7 `bleed`-style live visual canvas/cinema tools + all 96 reviewed Python catalog tools from `platform/contracts/mcp-catalog.json` proxied over `0600` UDS with optional schema-37 audit logging) | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, AWS-LC + SQLite FFI |
+| `kubona-tui` | 2/6 | HPC SSH Flight Recorder (`pkg/tui`) with interactive panels, `--url <base_url>` live HTTP telemetry, `--snapshot` headless CI mode, live PQC `0x11EC` probe, and inline **Kitty Graphics Protocol** (`--graphics=kitty`) + ANSI TrueColor half-block (`--graphics=braille`) shader rendering | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, AWS-LC FFI |
 | `kubona-api` | 4–5 | **`kubonad-blood` v1.0.0** native HTTP/SSE control-plane daemon (`pkg/http`, **233/233 (100.0%) native Go route patterns** across 284 method+path registrations, enforced by `scripts/blood-route-parity.py --strict`, plus opt-in `KUBONA_GO_UPSTREAM_URL` Strangler fallback) with lock-free atomic rate limiter (`429 Retry-After`), fail-closed non-loopback plaintext guard, per-route body caps, security headers, CycloneDX 1.7 CBOM policy, dual-signed checkpoints, `PRA-01`–`PRA-24`, 5-persona Collective Tribunal, Dynamic Campaign Synthesizer & notebooks, auth sessions, tenants & lab members (`lower(pubkey_hex)` unique index), UCAN/tenant grants, x402 `402` challenge, dual `Ed25519+ML-DSA-65` mandates, Standard Webhooks v1a Ed25519 verification, Co-Design/QEC `NULL`-preserving routes, BioAlign CAS/fetch/conjectures/Table D lint, Prometheus `/metrics`, `/api/openapi.json`, `/.well-known/agent.json`, `/llms.txt`, `/api/wasm/kubona_compute.wasm`, UDS Python scientific solvers, OpenCode Go autonomous research, Parquet/Mermaid/Lua analytics | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
 
 ## Engineering Bar

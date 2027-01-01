@@ -1,0 +1,239 @@
+/// Kubona Phase 6 Visual Intelligence, 600-DPI Figures, PDF Preflight, Bleed-Style MCP Scene
+/// & Bloodshot-Style 4D Cinema HTTP/SSE Routes (`VIS-01`..`VIS-04`, route IDs 400..411).
+namespace kubona_api
+
+@derive(std.Json)
+struct VisualRenderReq {
+    shader_id: str,
+    width: u32,
+    height: u32,
+    time_s: f64,
+}
+
+@derive(std.Json)
+struct VisualContrastReq {
+    fg_hex: str,
+    bg_hex: str,
+}
+
+@derive(std.Json)
+struct ProvenanceFigureReq {
+    session_id: str,
+    molecule: str,
+    fci_ha: f64,
+    evidence_id: str,
+    verdict: str,
+    width: u32,
+    height: u32,
+    dark: bool,
+}
+
+@derive(std.Json)
+struct PdfPreflightReq {
+    pdf_base64: str,
+}
+
+@derive(std.Json)
+struct SceneMutateReq {
+    session_id: str,
+    action: str,
+    author: str,
+    shader_id: str,
+    bond_distance: f64,
+    antibonding_mix: f64,
+    kappa: f64,
+    qubit_index: u64,
+    residues: Vec<u64>,
+    target: str,
+    label: str,
+    severity: str,
+    yaw: f64,
+    pitch: f64,
+    zoom: f64,
+}
+
+@derive(std.Json)
+struct CinemaExportReq {
+    shader_id: str,
+    width: u32,
+    height: u32,
+    fps: u32,
+    num_frames: u64,
+    format: str,
+    start_param: f64,
+    end_param: f64,
+}
+
+pub fn register_visual_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(.Get, "/api/visual/shaders", 400)?
+    b.add(.Get, "/api/visual/shaders/*rest", 401)?
+    b.add(.Post, "/api/visual/render", 402)?
+    b.add(.Post, "/api/visual/contrast-check", 403)?
+    b.add(.Post, "/api/provenance/figure", 404)?
+    b.add(.Post, "/api/manuscripts/pdf-preflight", 405)?
+    b.add(.Get, "/api/visual/scene", 406)?
+    b.add(.Post, "/api/visual/scene", 407)?
+    b.add(.Get, "/api/visual/scene/stream", 408)?
+    b.add(.Post, "/api/visual/cinema/export", 409)?
+}
+
+pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs {
+    ApiCtx, std.sys.Clock, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys
+} {
+    match req.route_id {
+        400 => .Some(http.Response.text(200, kubona_visual.list_shaders_json()).with_content_type("application/json")),
+        401 => {
+            let sid = req.param(0) ?? ""
+            let qb = std.bytes.Bytes.with_capacity(req.query().len())
+            qb.push_bytes(req.query())
+            let qs = qb.to_str() ?? ""
+            if qs.contains("target=msl") {
+                let msl = kubona_visual.get_shader_msl(sid) catch {
+                    _ => return .Some(http.Response.json(404, ErrorResp { ok: false, error: "shader_not_found" })),
+                }
+                return .Some(http.Response.text(200, msl).with_content_type("text/plain; charset=utf-8").with_header("x-kubona-shader-target", "msl"))
+            }
+            if qs.contains("target=controls") {
+                let cj = kubona_visual.get_shader_controls_json(sid) catch {
+                    _ => return .Some(http.Response.json(404, ErrorResp { ok: false, error: "shader_not_found" })),
+                }
+                return .Some(http.Response.text(200, cj).with_content_type("application/json"))
+            }
+            let wgsl = kubona_visual.get_shader_wgsl(sid) catch {
+                _ => return .Some(http.Response.json(404, ErrorResp { ok: false, error: "shader_not_found" })),
+            }
+            .Some(http.Response.text(200, wgsl).with_content_type("text/wgsl; charset=utf-8").with_header("x-kubona-shader-target", "wgsl"))
+        },
+        402 => {
+            let input: VisualRenderReq = try { req.json<VisualRenderReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let w = if input.width == 0u32 { 256u32 } else if input.width > 1024u32 { 1024u32 } else { input.width }
+            let h = if input.height == 0u32 { 192u32 } else if input.height > 1024u32 { 1024u32 } else { input.height }
+            let res = kubona_visual.render_shader_png(input.shader_id, w, h, input.time_s.to_f32(), []) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "shader_render_failed" })),
+            }
+            .Some(http.Response.bytes(200, move res.png)
+                .with_content_type("image/png")
+                .with_header("x-kubona-evidence-id", res.evidence_id)
+                .with_header("x-kubona-png-sha256", res.png_sha256)
+                .with_header("x-kubona-wgsl-bytes", "${res.wgsl_bytes}")
+                .with_header("x-kubona-msl-bytes", "${res.msl_bytes}"))
+        },
+        403 => {
+            let input: VisualContrastReq = try { req.json<VisualContrastReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let rep = kubona_visual.check_wcag_contrast(input.fg_hex, input.bg_hex) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_hex_color" })),
+            }
+            .Some(http.Response.text(200, "{\"ok\":true,\"fg_hex\":\"${rep.fg_hex}\",\"bg_hex\":\"${rep.bg_hex}\",\"ratio\":${rep.ratio},\"aa_normal\":${rep.aa_normal},\"aa_large\":${rep.aa_large},\"aaa_normal\":${rep.aaa_normal}}").with_content_type("application/json"))
+        },
+        404 => {
+            let input: ProvenanceFigureReq = try { req.json<ProvenanceFigureReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let w = if input.width == 0u32 { 960u32 } else if input.width > 2048u32 { 2048u32 } else { input.width }
+            let h = if input.height > 2048u32 { 2048u32 } else { input.height }
+            let fig = kubona_analytics.render_provenance_figure_png(
+                input.session_id, input.molecule, input.fci_ha, input.evidence_id, input.verdict, w, h, input.dark
+            ) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "figure_raster_failed" })),
+            }
+            .Some(http.Response.bytes(200, move fig.png)
+                .with_content_type("image/png")
+                .with_header("x-kubona-png-sha256", fig.png_sha256)
+                .with_header("x-kubona-svg-bytes", "${fig.svg_bytes}")
+                .with_header("x-kubona-figure-dims", "${fig.width}x${fig.height}"))
+        },
+        405 => {
+            let input: PdfPreflightReq = try { req.json<PdfPreflightReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let raw = std.enc.base64_decode_vec(input.pdf_base64, .Standard) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_pdf_base64" })),
+            }
+            let rep = kubona_analytics.preflight_pdf_bytes(raw.view_of()) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_pdf_structure" })),
+            }
+            .Some(http.Response.text(200, "{\"ok\":${rep.ok},\"pages\":${rep.pages},\"objects\":${rep.objects},\"streams\":${rep.streams},\"extracted_text_bytes\":${rep.extracted_text_bytes}}").with_content_type("application/json"))
+        },
+        406 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })),
+            }
+            defer l.close()
+            let fallback = kubona_scene.scene_to_json(kubona_scene.default_scene("default"))
+            let cur = l.get_kv("visual_scene_default", fallback)
+            let s = kubona_scene.scene_from_json(cur, "default")
+            let rec = kubona_scene.seal_scene(s)
+            .Some(http.Response.text(200, "{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"scene\":${rec.scene_json}}").with_content_type("application/json"))
+        },
+        407 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) {
+                return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" }))
+            }
+            let input: SceneMutateReq = try { req.json<SceneMutateReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })),
+            }
+            defer l.close()
+            let sid = if input.session_id.len() > 0 { input.session_id } else { "default" }
+            let cur = l.get_kv("visual_scene_${sid}", kubona_scene.scene_to_json(kubona_scene.default_scene(sid)))
+            let s = kubona_scene.scene_from_json(cur, sid)
+            let rec = if input.action == "focus_residues" {
+                kubona_scene.apply_focus_residues(mut s, input.residues, input.author, input.label)
+            } else if input.action == "cut_wire" {
+                kubona_scene.apply_wire_cut(mut s, input.qubit_index, input.author)
+            } else if input.action == "annotate" {
+                kubona_scene.apply_annotation(mut s, input.author, input.target, input.label, input.severity)
+            } else if input.action == "camera" {
+                kubona_scene.apply_camera(mut s, input.yaw, input.pitch, input.zoom)
+            } else {
+                kubona_scene.apply_shader_params(mut s, input.shader_id, input.bond_distance, input.antibonding_mix, input.kappa)
+            }
+            let _ = l.set_kv("visual_scene_${sid}", rec.scene_json) catch { _ => () }
+            let _ = l.set_kv("visual_scene_default", rec.scene_json) catch { _ => () }
+            match try l.append_event(sid, "default", "visual_scene_updated", rec.scene_json) {
+                .Ok(_) => (),
+                .Err(_) => (),
+            }
+            .Some(http.Response.text(200, "{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"scene\":${rec.scene_json}}").with_content_type("application/json"))
+        },
+        408 => {
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })),
+            }
+            defer l.close()
+            let fallback = kubona_scene.scene_to_json(kubona_scene.default_scene("default"))
+            let cur = l.get_kv("visual_scene_default", fallback)
+            let sse = "event: scene\ndata: ${cur}\n\nevent: ready\ndata: {\"engine\":\"kubonad-blood\",\"protocol\":\"bleed-mcp-scene/v1\"}\n\n"
+            .Some(http.Response.text(200, sse).with_content_type("text/event-stream").with_header("cache-control", "no-cache"))
+        },
+        409 => {
+            if !check_write_auth(req, ApiCtx.token_sha256()) {
+                return .Some(http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" }))
+            }
+            let input: CinemaExportReq = try { req.json<CinemaExportReq>()? } catch { http.Answered { answer } => return .Some(answer) }
+            let w = if input.width < 16u32 { 64u32 } else if input.width > 256u32 { 256u32 } else { input.width }
+            let h = if input.height < 16u32 { 48u32 } else if input.height > 256u32 { 256u32 } else { input.height }
+            let fps = if input.fps == 0u32 { 24u32 } else { input.fps }
+            let n = if input.num_frames == 0u64 { 4u64 } else if input.num_frames > 16u64 { 16u64 } else { input.num_frames }
+            if input.format == "ffv1" {
+                let res = kubona_cinema.export_ffv1_reel(input.shader_id, w, h, fps, n, input.start_param, input.end_param) catch {
+                    _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "cinema_ffv1_failed" })),
+                }
+                return .Some(http.Response.bytes(200, move res.payload)
+                    .with_content_type("application/octet-stream")
+                    .with_header("x-kubona-cinema-format", res.format)
+                    .with_header("x-kubona-evidence-id", res.evidence_id)
+                    .with_header("x-kubona-payload-sha256", res.payload_sha256)
+                    .with_header("x-kubona-frames", "${res.frame_count}"))
+            }
+            let as_gif = input.format == "gif"
+            let res = kubona_cinema.export_contact_sheet(input.shader_id, w, h, fps, n, input.start_param, input.end_param, as_gif) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "cinema_export_failed" })),
+            }
+            let ct = if as_gif { "image/gif" } else { "image/png" }
+            .Some(http.Response.bytes(200, move res.payload)
+                .with_content_type(ct)
+                .with_header("x-kubona-cinema-format", res.format)
+                .with_header("x-kubona-evidence-id", res.evidence_id)
+                .with_header("x-kubona-payload-sha256", res.payload_sha256)
+                .with_header("x-kubona-frames", "${res.frame_count}"))
+        },
+        _ => .None,
+    }
+}

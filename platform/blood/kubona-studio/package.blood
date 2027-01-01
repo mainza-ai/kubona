@@ -1,0 +1,16 @@
+/// Kubona Phase 6 Optional Native GPU Desktop Scientific Workstation (`VIS-07`).
+/// Targets macOS Metal & Linux Vulkan (`wgpu-native`) via Blood `pkg/ui` + `pkg/ui/kit`
+/// (< 8 MB, 120 FPS, Apple-HIG Squircle dark UI, spring physics via `motion.REFLOW`,
+/// and headless `ui.Window.headless(.Dark)` CI verification with zero GPU required).
+Package {
+    name: "kubona_studio"
+    src: "src"
+    entry: "kubona_studio.main"
+    caps: [.Clock, .Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "kubona_visual" },
+        Dep { name: "kubona_scene" },
+    ]
+}

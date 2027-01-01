@@ -1,0 +1,144 @@
+/**
+ * Typed client for Kubona's Phase 6 Blood visual intelligence kernel (`kubona-visual`,
+ * `kubona-scene`, `kubona-cinema`).
+ *
+ * Supports browser WebGPU (`navigator.gpu`) shader loading via `/api/visual/shaders/<id>`
+ * with automatic bit-identical CPU PNG fallback (`POST /api/visual/render`), live
+ * `bleed`-style MCP scene sync (`GET /api/visual/scene`), and `bloodshot`-style 4D
+ * Flight Recorder lossless FFV1/PNG/GIF reel export (`POST /api/visual/cinema/export`).
+ */
+
+export type KubonaShaderId =
+  | 'orbital_density'
+  | 'epistemic_orb'
+  | 'qec_ler_terrain'
+  | 'bioalign_contact';
+
+export interface BloodShaderRenderResult {
+  blob: Blob;
+  evidenceId: string;
+  pngSha256: string;
+  wgslBytes: number;
+  mslBytes: number;
+}
+
+export interface BloodCinemaExportResult {
+  blob: Blob;
+  format: string;
+  evidenceId: string;
+  payloadSha256: string;
+  frames: number;
+}
+
+export interface BloodVisualSceneSnapshot {
+  ok: boolean;
+  evidence_id: string;
+  scene: {
+    session_id: string;
+    revision: number;
+    active_shader: string;
+    molecule: string;
+    bond_distance: number;
+    antibonding_mix: number;
+    kappa: number;
+    focused_residues: number[];
+    wire_cut_qubits: number[];
+  };
+}
+
+export function hasWebGpuSupport(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    'gpu' in navigator &&
+    Boolean((navigator as Navigator & { gpu?: unknown }).gpu)
+  );
+}
+
+export async function fetchBloodShaderWgsl(
+  shaderId: KubonaShaderId,
+  baseUrl = '',
+): Promise<string> {
+  const res = await fetch(`${baseUrl}/api/visual/shaders/${encodeURIComponent(shaderId)}`);
+  if (!res.ok) {
+    throw new Error(`Blood shader WGSL unavailable (HTTP ${res.status})`);
+  }
+  return res.text();
+}
+
+export async function renderBloodShaderPng(
+  shaderId: KubonaShaderId,
+  width = 320,
+  height = 200,
+  timeS = 0.0,
+  baseUrl = '',
+): Promise<BloodShaderRenderResult> {
+  const res = await fetch(`${baseUrl}/api/visual/render`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shader_id: shaderId, width, height, time_s: timeS }),
+  });
+  if (!res.ok) {
+    throw new Error(`Blood shader render failed (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  return {
+    blob,
+    evidenceId: res.headers.get('x-kubona-evidence-id') ?? '',
+    pngSha256: res.headers.get('x-kubona-png-sha256') ?? '',
+    wgslBytes: Number(res.headers.get('x-kubona-wgsl-bytes') ?? '0'),
+    mslBytes: Number(res.headers.get('x-kubona-msl-bytes') ?? '0'),
+  };
+}
+
+export async function exportBloodCinemaReel(
+  params: {
+    shaderId: KubonaShaderId;
+    format: 'ffv1' | 'png' | 'gif';
+    width?: number;
+    height?: number;
+    fps?: number;
+    numFrames?: number;
+    startParam?: number;
+    endParam?: number;
+  },
+  bearerToken?: string,
+  baseUrl = '',
+): Promise<BloodCinemaExportResult> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bearerToken) {
+    headers.Authorization = `Bearer ${bearerToken}`;
+  }
+  const res = await fetch(`${baseUrl}/api/visual/cinema/export`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      shader_id: params.shaderId,
+      width: params.width ?? 128,
+      height: params.height ?? 96,
+      fps: params.fps ?? 24,
+      num_frames: params.numFrames ?? 6,
+      format: params.format,
+      start_param: params.startParam ?? 0.55,
+      end_param: params.endParam ?? 1.45,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Blood 4D cinema export failed (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  return {
+    blob,
+    format: res.headers.get('x-kubona-cinema-format') ?? params.format,
+    evidenceId: res.headers.get('x-kubona-evidence-id') ?? '',
+    payloadSha256: res.headers.get('x-kubona-payload-sha256') ?? '',
+    frames: Number(res.headers.get('x-kubona-frames') ?? '0'),
+  };
+}
+
+export async function fetchBloodVisualScene(baseUrl = ''): Promise<BloodVisualSceneSnapshot> {
+  const res = await fetch(`${baseUrl}/api/visual/scene`);
+  if (!res.ok) {
+    throw new Error(`Blood visual scene unavailable (HTTP ${res.status})`);
+  }
+  return (await res.json()) as BloodVisualSceneSnapshot;
+}

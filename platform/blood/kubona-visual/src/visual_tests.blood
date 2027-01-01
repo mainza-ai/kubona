@@ -1,0 +1,48 @@
+namespace kubona_visual
+
+test "All 4 Kubona scientific shaders compile to WGSL + Metal MSL and render deterministic PNGs" {
+    let ids = ["orbital_density", "epistemic_orb", "qec_ler_terrain", "bioalign_contact"]
+    for id in ids {
+        let r1 = render_shader_png(id, 48u32, 32u32, 0.25f32, []) catch { _ => { assert false; return } }
+        let r2 = render_shader_png(id, 48u32, 32u32, 0.25f32, []) catch { _ => { assert false; return } }
+        assert r1.wgsl_bytes > 400
+        assert r1.msl_bytes > 400
+        assert r1.png.len() > 64
+        assert r1.png[0] == 0x89u8 && r1.png[1] == 0x50u8 && r1.png[2] == 0x4Eu8 && r1.png[3] == 0x47u8
+        assert r1.rgba_sha256 == r2.rgba_sha256
+        assert r1.evidence_id.starts_with("ev_")
+        assert png_diff_within(r1.png.view_of(), r2.png.view_of(), 0u8)
+
+        let ctrl = get_shader_controls_json(id) catch { _ => { assert false; return } }
+        assert ctrl.len() > 20
+    }
+}
+
+test "Shader parameter overrides change rendered output and pass golden diff check" {
+    let calm = render_shader_png("epistemic_orb", 32u32, 32u32, 0.0f32, [
+        shader.Setting { name: "kappa", value: "0.15" },
+    ]) catch { _ => { assert false; return } }
+    let alarm = render_shader_png("epistemic_orb", 32u32, 32u32, 0.0f32, [
+        shader.Setting { name: "kappa", value: "0.92" },
+    ]) catch { _ => { assert false; return } }
+    assert calm.rgba_sha256 != alarm.rgba_sha256
+    assert !png_diff_within(calm.png.view_of(), alarm.png.view_of(), 0u8)
+}
+
+test "WCAG 2.1 AA/AAA contrast, OpenPBR catalog, and analytic noise invariants" {
+    let good = check_wcag_contrast("#f2f2f7", "#090c13") catch { _ => { assert false; return } }
+    assert good.aa_normal && good.aaa_normal && good.ratio > 15.0
+
+    let bad = check_wcag_contrast("#27272a", "#18181b") catch { _ => { assert false; return } }
+    assert !bad.aa_normal && !bad.aa_large
+
+    let mats = materials.catalog()
+    assert mats.len() >= 20
+    for m in mats {
+        assert m.is_physical()
+    }
+
+    let (v1, dx1, dy1, dz1) = sample_noise_field(42u32, 0.5f32, 1.25f32, -0.75f32)
+    let (v2, dx2, dy2, dz2) = sample_noise_field(42u32, 0.5f32, 1.25f32, -0.75f32)
+    assert v1 == v2 && dx1 == dx2 && dy1 == dy2 && dz1 == dz2
+}

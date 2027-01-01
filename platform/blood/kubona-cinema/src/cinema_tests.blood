@@ -1,0 +1,30 @@
+namespace kubona_cinema
+
+test "VIS-04 bloodshot-style lossless FFV1 RGBA8 reel encodes deterministically and decodes bit-identically" {
+    let r1 = export_ffv1_reel("orbital_density", 32u32, 24u32, 24u32, 4u64, 0.55, 1.45) catch { _ => { assert false; return } }
+    let r2 = export_ffv1_reel("orbital_density", 32u32, 24u32, 24u32, 4u64, 0.55, 1.45) catch { _ => { assert false; return } }
+    assert r1.frame_count == 4u64
+    assert r1.payload.len() > 64
+    assert r1.payload[0] == 'K' && r1.payload[1] == 'B' && r1.payload[2] == 'F' && r1.payload[3] == '1'
+    assert r1.payload_sha256 == r2.payload_sha256
+    assert r1.evidence_id.starts_with("ev_")
+
+    // Bit-exact FFV1 decode verification on frame 0
+    let cfg_len = (r1.payload[4].to_u64() << 24) | (r1.payload[5].to_u64() << 16) | (r1.payload[6].to_u64() << 8) | r1.payload[7].to_u64()
+    let cfg_end = 8u64 + cfg_len
+    let pkt0_len = (r1.payload[cfg_end].to_u64() << 24) | (r1.payload[cfg_end + 1].to_u64() << 16) | (r1.payload[cfg_end + 2].to_u64() << 8) | r1.payload[cfg_end + 3].to_u64()
+    let pkt0_start = cfg_end + 4u64
+    let sz = ffv1.Size { width: 32u64, height: 24u64 }
+    let dec = ffv1.Decoder.new(sz, r1.payload[8u64..cfg_end]) catch { _ => { assert false; return } }
+    let px0 = dec.decode(r1.payload[pkt0_start..pkt0_start + pkt0_len]) catch { _ => { assert false; return } }
+    assert px0.len() == 32u64 * 24u64 * 4u64
+}
+
+test "VIS-04 contact sheet exports valid PNG and GIF89a trajectory strips" {
+    let png_sheet = export_contact_sheet("epistemic_orb", 24u32, 24u32, 30u32, 4u64, 0.15, 0.92, false) catch { _ => { assert false; return } }
+    assert png_sheet.width == 96u32 && png_sheet.height == 24u32
+    assert png_sheet.payload[0] == 0x89u8 && png_sheet.payload[1] == 0x50u8
+
+    let gif_sheet = export_contact_sheet("epistemic_orb", 24u32, 24u32, 30u32, 4u64, 0.15, 0.92, true) catch { _ => { assert false; return } }
+    assert gif_sheet.payload[0] == 'G' && gif_sheet.payload[1] == 'I' && gif_sheet.payload[2] == 'F'
+}

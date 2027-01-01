@@ -1,0 +1,23 @@
+namespace kubona_scene
+
+test "VIS-03 bleed-style scene graph mutations are canonical, monotonic, and capture deterministic PNGs" {
+    let s = default_scene("sess-vis03")
+    let r1 = apply_shader_params(mut s, "orbital_density", 0.95, 0.25, 0.20)
+    assert r1.scene.revision == 2u64
+    assert r1.evidence_id.starts_with("ev_")
+
+    let r2 = apply_wire_cut(mut s, 1u64, "ansatz-scout")
+    assert r2.scene.revision == 3u64
+    assert r2.scene.wire_cut_qubits.len() == 1 && r2.scene.wire_cut_qubits[0] == 1u64
+
+    let r3 = apply_focus_residues(mut s, [12u64, 45u64, 88u64], "disconfirmation-officer", "Hinge pocket")
+    assert r3.scene.revision == 4u64
+    assert r3.scene.active_shader == "bioalign_contact"
+    assert r3.scene.focused_residues.len() == 3
+
+    let snap = capture_scene_png(r3.scene, 48u32, 48u32, 0.1f32) catch { _ => { assert false; return } }
+    assert snap.png.len() > 64 && snap.png[0] == 0x89u8 && snap.evidence_id.starts_with("ev_")
+
+    let restored = scene_from_json(r3.scene_json, "fallback")
+    assert restored.revision == 4u64 && restored.focused_residues.len() == 3
+}

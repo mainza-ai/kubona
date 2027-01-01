@@ -1,0 +1,386 @@
+/// Kubona Phase 6 Scientific Shader, Color Science & Deterministic CPU/GPU Visual Engine.
+/// Every shader compiles from ONE canonical WGSL source to:
+///   1. Browser WebGPU / Linux wgpu WGSL (`Shader.wgsl()`)
+///   2. macOS Metal 3.x MSL (`Shader.msl()`)
+///   3. Bit-identical headless CPU RGBA8/PNG renders (`Shader.render_cpu()` -> `image.png_encode()`)
+namespace kubona_visual
+
+pub enum VisualError {
+    UnknownShader,
+    ShaderCompileFailed,
+    RenderFailed,
+    InvalidDimensions,
+    InvalidColor,
+    EncodeFailed,
+}
+
+pub struct ShaderMeta {
+    pub id: str,
+    pub title: str,
+    pub surface: str,
+    pub summary: str,
+}
+
+pub struct RenderResult {
+    pub shader_id: str,
+    pub width: u32,
+    pub height: u32,
+    pub png: Vec<u8>,
+    pub rgba_sha256: str,
+    pub png_sha256: str,
+    pub wgsl_bytes: u64,
+    pub msl_bytes: u64,
+    pub evidence_id: str,
+}
+
+pub struct ContrastReport {
+    pub fg_hex: str,
+    pub bg_hex: str,
+    pub ratio: f64,
+    pub aa_normal: bool,
+    pub aa_large: bool,
+    pub aaa_normal: bool,
+}
+
+/// 1. Volumetric diatomic molecular orbital & electrostatic density cloud (`SpatialCanvas3D`).
+pub const WGSL_ORBITAL_DENSITY: str = "// @shader name(\"Kubona Orbital Density\") tags(quantum, chemistry, orbital)
+// @about(\"Volumetric bonding/antibonding diatomic molecular orbital density and phase lobes.\")
+struct Params {
+  // @color default(#090c13) label(\"Backdrop\")
+  bg_color: vec3f,
+  // @color default(#22d3ee) label(\"Positive Phase\")
+  pos_lobe: vec3f,
+  // @color default(#f59e0b) label(\"Negative Phase\")
+  neg_lobe: vec3f,
+  // @range(0.3, 2.5) step(0.01) default(0.74) label(\"Bond Distance (A)\")
+  bond_distance: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.15) label(\"Antibonding Mix\")
+  antibonding_mix: f32,
+  // @range(0.2, 3.0) step(0.05) default(1.25) label(\"Exposure\")
+  exposure: f32,
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let p = aspect_uv(px) * 2.2;
+  let sep = clamp(params.bond_distance, 0.3, 2.5) * 0.45;
+  let a = vec2f(-sep, 0.0);
+  let b = vec2f(sep, 0.0);
+  let ra = length(p - a);
+  let rb = length(p - b);
+  let phi_a = exp(-2.2 * ra);
+  let phi_b = exp(-2.2 * rb);
+  let psi_bond = phi_a + phi_b;
+  let psi_anti = phi_a - phi_b;
+  let psi = mix(psi_bond, psi_anti, params.antibonding_mix);
+  let dens = clamp(psi * psi * params.exposure, 0.0, 1.0);
+  let phase = select(params.neg_lobe, params.pos_lobe, psi >= 0.0);
+  let bg = srgb_to_linear(params.bg_color);
+  let lobe = srgb_to_linear(phase);
+  let ring = exp(-pow((dens - 0.35) * 9.0, 2.0)) * 0.35;
+  let core = (exp(-ra * 18.0) + exp(-rb * 18.0)) * 0.9;
+  let shimmer = 0.03 * sin(frame.time * 2.0 + (ra + rb) * 8.0);
+  var col = mix(bg, lobe, clamp(dens + shimmer, 0.0, 1.0)) + vec3f(ring + core) * lobe;
+  return vec4f(linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))), 1.0);
+}
+"
+
+/// 2. Tripartite Credibility Wavefunction Orb & Curvature Alarm (`EpistemicManifold`).
+pub const WGSL_EPISTEMIC_ORB: str = "// @shader name(\"Kubona Epistemic Orb\") tags(epistemic, wavefunction, consensus)
+// @about(\"Tripartite credibility wavefunction (P_corr, P_cont, P_unv) and kappa stagnation curvature fringes.\")
+struct Params {
+  // @color default(#090c13) label(\"Backdrop\")
+  bg_color: vec3f,
+  // @color default(#10b981) label(\"Corroborated\")
+  col_corr: vec3f,
+  // @color default(#f59e0b) label(\"Contested\")
+  col_cont: vec3f,
+  // @color default(#6366f1) label(\"Unverified\")
+  col_unv: vec3f,
+  // @range(0.0, 1.0) step(0.01) default(0.82) label(\"P Corroborated\")
+  p_corr: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.10) label(\"P Contested\")
+  p_cont: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.08) label(\"P Unverified\")
+  p_unv: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.22) label(\"Curvature Kappa\")
+  kappa: f32,
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let p = aspect_uv(px) * 2.1;
+  let r = length(p);
+  let ang = atan2(p.y, p.x);
+  let norm_sum = max(params.p_corr + params.p_cont + params.p_unv, 0.0001);
+  let w_corr = params.p_corr / norm_sum;
+  let w_cont = params.p_cont / norm_sum;
+  let w_unv = params.p_unv / norm_sum;
+  let bg = srgb_to_linear(params.bg_color);
+  let c1 = srgb_to_linear(params.col_corr);
+  let c2 = srgb_to_linear(params.col_cont);
+  let c3 = srgb_to_linear(params.col_unv);
+  let orb_tint = c1 * w_corr + c2 * w_cont + c3 * w_unv;
+  let ripple = 0.04 * sin(ang * 5.0 + frame.time * 1.8) * (0.3 + params.kappa);
+  let sphere = smoothstep(0.78 + ripple, 0.15, r);
+  let halo = exp(-pow((r - 0.72) * 5.5, 2.0)) * (0.55 + 0.45 * params.kappa);
+  let fringe = 0.5 + 0.5 * sin(r * (18.0 + 24.0 * params.kappa) - frame.time * 2.4);
+  let alarm = smoothstep(0.80, 0.90, params.kappa);
+  let alarm_col = mix(orb_tint, vec3f(0.95, 0.25, 0.18), alarm * 0.65);
+  var col = mix(bg, alarm_col * (0.72 + 0.28 * fringe), sphere) + alarm_col * halo;
+  return vec4f(linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))), 1.0);
+}
+"
+
+/// 3. Colorblind-Safe Cividis QEC LER Terrain with Strict Hatched NULL Mask (`QecLerTerrain`).
+pub const WGSL_QEC_LER_TERRAIN: str = "// @shader name(\"Kubona QEC LER Terrain\") tags(qec, cividis, scientific)
+// @about(\"Perceptually uniform Cividis QEC logical error rate terrain with strict hatched NULL region masking.\")
+struct Params {
+  // @range(0.001, 0.05) step(0.001) default(0.01) label(\"Threshold p_th\")
+  p_threshold: f32,
+  // @range(3.0, 21.0) step(2.0) default(9.0) label(\"Max Code Distance\")
+  max_distance: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.22) label(\"NULL Proof Mask Cutoff\")
+  null_cutoff: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.6) label(\"Contour Weight\")
+  contour_weight: f32,
+}
+
+fn cividis(t: f32) -> vec3f {
+  let x = clamp(t, 0.0, 1.0);
+  let c0 = vec3f(0.000, 0.135, 0.304);
+  let c1 = vec3f(0.259, 0.306, 0.425);
+  let c2 = vec3f(0.490, 0.486, 0.470);
+  let c3 = vec3f(0.742, 0.686, 0.436);
+  let c4 = vec3f(0.995, 0.906, 0.217);
+  if (x < 0.25) { return mix(c0, c1, x * 4.0); }
+  if (x < 0.50) { return mix(c1, c2, (x - 0.25) * 4.0); }
+  if (x < 0.75) { return mix(c2, c3, (x - 0.50) * 4.0); }
+  return mix(c3, c4, (x - 0.75) * 4.0);
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  // Strictly mask unmeasured non-shot distance-proof zone with neutral diagonal hatching
+  if (uv.x < params.null_cutoff) {
+    let diag = sin((px.x + px.y) * 0.45);
+    let stripe = select(0.11, 0.17, diag > 0.0);
+    return vec4f(vec3f(stripe, stripe + 0.01, stripe + 0.03), 1.0);
+  }
+  let p_phys = mix(0.0005, 0.025, uv.x);
+  let dist = mix(3.0, max(params.max_distance, 3.0), 1.0 - uv.y);
+  let ratio = clamp(p_phys / max(params.p_threshold, 0.001), 0.05, 2.5);
+  let ler = clamp(0.12 * pow(ratio, (dist + 1.0) * 0.5), 0.00001, 0.5);
+  let norm_val = clamp((log(ler) + 11.5) / 10.8, 0.0, 1.0);
+  var col = cividis(norm_val);
+  let contour = abs(fract(norm_val * 8.0) - 0.5);
+  let line = smoothstep(0.04, 0.0, contour) * params.contour_weight * 0.35;
+  let th_x = clamp((params.p_threshold - 0.0005) / (0.025 - 0.0005), 0.0, 1.0);
+  let th_line = smoothstep(0.008, 0.0, abs(uv.x - th_x)) * 0.85;
+  col = mix(col, vec3f(0.95, 0.98, 1.0), line + th_line);
+  return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+"
+
+/// 4. BioAlign v2 Residue-Residue C-alpha Contact Map & Circular Permutation Visualizer (`BioAlignStudio`).
+pub const WGSL_BIOALIGN_CONTACT: str = "// @shader name(\"Kubona BioAlign Contact Map\") tags(bioalign, protein, structural)
+// @about(\"BioAlign v2 C-alpha contact distance map, flexible hinge boundary, and circular permutation shift.\")
+struct Params {
+  // @color default(#0b1120) label(\"Distant\")
+  col_far: vec3f,
+  // @color default(#38bdf8) label(\"Aligned Contact\")
+  col_near: vec3f,
+  // @color default(#f43f5e) label(\"Hinge Seam\")
+  col_hinge: vec3f,
+  // @range(0.0, 1.0) step(0.01) default(0.50) label(\"Hinge Position\")
+  hinge_pos: f32,
+  // @range(0.0, 0.5) step(0.01) default(0.0) label(\"Circular Perm Shift\")
+  cp_shift: f32,
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let u_shifted = fract(uv.x + params.cp_shift);
+  let d_diag = abs(u_shifted - uv.y);
+  let helix = exp(-d_diag * 24.0);
+  let sheet = exp(-abs((u_shifted + uv.y) - 1.0) * 18.0) * 0.65;
+  let contact = clamp(helix + sheet, 0.0, 1.0);
+  let bg = srgb_to_linear(params.col_far);
+  let near = srgb_to_linear(params.col_near);
+  let hinge = srgb_to_linear(params.col_hinge);
+  let seam = smoothstep(0.012, 0.0, min(abs(uv.x - params.hinge_pos), abs(uv.y - params.hinge_pos)));
+  var col = mix(bg, near, contact);
+  col = mix(col, hinge, seam * 0.85);
+  return vec4f(linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))), 1.0);
+}
+"
+
+pub fn shader_catalog() -> Vec<ShaderMeta> {
+    [
+        ShaderMeta { id: "orbital_density", title: "Volumetric Molecular Orbital Density", surface: "SpatialCanvas3D", summary: "Bonding/antibonding diatomic psi(r) density & phase lobes" },
+        ShaderMeta { id: "epistemic_orb", title: "Epistemic Credibility Wavefunction Orb", surface: "EpistemicManifold", summary: "Tripartite (P_corr, P_cont, P_unv) orb + kappa>=0.85 stagnation alarm" },
+        ShaderMeta { id: "qec_ler_terrain", title: "Cividis QEC LER Terrain (NULL-Masked)", surface: "QecLerTerrain", summary: "Colorblind-safe Cividis (p, d) LER surface with strict hatched NULL proof mask" },
+        ShaderMeta { id: "bioalign_contact", title: "BioAlign v2 Contact & Hinge Map", surface: "BioAlignStudio", summary: "C-alpha contact map with hinge seam and 2M circular-permutation offset" },
+    ]
+}
+
+pub fn load_kubona_shader(id: str) -> shader.Shader fails { VisualError } {
+    let src = match id {
+        "orbital_density" => WGSL_ORBITAL_DENSITY,
+        "epistemic_orb" => WGSL_EPISTEMIC_ORB,
+        "qec_ler_terrain" => WGSL_QEC_LER_TERRAIN,
+        "bioalign_contact" => WGSL_BIOALIGN_CONTACT,
+        other => match shader.library_source(other) {
+            .Some(builtin) => builtin,
+            .None => fail VisualError.UnknownShader,
+        },
+    }
+    shader.load_source(id, src) catch { _ => fail VisualError.ShaderCompileFailed }
+}
+
+pub fn get_shader_wgsl(id: str) -> str fails { VisualError } {
+    let sh = load_kubona_shader(id)?
+    let out = std.bytes.Bytes.new()
+    out.push_str(sh.wgsl())
+    out.to_str() ?? ""
+}
+
+pub fn get_shader_msl(id: str) -> str fails { VisualError } {
+    let sh = load_kubona_shader(id)?
+    sh.msl() catch { _ => fail VisualError.ShaderCompileFailed }
+}
+
+pub fn get_shader_controls_json(id: str) -> str fails { VisualError } {
+    let sh = load_kubona_shader(id)?
+    let vals = shader.default_values(sh.schema())
+    let texts: Vec<str> = []
+    for p in sh.schema().params() {
+        texts.push(p.default.clone())
+    }
+    shader.controls_json(sh, vals.view_of(), texts.view_of())
+}
+
+pub fn list_shaders_json() -> str {
+    let items = shader_catalog()
+    let mats = materials.catalog()
+    let builtins = shader.library_ids()
+    let b = std.bytes.Bytes.new()
+    b.push_str("{\"ok\":true,\"engine\":\"kubona-visual\",\"targets\":[\"wgsl\",\"msl\",\"cpu_png\"],\"openpbr_materials\":${mats.len()},\"builtin_library_count\":${builtins.len()},\"shaders\":[")
+    let i: u64 = 0
+    while i < items.len() {
+        if i > 0 { b.push_byte(',') }
+        let s = items[i]
+        b.push_str("{\"id\":\"${s.id}\",\"title\":\"${s.title}\",\"surface\":\"${s.surface}\",\"summary\":\"${s.summary}\"}")
+        i += 1
+    }
+    b.push_str("]}")
+    b.to_str() ?? "{\"ok\":true,\"shaders\":[]}"
+}
+
+/// Render a Kubona scientific shader to straight-alpha RGBA8 bytes deterministically on CPU.
+pub fn render_shader_rgba(
+    id: str,
+    width: u32,
+    height: u32,
+    time_s: f32,
+    overrides: [shader.Setting],
+) -> Vec<u8> fails { VisualError } {
+    if width == 0 || height == 0 || width > 2048 || height > 2048 {
+        fail VisualError.InvalidDimensions
+    }
+    let sh = load_kubona_shader(id)?
+    let vals = if overrides.len() == 0 {
+        shader.default_values(sh.schema())
+    } else {
+        shader.bind_values(sh.schema(), overrides, []) catch { _ => fail VisualError.RenderFailed }
+    }
+    let rgba: Vec<u8> = []
+    sh.render_cpu(vals, width.to_u64(), height.to_u64(), time_s, mut rgba) catch {
+        _ => fail VisualError.RenderFailed,
+    }
+    move rgba
+}
+
+pub fn render_shader_png(
+    id: str,
+    width: u32,
+    height: u32,
+    time_s: f32,
+    overrides: [shader.Setting],
+) -> RenderResult fails { VisualError } {
+    if width == 0 || height == 0 || width > 2048 || height > 2048 {
+        fail VisualError.InvalidDimensions
+    }
+    let sh = load_kubona_shader(id)?
+    let wgsl_len = sh.wgsl().len()
+    let msl_str = sh.msl() catch { _ => fail VisualError.ShaderCompileFailed }
+    let msl_len = msl_str.len()
+    let vals = if overrides.len() == 0 {
+        shader.default_values(sh.schema())
+    } else {
+        shader.bind_values(sh.schema(), overrides, []) catch { _ => fail VisualError.RenderFailed }
+    }
+    let rgba: Vec<u8> = []
+    sh.render_cpu(vals, width.to_u64(), height.to_u64(), time_s, mut rgba) catch {
+        _ => fail VisualError.RenderFailed,
+    }
+    let rgba_sha = std.enc.hex_str(std.crypto.sha256(rgba.view_of()))
+    let img = image.Image { w: width, h: height, pixels: move rgba }
+    let png = image.png_encode(img) catch { _ => fail VisualError.EncodeFailed }
+    let png_sha = std.enc.hex_str(std.crypto.sha256(png.view_of()))
+    let meta_json = "{\"shader_id\":\"${id}\",\"width\":${width},\"height\":${height},\"rgba_sha256\":\"${rgba_sha}\",\"png_sha256\":\"${png_sha}\"}"
+    let ev_id = kubona_canonical.evidence_id(meta_json) catch { _ => "ev_${png_sha}" }
+    RenderResult {
+        shader_id: id.clone(),
+        width,
+        height,
+        png: move png,
+        rgba_sha256: rgba_sha,
+        png_sha256: png_sha,
+        wgsl_bytes: wgsl_len,
+        msl_bytes: msl_len,
+        evidence_id: ev_id,
+    }
+}
+
+priv fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { .Some(b - '0') }
+    else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10u8) }
+    else if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10u8) }
+    else { .None }
+}
+
+pub fn parse_hex_rgb(hex: str) -> color.Rgb fails { VisualError } {
+    let raw: [u8] = hex
+    let off: u64 = if raw.len() == 7 && raw[0] == '#' { 1 } else if raw.len() == 6 { 0 } else { fail VisualError.InvalidColor }
+    let r = (hex_nibble(raw[off]) ?? fail VisualError.InvalidColor) * 16u8 + (hex_nibble(raw[off + 1]) ?? fail VisualError.InvalidColor)
+    let g = (hex_nibble(raw[off + 2]) ?? fail VisualError.InvalidColor) * 16u8 + (hex_nibble(raw[off + 3]) ?? fail VisualError.InvalidColor)
+    let b = (hex_nibble(raw[off + 4]) ?? fail VisualError.InvalidColor) * 16u8 + (hex_nibble(raw[off + 5]) ?? fail VisualError.InvalidColor)
+    color.Rgb.from_srgb_u8(r, g, b)
+}
+
+/// WCAG 2.1 contrast verification via Blood `pkg/color` (`caps: []`, zero-alloc per pixel).
+pub fn check_wcag_contrast(fg_hex: str, bg_hex: str) -> ContrastReport fails { VisualError } {
+    let fg = parse_hex_rgb(fg_hex)?
+    let bg = parse_hex_rgb(bg_hex)?
+    let ratio = color.contrast_ratio(fg, bg)
+    ContrastReport {
+        fg_hex: fg_hex.clone(),
+        bg_hex: bg_hex.clone(),
+        ratio,
+        aa_normal: ratio >= 4.5,
+        aa_large: ratio >= 3.0,
+        aaa_normal: ratio >= 7.0,
+    }
+}
+
+/// Deterministic golden pixel-diff between two PNG byte buffers (`tolerance` channel delta).
+pub fn png_diff_within(expected_png: [u8], actual_png: [u8], tolerance: u8) -> bool {
+    let a = image.png_decode(expected_png, image.Caps.default(), .Libpng) catch { _ => return false }
+    let b = image.png_decode(actual_png, image.Caps.default(), .Libpng) catch { _ => return false }
+    let rep = image.diff(a, b, image.DiffOptions.within(tolerance)) catch { _ => return false }
+    rep.passed()
+}
+
+/// Sample procedural noise field with analytic gradient (allocation-free) for orbital/terrain previews.
+pub fn sample_noise_field(seed: u32, x: f32, y: f32, z: f32) -> (f32, f32, f32, f32) {
+    let n = noise.Noise { seed }
+    let s = n.perlin3(x, y, z)
+    (s.value, s.gradient.x, s.gradient.y, s.gradient.z)
+}

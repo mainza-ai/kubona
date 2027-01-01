@@ -1,0 +1,162 @@
+/// Kubona `VIS-03` Typed Visual Scene Graph (`anomalyco/bleed` MCP live-canvas pattern).
+/// Every visual mutation advances `revision`, computes a deterministic canonical SHA-256
+/// `evidence_id`, and can render a bit-identical PNG snapshot via `kubona_visual`.
+namespace kubona_scene
+
+@derive(std.Json)
+pub struct SceneAnnotation {
+    pub id: str,
+    pub author: str,
+    pub target: str,
+    pub label: str,
+    pub severity: str,
+}
+
+@derive(std.Json)
+pub struct VisualScene {
+    pub session_id: str,
+    pub revision: u64,
+    pub active_shader: str,
+    pub molecule: str,
+    pub bond_distance: f64,
+    pub antibonding_mix: f64,
+    pub camera_yaw_deg: f64,
+    pub camera_pitch_deg: f64,
+    pub camera_zoom: f64,
+    pub p_corroborated: f64,
+    pub p_contested: f64,
+    pub p_unverified: f64,
+    pub kappa: f64,
+    pub hinge_pos: f64,
+    pub cp_shift: f64,
+    pub focused_residues: Vec<u64>,
+    pub wire_cut_qubits: Vec<u64>,
+    pub annotations: Vec<SceneAnnotation>,
+}
+
+pub struct SceneReceipt {
+    pub scene: VisualScene,
+    pub scene_json: str,
+    pub evidence_id: str,
+}
+
+pub fn default_scene(session_id: str) -> VisualScene {
+    VisualScene {
+        session_id: session_id.clone(),
+        revision: 1u64,
+        active_shader: "orbital_density",
+        molecule: "H2",
+        bond_distance: 0.735,
+        antibonding_mix: 0.12,
+        camera_yaw_deg: 24.0,
+        camera_pitch_deg: 18.0,
+        camera_zoom: 1.0,
+        p_corroborated: 0.86,
+        p_contested: 0.08,
+        p_unverified: 0.06,
+        kappa: 0.18,
+        hinge_pos: 0.50,
+        cp_shift: 0.0,
+        focused_residues: [],
+        wire_cut_qubits: [],
+        annotations: [],
+    }
+}
+
+pub fn scene_to_json(s: VisualScene) -> str {
+    std.json.encode(s)
+}
+
+pub fn scene_from_json(raw: str, fallback_session: str) -> VisualScene {
+    std.json.decode<VisualScene>(raw) catch { _ => default_scene(fallback_session) }
+}
+
+pub fn seal_scene(s: VisualScene) -> SceneReceipt {
+    let raw = scene_to_json(s)
+    let ev = kubona_canonical.evidence_id(raw) catch { _ => "ev_${std.enc.hex_str(std.crypto.sha256(raw))}" }
+    SceneReceipt { scene: s.clone(), scene_json: raw, evidence_id: ev }
+}
+
+pub fn apply_focus_residues(mut s: VisualScene, residues: Vec<u64>, author: str, label: str) -> SceneReceipt {
+    s.revision += 1u64
+    s.active_shader = "bioalign_contact"
+    s.focused_residues = residues.clone()
+    s.annotations.push(SceneAnnotation {
+        id: "ann_${s.revision}",
+        author: author.clone(),
+        target: "bioalign_residues",
+        label: label.clone(),
+        severity: "info",
+    })
+    seal_scene(s)
+}
+
+pub fn apply_shader_params(
+    mut s: VisualScene,
+    shader_id: str,
+    bond_distance: f64,
+    antibonding_mix: f64,
+    kappa: f64,
+) -> SceneReceipt {
+    s.revision += 1u64
+    if shader_id.len() > 0 { s.active_shader = shader_id.clone() }
+    if bond_distance >= 0.3 && bond_distance <= 2.5 { s.bond_distance = bond_distance }
+    if antibonding_mix >= 0.0 && antibonding_mix <= 1.0 { s.antibonding_mix = antibonding_mix }
+    if kappa >= 0.0 && kappa <= 1.0 { s.kappa = kappa }
+    seal_scene(s)
+}
+
+pub fn apply_wire_cut(mut s: VisualScene, qubit_index: u64, author: str) -> SceneReceipt {
+    s.revision += 1u64
+    let exists = false
+    for q in s.wire_cut_qubits {
+        if q == qubit_index { exists = true }
+    }
+    if !exists { s.wire_cut_qubits.push(qubit_index) }
+    s.annotations.push(SceneAnnotation {
+        id: "cut_${s.revision}",
+        author: author.clone(),
+        target: "qir_qubit_${qubit_index}",
+        label: "QPD wire cut inserted at q[${qubit_index}]",
+        severity: "action",
+    })
+    seal_scene(s)
+}
+
+pub fn apply_annotation(mut s: VisualScene, author: str, target: str, label: str, severity: str) -> SceneReceipt {
+    s.revision += 1u64
+    s.annotations.push(SceneAnnotation {
+        id: "ann_${s.revision}",
+        author: author.clone(),
+        target: target.clone(),
+        label: label.clone(),
+        severity: severity.clone(),
+    })
+    seal_scene(s)
+}
+
+pub fn apply_camera(mut s: VisualScene, yaw: f64, pitch: f64, zoom: f64) -> SceneReceipt {
+    s.revision += 1u64
+    s.camera_yaw_deg = yaw
+    s.camera_pitch_deg = pitch
+    s.camera_zoom = if zoom < 0.2 { 0.2 } else if zoom > 10.0 { 10.0 } else { zoom }
+    seal_scene(s)
+}
+
+/// Render the live scene's active scientific shader into a deterministic PNG with SHA-256 provenance.
+pub fn capture_scene_png(s: VisualScene, width: u32, height: u32, time_s: f32) -> kubona_visual.RenderResult fails { kubona_visual.VisualError } {
+    let overrides: Vec<shader.Setting> = []
+    if s.active_shader == "orbital_density" {
+        overrides.push(shader.Setting { name: "bond_distance", value: "${s.bond_distance}" })
+        overrides.push(shader.Setting { name: "antibonding_mix", value: "${s.antibonding_mix}" })
+    } else if s.active_shader == "epistemic_orb" {
+        overrides.push(shader.Setting { name: "p_corr", value: "${s.p_corroborated}" })
+        overrides.push(shader.Setting { name: "p_cont", value: "${s.p_contested}" })
+        overrides.push(shader.Setting { name: "p_unv", value: "${s.p_unverified}" })
+        overrides.push(shader.Setting { name: "kappa", value: "${s.kappa}" })
+    } else if s.active_shader == "bioalign_contact" {
+        overrides.push(shader.Setting { name: "hinge_pos", value: "${s.hinge_pos}" })
+        overrides.push(shader.Setting { name: "cp_shift", value: "${s.cp_shift}" })
+    }
+    kubona_visual.render_shader_png(s.active_shader, width, height, time_s, overrides.view_of())?
+}

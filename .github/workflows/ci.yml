@@ -976,6 +976,7 @@ jobs:
           (cd platform/blood && "$BLOOD" build kubona_wasm --target wasm32-unknown-unknown --emit cdylib --release -o bin/kubona_compute.wasm)
           ./platform/blood/bin/kubona-tui --snapshot
           node -e 'const fs=require("fs");WebAssembly.instantiate(fs.readFileSync("platform/blood/bin/kubona_compute.wasm"),{}).then(({instance:{exports:e}})=>{if(e.__wasm_call_ctors)e.__wasm_call_ctors();if(e.kubona_wasm_ifc_public_to_restricted()!==1)process.exit(1);console.log("Wasm32 V8 smoke OK");})'
+          ./scripts/blood-visual-check.sh
       - name: Bidirectional Go <-> Blood schema-37 DB handoff
         working-directory: platform/core
         env:

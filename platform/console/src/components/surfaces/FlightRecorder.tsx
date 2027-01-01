@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { 
   Play, Pause, RotateCcw, CheckCircle, Sparkles, ChevronDown, ChevronUp, FileCode
 } from 'lucide-react';
@@ -13,6 +13,8 @@ import { SessionPortability } from '@/components/common/SessionPortability';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { LedgerVerifyPanel } from '@/components/common/LedgerVerifyPanel';
 import { FlightRecorderCard } from '@/components/FlightRecorderCard';
+
+const LazyBloodShaderViewport = lazy(() => import('@/components/common/BloodShaderViewport'));
 
 interface FlightRecorderProps {
   loops?: Loop[];
@@ -375,6 +377,17 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
           <FlightRecorderCard sessionId={sessionId} />
         </div>
       )}
+
+      <details className="mt-4 rounded-card border border-border bg-surface p-3" data-testid="blood-cinema-panel">
+        <summary className="cursor-pointer text-label font-semibold text-text">
+          4D Scientific Cinema &amp; Blood WGSL Shader Proof (WebGPU / Lossless FFV1)
+        </summary>
+        <div className="mt-3">
+          <Suspense fallback={<p className="text-caption text-muted">Loading Blood visual kernel…</p>}>
+            <LazyBloodShaderViewport defaultShader="orbital_density" />
+          </Suspense>
+        </div>
+      </details>
 
       {energyChart && (
         <div className="mt-5">

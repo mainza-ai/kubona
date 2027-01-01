@@ -1,0 +1,96 @@
+/// Kubona Native GPU Scientific Discovery Workstation (`kubona-studio`, `VIS-07`).
+/// Native macOS Metal / Linux Vulkan (`wgpu-native`) companion to the Observatory Console.
+namespace kubona_studio
+
+pub const SHADER_LABELS: [str; 4] = [
+    "Orbital Density (PySCF H2)",
+    "Epistemic Wavefunction Orb",
+    "Cividis QEC LER Terrain (NULL-masked)",
+    "BioAlign v2 Contact & Hinge Map",
+]
+
+pub const SHADER_IDS: [str; 4] = [
+    "orbital_density",
+    "epistemic_orb",
+    "qec_ler_terrain",
+    "bioalign_contact",
+]
+
+@derive(Copy, Eq)
+pub enum Msg {
+    SelectShader(u64),
+    ToggleZeroSpend,
+    ToggleNullMask,
+    CaptureProof,
+}
+
+@derive(Copy)
+pub struct StudioState {
+    pub active_shader_ix: u64 = 0,
+    pub zero_spend_guard: bool = true,
+    pub qec_null_mask_strict: bool = true,
+    pub captures: u64 = 0,
+}
+
+pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
+    let title = v.style(ui.Style { font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) })
+    let muted = v.style(ui.Style { color: .Some(t.muted) })
+    let card = v.style(ui.Style {
+        radius: 12.0,
+        corners: .Squircle,
+        bg: .Some(t.surface),
+        border_w: 1.0,
+        border: .Some(t.border),
+        clip_children: true,
+    })
+    let btn = ui.kit.ButtonStyle {
+        kind: .Primary,
+        size: .Lg,
+        radius: 10.0,
+        fill: true,
+        disabled: false,
+    }
+    let ready_ratio: f32 = if s.zero_spend_guard && s.qec_null_mask_strict { 1.0 } else { 0.5 }
+
+    v.col("root", ui.Box { h: .Fill, gap: 16.0, style: root }) { mut v =>
+        v.col("header", ui.Box { gap: 8.0 }) { mut v =>
+            v.row("title_row", ui.Box { align: .Center }) { mut v =>
+                v.text("title", "Kubona Native GPU Studio", title)
+                v.space()
+                v.text("badge", "PQC 0x11EC · Blood v0.0.29", muted)
+            }
+            let prog = v.spring("guard_progress", ready_ratio, motion.REFLOW)
+            ui.kit.progress_bar(mut v, "guard_bar", prog, 0.0, .Dark)
+        }
+        v.col("shaders_card", ui.Box { style: card }) { mut v =>
+            for i in 0..4u64 {
+                if i > 0 { ui.kit.divider_h(mut v, "sd${i}", .Dark) }
+                ui.kit.switch(mut v, SHADER_IDS[i], SHADER_LABELS[i], s.active_shader_ix == i, .SelectShader(i), .Dark)
+            }
+        }
+        v.col("guards_card", ui.Box { style: card }) { mut v =>
+            ui.kit.switch(mut v, "zero_spend", "IBM Heron Zero-Spend Preflight Guard", s.zero_spend_guard, .ToggleZeroSpend, .Dark)
+            ui.kit.divider_h(mut v, "gd1", .Dark)
+            ui.kit.switch(mut v, "null_mask", "Schema-36/37 Strict QEC NULL Proof Mask", s.qec_null_mask_strict, .ToggleNullMask, .Dark)
+        }
+        ui.kit.button(mut v, "capture", "Capture SHA-256 Visual Proof (${s.captures})", btn, .Dark, .CaptureProof)
+    }
+}
+
+pub fn on(mut s: StudioState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .SelectShader(ix) => { if ix < 4u64 { s.active_shader_ix = ix } }
+        .ToggleZeroSpend => { s.zero_spend_guard = !s.zero_spend_guard }
+        .ToggleNullMask => { s.qec_null_mask_strict = !s.qec_null_mask_strict }
+        .CaptureProof => { s.captures += 1u64 }
+    }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        ui.run("Kubona Native GPU Studio", 560.0, 520.0, StudioState {}, draw, on)
+    }
+}

@@ -26,6 +26,9 @@ Package {
         Dep { name: "kubona_qir_core" },
         Dep { name: "kubona_bioalign_core" },
         Dep { name: "kubona_analytics" },
+        Dep { name: "kubona_visual" },
+        Dep { name: "kubona_scene" },
+        Dep { name: "kubona_cinema" },
         Dep { name: "kubona_grammar" },
         Dep { name: "kubona_research" },
     ]
