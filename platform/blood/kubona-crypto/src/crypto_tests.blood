@@ -199,3 +199,64 @@ test "Schema-33 dual Ed25519+ML-DSA-65 signing requires BOTH AWS-LC signatures (
         assert !dual_verify_domain("chain", payload, bad_ed)
     }
 }
+
+test "RFC 8032 Ed25519 official vectors, small-order rejection & NIST FIPS 203 ML-KEM-768 implicit rejection" {
+    provide { std.sys.Host, PqcSys } {
+        // RFC 8032 §7.1 TEST 1 (empty message)
+        let sk1 = std.enc.hex_decode_vec("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60") catch { _ => { assert false; return } }
+        let want_pk1 = std.enc.hex_decode_vec("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a") catch { _ => { assert false; return } }
+        let want_sig1 = std.enc.hex_decode_vec("e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b") catch { _ => { assert false; return } }
+        let pk1: [u8; 32] = [0u8; 32]
+        let sig1: [u8; 64] = [0u8; 64]
+        assert PqcSys.ed25519_sign(sk1.view_of(), "", mut pk1, mut sig1) == 0
+        assert std.bytes.eq(pk1, want_pk1.view_of())
+        assert std.bytes.eq(sig1, want_sig1.view_of())
+        assert ed25519_verify_raw(pk1, "", sig1)
+
+        // RFC 8032 §7.1 TEST 2 (1-byte message 0x72 = "r")
+        let sk2 = std.enc.hex_decode_vec("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb") catch { _ => { assert false; return } }
+        let want_pk2 = std.enc.hex_decode_vec("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c") catch { _ => { assert false; return } }
+        let want_sig2 = std.enc.hex_decode_vec("92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00") catch { _ => { assert false; return } }
+        let pk2: [u8; 32] = [0u8; 32]
+        let sig2: [u8; 64] = [0u8; 64]
+        assert PqcSys.ed25519_sign(sk2.view_of(), "r", mut pk2, mut sig2) == 0
+        assert std.bytes.eq(pk2, want_pk2.view_of())
+        assert std.bytes.eq(sig2, want_sig2.view_of())
+        assert ed25519_verify_raw(pk2, "r", sig2)
+        // Wrong message and small-order identity public key (0x01, 0x00...) must be rejected
+        assert !ed25519_verify_raw(pk2, "s", sig2)
+        let small_order_pk: [u8; 32] = [0u8; 32]
+        small_order_pk[0] = 1u8
+        assert !ed25519_verify_raw(small_order_pk, "r", sig2)
+
+        // NIST SP 800-38D AES-256-GCM Test Case 13 (all-zero 32B key, 12B IV, empty PT/AAD -> known 16B tag)
+        let zkey: [u8; 32] = [0u8; 32]
+        let ziv: [u8; 12] = [0u8; 12]
+        let want_tag = std.enc.hex_decode_vec("530f8afbc74536b9a963b4f1c4cb738b") catch { _ => { assert false; return } }
+        let ct: [u8; 32] = [0u8; 32]
+        let ct_len: u64 = 0
+        assert PqcSys.aes256_gcm_seal(zkey, ziv, "", "", mut ct, mut ct_len) == 0
+        assert ct_len == 16 && std.bytes.eq(ct[0..16], want_tag.view_of())
+
+        // NIST FIPS 203 ML-KEM-768 implicit rejection: 1-bit CT flip yields distinct shared secret
+        let vec_raw = std.sys.Fs.read_text("../contracts/crypto-vectors.json") catch {
+            _ => std.sys.Fs.read_text("../../contracts/crypto-vectors.json") catch { _ => { assert false; return } }
+        }
+        let doc = std.json.Value.parse(vec_raw) catch { _ => { assert false; return } }
+        let rec = doc.get("recipient") catch { _ => { assert false; return } }
+        let ml_seed = std.enc.base64_decode_vec(jstr(rec, "mlkem_seed"), .Standard) catch { _ => { assert false; return } }
+        let go_env = (doc.get("envelope") catch { _ => { assert false; return } }).get("go") catch { _ => { assert false; return } }
+        let ml_ct = std.enc.base64_decode_vec(jstr((go_env.get("recipients") catch { _ => { assert false; return } }).at(0) catch { _ => { assert false; return } }, "ct"), .Standard) catch { _ => { assert false; return } }
+        let pk_a: [u8; 1184] = [0u8; 1184]
+        let ss_good: [u8; 32] = [0u8; 32]
+        assert PqcSys.mlkem768_decaps_from_seed(ml_seed.view_of(), ml_ct.view_of(), mut pk_a, mut ss_good) == 0
+        let tampered_ct = std.bytes.Bytes.new()
+        tampered_ct.push_bytes(ml_ct.view_of())
+        let tv = tampered_ct.into_vec()
+        tv[0] = tv[0] ^ 0x01u8
+        let pk_b: [u8; 1184] = [0u8; 1184]
+        let ss_bad: [u8; 32] = [0u8; 32]
+        assert PqcSys.mlkem768_decaps_from_seed(ml_seed.view_of(), tv.view_of(), mut pk_b, mut ss_bad) == 0
+        assert !std.bytes.eq(ss_good, ss_bad)
+    }
+}

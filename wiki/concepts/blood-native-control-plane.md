@@ -76,20 +76,29 @@ Live workspace package and test counts are tracked automatically in `docs/repo-c
   `pkg/decimal` cost accounting), `kubona-mcp` (10 native Blood tools + all 96 reviewed Python
   catalog tools = 106 stdio JSON-RPC tools with `0600` UDS proxy), and `kubona-tui` (interactive
   HPC SSH flight recorder with live `--url` HTTP telemetry + `0x11EC` probe).
-- **Phase 3–4 (Control plane, research & Strangler proxy):** `kubona-ledger`, `kubona-jobs`,
+- **Phase 3–4 (Control plane, research & 100% route parity):** `kubona-ledger`, `kubona-jobs`,
   `kubona-auth` (RFC 9964 `ML-DSA-65` + legacy `EdDSA` dual-verify, UCAN 1.0, RBAC, fail-closed
-  OpenBao KV-v2 client), `kubona-research` (`PRA-01`–`PRA-24`), `kubona-bridge-client`/`cli`
+  OpenBao KV-v2 client), `kubona-research` (`PRA-01`–`PRA-24`, 5-persona Collective Tribunal,
+  Dynamic Campaign Synthesizer, Section-13 human-gated metasearch), `kubona-bridge-client`/`cli`
   (all 20/20 `kubona.proto` RPCs + live server-streaming `StreamExperiment` over `0600` UDS),
-  and `kubona-api` (`kubonad-blood` v0.5.0: 48 native HTTP/SSE routes + opt-in
-  `KUBONA_GO_UPSTREAM_URL` Strangler reverse-proxy fallback for non-migrated Console routes).
-- **Phase 5 (Cutover drill & Blood-native scientific differentiators):** Dual-rail shadow
-  replay + timed atomic cutover (`0.17 s` Go→Blood) and instant rollback (`0.16 s` Blood→Go)
-  on a shared schema-37 DB (`scripts/blood-shadow-diff.py`), pure-Blood Apache Parquet
-  columnar export preserving schema-36/37 `NULL` QEC metrics + deterministic Mermaid SVG 1.1
-  provenance DAGs + bounded Lua 5.1 post-processing (`kubona-analytics`), Wasm32 browser
-  compute module (`kubona-wasm` → `191 KB` `kubona_compute.wasm`, wired into the Observatory
-  Console via `platform/console/src/lib/blood-wasm.ts` with `0.0 KiB` first-load budget
-  impact), and `scripts/blood-crypto-audit.sh`.
-- **Remaining non-code operational gate before Go/Rust retirement:** 14-day wall-clock green
-  hosted CI soak on `develop`/`main` and operator cutover signoff before retiring
-  `platform/core/` Go and `platform/crates/` Rust.
+  and `kubona-api` (`kubonad-blood` v1.0.0: **233/233 = 100.0% native Go route patterns** across
+  284 method+path registrations, verified fail-closed by `scripts/blood-route-parity.py --strict`
+  and standalone Go-off smoke in `scripts/blood-parity-check.sh`).
+- **Phase 5 (Cutover drill, hardening, P3 audit bundle & Blood-native differentiators):**
+  Dual-rail shadow replay + timed atomic cutover (`0.16 s` Go→Blood) and instant rollback
+  (`0.16 s` Blood→Go) on a shared schema-37 DB (`scripts/blood-shadow-diff.py`), lock-free
+  atomic sliding-window rate limiter (`429 Retry-After: 60`), fail-closed non-loopback
+  plaintext guard, **1,024/1,024 concurrent SSE streams** (`0.45 s`, `2,278 streams/s`,
+  `p95=57.0 ms` via `scripts/blood-sse-load-bench.py`), native `--emit cdylib` in-process
+  Python `ctypes` parity (`326.1 KiB`, `0.0014 ms/call` via `scripts/blood-cdylib-check.py`),
+  hardened gVisor `runsc` container verification in the macOS Lima VM, pure-Blood Apache
+  Parquet + Mermaid SVG 1.1 + bounded Lua 5.1 (`kubona-analytics`), Wasm32 browser compute
+  (`kubona-wasm` → `191 KB` `kubona_compute.wasm`, wired into `BioAlignStudio.tsx` via
+  `GET /api/wasm/kubona_compute.wasm` with `0.0 KiB` bundle growth), RFC 8032 / NIST SP 800-38D
+  / NIST FIPS 203 AWS-LC facade vectors, repeatable P3 audit evidence bundle
+  (`scripts/blood-p3-audit-bundle.sh`), and upstream Blood C2SP/Wycheproof 53-suite replay
+  (`C2SP/wycheproof@cb2308fa`: `15,068` vectors passed, `0` failed).
+- **Remaining external non-code gates before Go/Rust retirement:** Windows WSL2 host
+  validation on a Windows machine (`REM-08` 3/4 hosts verified: macOS native, Linux x86_64 CI,
+  and macOS Lima gVisor `runsc` VM) and the 14-day wall-clock green hosted CI soak + operator
+  cutover signoff (`REM-11`) before retiring `platform/core/` Go and `platform/crates/` Rust.

@@ -20,8 +20,8 @@ BLOOD="$(./scripts/install-blood.sh --print-bin)"
 # Run Phase 1 differential fuzz & real-crystal (1mbo vs 1ash) Blood vs Rust benchmark
 platform/.venv/bin/python scripts/blood-core-bench.py
 
-# Run Phase 5 crypto audit readiness gate (CBOM, facade lint, AWS-LC PQC, SLH-DSA)
-./scripts/blood-crypto-audit.sh
+# Run Phase 5 P3 audit readiness bundle (CBOM, 233/233 routes, formal SMT, fuzz, cdylib, 1024 SSE)
+./scripts/blood-p3-audit-bundle.sh
 
 # Run hardened kubonad-blood alongside Kubona's Python scientific bridge via Compose overlay
 docker compose --env-file .env \
@@ -58,7 +58,7 @@ docker compose --env-file .env \
 | `kubona-wasm` | 5 | Wasm32 (`wasm32-unknown-unknown --emit cdylib`) browser compute module (`191 KB` `kubona_compute.wasm`) exporting QIR, BioAlign v2 TM-score, canonical JSON, and IFC checks, wired into the Observatory Console via `platform/console/src/lib/blood-wasm.ts` | Pure Blood (`caps: []`, `ffi: kubona_wasm_*`) |
 | `kubona-mcp` | 2/5 | Native Blood MCP stdio JSON-RPC gateway (`pkg/mcp`) exposing **106 tools** (10 native Blood tools + all 96 reviewed Python catalog tools from `platform/contracts/mcp-catalog.json` proxied over `0600` UDS with optional schema-37 audit logging) | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, AWS-LC + SQLite FFI |
 | `kubona-tui` | 2 | `< 3 MB` HPC SSH Flight Recorder (`pkg/tui`) with interactive panels, `--url <base_url>` live HTTP telemetry attachment, `--snapshot` headless CI mode, and live PQC `0x11EC` probe | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, AWS-LC FFI |
-| `kubona-api` | 4–5 | **`kubonad-blood` v0.7.0** native HTTP/SSE control-plane daemon (`pkg/http`, **99 native routes** + opt-in `KUBONA_GO_UPSTREAM_URL` Strangler reverse-proxy fallback) with lock-free atomic rate limiter (`429 Retry-After`), fail-closed non-loopback plaintext guard, per-route body caps, security headers, CycloneDX 1.7 CBOM policy, dual-signed checkpoints, `PRA-01`–`PRA-24`, 5-persona Collective Tribunal, Dynamic Campaign Synthesizer & notebooks, auth sessions, tenants & lab members (`lower(pubkey_hex)` unique index), run allowances, proposals, pre-registered predictions vault, Hindsight memory, loop steering, Prometheus `/metrics`, `/api/openapi.json`, `/.well-known/agent.json`, `/llms.txt`, `/api/wasm/kubona_compute.wasm`, BioAlign Table D lint & conjectures, UDS Python scientific solvers, OpenCode Go autonomous research, Parquet/Mermaid/Lua analytics | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
+| `kubona-api` | 4–5 | **`kubonad-blood` v1.0.0** native HTTP/SSE control-plane daemon (`pkg/http`, **233/233 (100.0%) native Go route patterns** across 284 method+path registrations, enforced by `scripts/blood-route-parity.py --strict`, plus opt-in `KUBONA_GO_UPSTREAM_URL` Strangler fallback) with lock-free atomic rate limiter (`429 Retry-After`), fail-closed non-loopback plaintext guard, per-route body caps, security headers, CycloneDX 1.7 CBOM policy, dual-signed checkpoints, `PRA-01`–`PRA-24`, 5-persona Collective Tribunal, Dynamic Campaign Synthesizer & notebooks, auth sessions, tenants & lab members (`lower(pubkey_hex)` unique index), UCAN/tenant grants, x402 `402` challenge, dual `Ed25519+ML-DSA-65` mandates, Standard Webhooks v1a Ed25519 verification, Co-Design/QEC `NULL`-preserving routes, BioAlign CAS/fetch/conjectures/Table D lint, Prometheus `/metrics`, `/api/openapi.json`, `/.well-known/agent.json`, `/llms.txt`, `/api/wasm/kubona_compute.wasm`, UDS Python scientific solvers, OpenCode Go autonomous research, Parquet/Mermaid/Lua analytics | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
 
 ## Engineering Bar
 
