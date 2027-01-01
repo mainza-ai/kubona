@@ -1,0 +1,74 @@
+namespace kubona_bioalign_core
+
+fn synthetic_helix(n: u64, mirror: bool) -> Vec<Vec3> {
+    let out: Vec<Vec3> = []
+    let sign = if mirror { -1.0 } else { 1.0 }
+    let i: u64 = 0
+    while i < n {
+        let theta = i.to_f64() * 1.7453292519943295 // ~100 deg per residue (alpha helix)
+        out.push(vec3(2.3 * std.f64.cos(theta), sign * 2.3 * std.f64.sin(theta), i.to_f64() * 1.5))
+        i += 1
+    }
+    out
+}
+
+test "Kabsch recovers exact proper rotation (det=+1) and zero RMSD" {
+    let q = synthetic_helix(30, false)
+    let rot_z = Mat3 {
+        r00: 0.0, r01: -1.0, r02: 0.0,
+        r10: 1.0, r11: 0.0, r12: 0.0,
+        r20: 0.0, r21: 0.0, r22: 1.0,
+    }
+    let shift = vec3(12.5, -4.2, 8.1)
+    let t: Vec<Vec3> = []
+    let i: u64 = 0
+    while i < q.len() { t.push(apply_rt(q[i], rot_z, shift)); i += 1 }
+    let res = kabsch(q.view_of(), t.view_of())
+    assert std.f64.abs(det3(res.r) - 1.0) < 1e-9
+    assert res.rmsd < 1e-9
+}
+
+test "L/D chirality detector distinguishes right-handed L-helix from mirrored D-helix" {
+    let l_helix = synthetic_helix(24, false)
+    let d_helix = synthetic_helix(24, true)
+    let dl = analyze_chain_diagnostics(l_helix.view_of())
+    let dd = analyze_chain_diagnostics(d_helix.view_of())
+    assert dl.chirality_status == "l_protein_normal"
+    assert dd.chirality_status == "d_mirror_suspected"
+    assert dd.has_chirality_warning
+}
+
+test "rigid alignment, lDDT-Ca, Dali S, and 3Di tokenizer succeed on rotated helix" {
+    let q = synthetic_helix(32, false)
+    let shift = vec3(5.0, -3.0, 2.0)
+    let t: Vec<Vec3> = []
+    let i: u64 = 0
+    while i < q.len() { t.push(v_add(q[i], shift)); i += 1 }
+    let aln = align_rigid(q.view_of(), t.view_of(), 12, 10, -0.4, 4, 0, 0)
+    assert aln.tm_score_query > 0.99
+    assert aln.lddt_ca > 0.99
+    assert aln.dali_contact_score > 10.0
+    assert aln.rmsd < 1e-6
+    let tok = tokenize_3di_style(q.view_of())
+    assert tok.len() == 32
+}
+
+test "circular permutation recovers rotated split structure" {
+    // 40-residue bent backbone so global geometry is unique
+    let q: Vec<Vec3> = []
+    let i: u64 = 0
+    while i < 40 {
+        let a = i.to_f64() * 0.45
+        q.push(vec3(8.0 * std.f64.cos(a), 8.0 * std.f64.sin(a), i.to_f64() * 1.3 + 2.0 * std.f64.sin(a * 2.0)))
+        i += 1
+    }
+    // Cyclically permute by 20 residues
+    let t: Vec<Vec3> = []
+    i = 20
+    while i < 40 { t.push(q[i]); i += 1 }
+    i = 0
+    while i < 20 { t.push(q[i]); i += 1 }
+    let cp = align_circular_permutation(q.view_of(), t.view_of(), 16, 12, -0.4)
+    assert cp.tm_score_query > 0.90
+    assert cp.alignment_mode_used == "circular_permutation"
+}

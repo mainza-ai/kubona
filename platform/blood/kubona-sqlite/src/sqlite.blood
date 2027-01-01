@@ -1,0 +1,67 @@
+/// Kubona SQLite3 FFI + POSIX `flock(<db>.lock)` single-writer facade.
+namespace kubona_sqlite
+
+pub extern service SqlSys {
+    fn flock_acquire(path: [u8]) -> i32 = "kubona_flock_acquire"
+    fn flock_release(fd: i32) -> i32 = "kubona_flock_release"
+    fn open(path: [u8]) -> i64 = "kubona_sql_open"
+    fn close(handle: i64) -> i32 = "kubona_sql_close"
+    fn exec(handle: i64, sql: [u8]) -> i32 = "kubona_sql_exec"
+    fn query_text(handle: i64, sql: [u8], mut out: [u8], mut out_len: u64) -> i32 = "kubona_sql_query_text"
+}
+
+pub enum SqlError {
+    LockedByAnotherDaemon,
+    LockIoFailed,
+    OpenFailed,
+    ExecFailed { code: i32 },
+    QueryFailed { code: i32 },
+}
+
+pub struct LockGuard {
+    pub fd: i32,
+}
+
+pub fn LockGuard.acquire(lock_path: str) -> LockGuard needs { SqlSys } fails { SqlError } {
+    let fd = SqlSys.flock_acquire(lock_path)
+    if fd == -2 { fail SqlError.LockedByAnotherDaemon }
+    if fd < 0 { fail SqlError.LockIoFailed }
+    LockGuard { fd }
+}
+
+pub fn LockGuard.release(g: LockGuard) needs { SqlSys } {
+    let _ = SqlSys.flock_release(g.fd)
+}
+
+pub struct Database {
+    pub handle: i64,
+}
+
+pub fn Database.open(path: str) -> Database needs { SqlSys } fails { SqlError } {
+    let h = SqlSys.open(path)
+    if h == 0 { fail SqlError.OpenFailed }
+    Database { handle: h }
+}
+
+pub fn Database.close(db: Database) needs { SqlSys } {
+    let _ = SqlSys.close(db.handle)
+}
+
+pub fn Database.exec(db: Database, sql: str) needs { SqlSys } fails { SqlError } {
+    let rc = SqlSys.exec(db.handle, sql)
+    if rc != 0 { fail SqlError.ExecFailed { code: rc } }
+}
+
+pub fn Database.exec_code(db: Database, sql: str) -> i32 needs { SqlSys } {
+    SqlSys.exec(db.handle, sql)
+}
+
+pub fn Database.query_text(db: Database, sql: str) -> str needs { SqlSys } fails { SqlError } {
+    let buf: [u8; 4096] = [0u8; 4096]
+    let out_len: u64 = 0
+    let rc = SqlSys.query_text(db.handle, sql, mut buf, mut out_len)
+    if rc != 0 { fail SqlError.QueryFailed { code: rc } }
+    let out = std.bytes.Bytes.with_capacity(out_len)
+    out.push_bytes(buf[0..out_len])
+    out.to_str() ?? ""
+}

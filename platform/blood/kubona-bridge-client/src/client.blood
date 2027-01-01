@@ -1,0 +1,175 @@
+/// Production UDS-exclusive HTTP/2 gRPC client for `kubona.QuantumBridgeService`.
+namespace kubona_bridge_client
+
+pub enum BridgeError {
+    ConnectFailed,
+    TransportFailed,
+    ProtocolError { code: u32 },
+    GrpcStatusError { status: str, message: str },
+    Unauthenticated,
+    MalformedFrame,
+    DecodeFailed,
+    Timeout,
+}
+
+fn grpc_frame(payload: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(5 + payload.len())
+    out.push_byte(0u8)
+    let n = payload.len()
+    out.push_byte(((n >> 24) & 0xff).to_u8())
+    out.push_byte(((n >> 16) & 0xff).to_u8())
+    out.push_byte(((n >> 8) & 0xff).to_u8())
+    out.push_byte((n & 0xff).to_u8())
+    out.push_bytes(payload)
+    out.into_vec()
+}
+
+fn find_header(fields: [http.H2Field], name: str) -> Option<str> {
+    let i: u64 = 0
+    while i < fields.len() {
+        let k = fields[i].name.to_str() ?? ""
+        if k == name {
+            return .Some(fields[i].value.to_str() ?? "")
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Perform a unary gRPC call over a `0600` Unix domain socket with Bearer authentication.
+pub fn unary_uds_call(socket_path: str, token: str, grpc_path: str, req_pb: [u8]) -> Vec<u8>
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let fd: std.os.Fd = std.sys.Unix.connect(socket_path) catch { _ => fail BridgeError.ConnectFailed }
+    defer { std.sys.Net.close(move fd) ?? () }
+
+    let out = std.bytes.Bytes.new()
+    let cfg = http.H2Config {
+        max_body: 67_108_864,
+        max_buffered: 67_108_864,
+        initial_stream_window: 65_535,
+        connection_window: 65_535,
+    }
+    let conn = http.H2Conn.open(.Client, cfg, mut out)
+
+    let body = grpc_frame(req_pb)
+    let h2_req = http.H2Message {
+        headers: [
+            http.H2Field.new(":method", "POST"),
+            http.H2Field.new(":scheme", "http"),
+            http.H2Field.new(":authority", "localhost"),
+            http.H2Field.new(":path", grpc_path),
+            http.H2Field.new("content-type", "application/grpc"),
+            http.H2Field.new("te", "trailers"),
+            http.H2Field.new("authorization", "Bearer ${token}"),
+            http.H2Field.new("user-agent", "kubona-blood-bridge/0.1"),
+        ],
+        body: move body,
+    }
+    let _ = conn.request(move h2_req, mut out) catch {
+        e => fail BridgeError.ProtocolError { code: e.code.to_u32() }
+    }
+    std.sys.Net.send(fd, out.view_of()) catch { _ => fail BridgeError.TransportFailed }
+    out.clear()
+
+    let rx = std.bytes.Bytes.with_capacity(65_536)
+    let at: u64 = 0
+    let iters: u64 = 0
+    while iters < 256 {
+        iters += 1
+        let chunk = std.bytes.Bytes.with_capacity(16_384)
+        let n = std.sys.Net.recv(fd, mut chunk) catch { _ => fail BridgeError.TransportFailed }
+        if n == 0 { fail BridgeError.TransportFailed }
+        rx.push_bytes(chunk.view_of())
+
+        let drain_done = false
+        while !drain_done {
+            let ev = conn.receive(rx.view_of(), mut at, mut out) catch {
+                e => fail BridgeError.ProtocolError { code: e.code.to_u32() }
+            }
+            if out.len() > 0 {
+                std.sys.Net.send(fd, out.view_of()) catch { _ => () }
+                out.clear()
+            }
+            match ev {
+                .Some(.Message { message, .. }) => {
+                    let st = find_header(message.trailers.view_of(), "grpc-status")
+                        ?? find_header(message.headers.view_of(), "grpc-status")
+                        ?? "0"
+                    let gmsg = find_header(message.trailers.view_of(), "grpc-message")
+                        ?? find_header(message.headers.view_of(), "grpc-message")
+                        ?? ""
+                    if st == "16" { fail BridgeError.Unauthenticated }
+                    if st != "0" { fail BridgeError.GrpcStatusError { status: st, message: gmsg } }
+
+                    let b = message.body.view_of()
+                    if b.len() < 5 { fail BridgeError.MalformedFrame }
+                    let comp = b[0]
+                    let plen: u64 = (b[1].to_u64() << 24) | (b[2].to_u64() << 16) | (b[3].to_u64() << 8) | b[4].to_u64()
+                    if comp != 0 || 5 + plen > b.len() { fail BridgeError.MalformedFrame }
+                    let payload = std.bytes.Bytes.with_capacity(plen)
+                    payload.push_bytes(b[5..5 + plen])
+                    return payload.into_vec()
+                },
+                .Some(.Reset { code, .. }) => fail BridgeError.ProtocolError { code },
+                .Some(.GoAway { code, .. }) => fail BridgeError.ProtocolError { code },
+                .Some(.Informational { .. }) => (),
+                .None => drain_done = true,
+            }
+        }
+    }
+    fail BridgeError.Timeout
+}
+
+/// Compute a PySCF classical reference anchor (`ComputeClassicalAnchor`) over UDS gRPC.
+pub fn compute_classical_anchor(
+    socket_path: str,
+    token: str,
+    molecule: str,
+    bond_distance: f64,
+    basis_set: str
+) -> kubona.ClassicalAnchorResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req = kubona.ClassicalAnchorRequest {
+        molecule: molecule.clone(),
+        bond_distance,
+        basis_set: basis_set.clone(),
+    }
+    let req_pb = kubona.ClassicalAnchorRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/ComputeClassicalAnchor",
+        req_pb.view_of()
+    )?
+    kubona.ClassicalAnchorResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}
+
+/// Dispatch any governed Kubona experiment (`RunExperiment`) over `0600` UDS gRPC
+/// (e.g. `ibm_status`, `hardware_preflight`, `qec_memory`, `dmrg`, `bio_align`).
+pub fn run_experiment(
+    socket_path: str,
+    token: str,
+    session_id: str,
+    spec_json: str
+) -> kubona.ExperimentResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req = kubona.ExperimentRequest {
+        spec_json: spec_json.clone(),
+        session_id: session_id.clone(),
+    }
+    let req_pb = kubona.ExperimentRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/RunExperiment",
+        req_pb.view_of()
+    )?
+    kubona.ExperimentResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}

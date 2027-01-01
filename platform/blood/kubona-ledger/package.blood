@@ -1,0 +1,14 @@
+/// Kubona Schema-37 Ledger & Merkle Transparency Engine (Phase 3).
+/// Built over `kubona_sqlite` (C FFI + POSIX `flock`), `kubona_canonical`, and `kubona_crypto`.
+/// Supports bidirectional Go <-> Blood schema-37 SQLite interop, exact Kubona Merkle roots,
+/// tamper detection, and schema-36/37 nullable `qec_runs` preservation.
+Package {
+    name: "kubona_ledger"
+    src: "src"
+    caps: [.Fs, .Random]
+    deps: [
+        Dep { name: "kubona_sqlite", allow_ffi: true, caps: [.Fs] },
+        Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_crypto", allow_ffi: true, caps: [.Fs, .Random] },
+    ]
+}

@@ -1,0 +1,243 @@
+/// Durable Schema-37 Job Queue & Autonomous Research Loop Checkpoint Store.
+namespace kubona_jobs
+
+pub const STATUS_QUEUED: str = "JOB_STATUS_QUEUED"
+pub const STATUS_RUNNING: str = "JOB_STATUS_RUNNING"
+pub const STATUS_COMPLETED: str = "JOB_STATUS_COMPLETED"
+pub const STATUS_FAILED: str = "JOB_STATUS_FAILED"
+pub const STATUS_CANCELLED: str = "JOB_STATUS_CANCELLED"
+pub const STATUS_OUTCOME_UNKNOWN: str = "JOB_STATUS_OUTCOME_UNKNOWN"
+
+pub enum JobError {
+    NotFound,
+    InvalidTransition { from: str, to: str },
+    InvalidJson,
+    SqlFailed { code: i32 },
+}
+
+pub struct JobReceipt {
+    pub id: str,
+    pub session_id: str,
+    pub status: str,
+    pub params_hash: str,
+}
+
+pub struct JobCounts {
+    pub total: u64,
+    pub queued: u64,
+    pub running: u64,
+    pub completed: u64,
+    pub failed: u64,
+    pub outcome_unknown: u64,
+}
+
+fn sql_esc(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len() + 8)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '\'' {
+            out.push_byte('\'')
+            out.push_byte('\'')
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+fn parse_u64(s: str) -> u64 {
+    let b: [u8] = s.trim()
+    let acc: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c < '0' || c > '9' { break }
+        acc = acc * 10 + (c - '0').to_u64()
+        i += 1
+    }
+    acc
+}
+
+/// Fail-closed job state transition matrix (matches Kubona `pkg/jobs`).
+pub fn is_valid_transition(from: str, to: str) -> bool {
+    if from == STATUS_QUEUED {
+        return to == STATUS_RUNNING || to == STATUS_CANCELLED
+    }
+    if from == STATUS_RUNNING {
+        return to == STATUS_COMPLETED || to == STATUS_FAILED || to == STATUS_CANCELLED || to == STATUS_OUTCOME_UNKNOWN
+    }
+    if from == STATUS_OUTCOME_UNKNOWN {
+        // Reconciliation after crash/timeout only; outcome-unknown jobs can never be deleted.
+        return to == STATUS_COMPLETED || to == STATUS_FAILED
+    }
+    false
+}
+
+/// Ensure exact Go schema-37 `sessions`, `jobs`, `loops` tables and `jobs_outcome_unknown_nodelete` trigger exist.
+pub fn ensure_job_schema(l: kubona_ledger.Ledger) needs { kubona_sqlite.SqlSys } fails { JobError } {
+    let ddl = "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, title TEXT, tenant_id TEXT NOT NULL DEFAULT 'default', created_at DATETIME, updated_at DATETIME, status TEXT, spend_limit_micro_usd INTEGER NOT NULL DEFAULT 0, current_spend_micro_usd INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, session_id TEXT, status TEXT, job_type TEXT, params_json TEXT, result_json TEXT, created_at DATETIME, completed_at DATETIME, reserved_tenant TEXT NOT NULL DEFAULT '', reserved_amount_micro_usd INTEGER NOT NULL DEFAULT 0, compiler_used TEXT NOT NULL DEFAULT '', fallback_estimate INTEGER NOT NULL DEFAULT 0, mandate_ref TEXT NOT NULL DEFAULT '', owner_epoch INTEGER NOT NULL DEFAULT 0, attempt_id TEXT NOT NULL DEFAULT '', dispatched_at DATETIME, vendor_ref TEXT NOT NULL DEFAULT '', request_id TEXT NOT NULL DEFAULT '', FOREIGN KEY (session_id) REFERENCES sessions(id)); CREATE TABLE IF NOT EXISTS loops (id TEXT PRIMARY KEY, session_id TEXT, status TEXT, step_count INTEGER, max_steps INTEGER, diverged BOOLEAN, created_at DATETIME, updated_at DATETIME, FOREIGN KEY (session_id) REFERENCES sessions(id)); CREATE TRIGGER IF NOT EXISTS jobs_identity_immutable BEFORE UPDATE ON jobs WHEN (OLD.request_id <> '' AND NEW.request_id <> OLD.request_id) OR (OLD.vendor_ref <> '' AND NEW.vendor_ref <> OLD.vendor_ref) OR (OLD.owner_epoch <> 0 AND NEW.owner_epoch <> OLD.owner_epoch) OR (OLD.attempt_id <> '' AND NEW.attempt_id <> OLD.attempt_id) BEGIN SELECT RAISE(ABORT, 'job identity is immutable'); END; CREATE TRIGGER IF NOT EXISTS jobs_outcome_unknown_nodelete BEFORE DELETE ON jobs WHEN OLD.status = 'JOB_STATUS_OUTCOME_UNKNOWN' BEGIN SELECT RAISE(ABORT, 'outcome-unknown job cannot be deleted'); END;"
+    l.db.exec(ddl) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail JobError.SqlFailed { code },
+        _ => fail JobError.SqlFailed { code: -10 },
+    }
+}
+
+pub fn ensure_session(
+    l: kubona_ledger.Ledger,
+    session_id: str,
+    tenant_id: str,
+    title: str
+) needs { kubona_sqlite.SqlSys } fails { JobError } {
+    let sql = "INSERT OR IGNORE INTO sessions(id, title, tenant_id, created_at, updated_at, status) VALUES('${sql_esc(session_id)}','${sql_esc(title)}','${sql_esc(tenant_id)}',datetime('now'),datetime('now'),'active');"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail JobError.SqlFailed { code },
+        _ => fail JobError.SqlFailed { code: -11 },
+    }
+}
+
+/// Enqueue a durable job in `JOB_STATUS_QUEUED` state with canonicalized params.
+pub fn enqueue_job(
+    l: kubona_ledger.Ledger,
+    id: str,
+    session_id: str,
+    tenant_id: str,
+    job_type: str,
+    params_json: str,
+    compiler_used: str,
+    request_id: str
+) -> JobReceipt needs { kubona_sqlite.SqlSys } fails { JobError } {
+    ensure_job_schema(l)?
+    let canon = kubona_canonical.canonicalize_json(params_json) catch { _ => fail JobError.InvalidJson }
+    let phash = std.enc.hex_str(std.crypto.sha256(canon))
+    ensure_session(l, session_id, tenant_id, "Kubona Blood Session")?
+
+    let sql = "INSERT INTO jobs(id, session_id, status, job_type, params_json, result_json, created_at, reserved_tenant, compiler_used, owner_epoch, request_id) VALUES('${sql_esc(id)}','${sql_esc(session_id)}','${STATUS_QUEUED}','${sql_esc(job_type)}','${sql_esc(canon)}','',datetime('now'),'${sql_esc(tenant_id)}','${sql_esc(compiler_used)}',0,'${sql_esc(request_id)}');"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail JobError.SqlFailed { code },
+        _ => fail JobError.SqlFailed { code: -12 },
+    }
+    JobReceipt {
+        id: id.clone(),
+        session_id: session_id.clone(),
+        status: STATUS_QUEUED.clone(),
+        params_hash: phash,
+    }
+}
+
+/// Transition an existing job enforcing the fail-closed state machine.
+pub fn transition_job(
+    l: kubona_ledger.Ledger,
+    id: str,
+    new_status: str,
+    result_json: str
+) needs { kubona_sqlite.SqlSys } fails { JobError } {
+    let cur = l.db.query_text("SELECT status FROM jobs WHERE id = '${sql_esc(id)}' LIMIT 1;") catch {
+        _ => ""
+    }
+    if cur.len() == 0 { fail JobError.NotFound }
+    if !is_valid_transition(cur, new_status) {
+        fail JobError.InvalidTransition { from: cur, to: new_status.clone() }
+    }
+    let res_canon = if result_json.len() > 0 {
+        kubona_canonical.canonicalize_json(result_json) catch { _ => fail JobError.InvalidJson }
+    } else {
+        ""
+    }
+    let is_term = new_status == STATUS_COMPLETED || new_status == STATUS_FAILED || new_status == STATUS_CANCELLED
+    let sql = if is_term {
+        "UPDATE jobs SET status='${sql_esc(new_status)}', result_json='${sql_esc(res_canon)}', completed_at=datetime('now') WHERE id='${sql_esc(id)}';"
+    } else if new_status == STATUS_RUNNING {
+        "UPDATE jobs SET status='${sql_esc(new_status)}', owner_epoch=1, dispatched_at=datetime('now') WHERE id='${sql_esc(id)}';"
+    } else {
+        "UPDATE jobs SET status='${sql_esc(new_status)}', result_json='${sql_esc(res_canon)}' WHERE id='${sql_esc(id)}';"
+    }
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail JobError.SqlFailed { code },
+        _ => fail JobError.SqlFailed { code: -13 },
+    }
+}
+
+/// Persist or update an autonomous research loop checkpoint (`loops` table).
+pub fn record_loop_checkpoint(
+    l: kubona_ledger.Ledger,
+    loop_id: str,
+    session_id: str,
+    tenant_id: str,
+    status: str,
+    step_count: u64,
+    max_steps: u64,
+    diverged: bool
+) needs { kubona_sqlite.SqlSys } fails { JobError } {
+    ensure_job_schema(l)?
+    ensure_session(l, session_id, tenant_id, "Autonomous Research Session")?
+    let div_i = if diverged { "1" } else { "0" }
+    let sql = "INSERT INTO loops(id, session_id, status, step_count, max_steps, diverged, created_at, updated_at) VALUES('${sql_esc(loop_id)}','${sql_esc(session_id)}','${sql_esc(status)}',${step_count},${max_steps},${div_i},datetime('now'),datetime('now')) ON CONFLICT(id) DO UPDATE SET status=excluded.status, step_count=excluded.step_count, max_steps=excluded.max_steps, diverged=excluded.diverged, updated_at=datetime('now');"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail JobError.SqlFailed { code },
+        _ => fail JobError.SqlFailed { code: -14 },
+    }
+}
+
+/// Read aggregate job status counts from the schema-37 `jobs` table.
+pub fn job_summary_counts(l: kubona_ledger.Ledger) -> JobCounts needs { kubona_sqlite.SqlSys } fails { JobError } {
+    ensure_job_schema(l)?
+    let total = parse_u64(l.db.query_text("SELECT COUNT(*) FROM jobs;") catch { _ => "0" })
+    let queued = parse_u64(l.db.query_text("SELECT COUNT(*) FROM jobs WHERE status='${STATUS_QUEUED}';") catch { _ => "0" })
+    let running = parse_u64(l.db.query_text("SELECT COUNT(*) FROM jobs WHERE status='${STATUS_RUNNING}';") catch { _ => "0" })
+    let completed = parse_u64(l.db.query_text("SELECT COUNT(*) FROM jobs WHERE status='${STATUS_COMPLETED}';") catch { _ => "0" })
+    let failed = parse_u64(l.db.query_text("SELECT COUNT(*) FROM jobs WHERE status='${STATUS_FAILED}';") catch { _ => "0" })
+    let unk = parse_u64(l.db.query_text("SELECT COUNT(*) FROM jobs WHERE status='${STATUS_OUTCOME_UNKNOWN}';") catch { _ => "0" })
+    JobCounts {
+        total,
+        queued,
+        running,
+        completed,
+        failed,
+        outcome_unknown: unk,
+    }
+}
+
+pub struct LoopCounts {
+    pub total: u64,
+    pub running: u64,
+    pub completed: u64,
+    pub failed: u64,
+}
+
+/// Read aggregate autonomous loop status counts from schema-37 `loops` table.
+pub fn loop_summary_counts(l: kubona_ledger.Ledger) -> LoopCounts needs { kubona_sqlite.SqlSys } fails { JobError } {
+    ensure_job_schema(l)?
+    let total = parse_u64(l.db.query_text("SELECT COUNT(*) FROM loops;") catch { _ => "0" })
+    let running = parse_u64(l.db.query_text("SELECT COUNT(*) FROM loops WHERE status='running';") catch { _ => "0" })
+    let completed = parse_u64(l.db.query_text("SELECT COUNT(*) FROM loops WHERE status='completed';") catch { _ => "0" })
+    let failed = parse_u64(l.db.query_text("SELECT COUNT(*) FROM loops WHERE status='failed';") catch { _ => "0" })
+    LoopCounts { total, running, completed, failed }
+}
+
+/// List sessions as a JSON array using SQLite's native `json_group_array` / `json_object`.
+pub fn list_sessions_json(l: kubona_ledger.Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } fails { JobError } {
+    ensure_job_schema(l)?
+    let cap = if limit == 0 || limit > 200 { 100 } else { limit }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'title', COALESCE(title,''), 'tenant_id', tenant_id, 'status', COALESCE(status,'active'))), '[]') FROM (SELECT id, title, tenant_id, status FROM sessions ORDER BY created_at DESC LIMIT ${cap});"
+    l.db.query_text(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail JobError.SqlFailed { code },
+        _ => "[]",
+    }
+}
+
+pub struct QecSummary {
+    pub total: u64,
+    pub null_metric_runs: u64,
+    pub shot_runs: u64,
+}
+
+/// Summarize `qec_runs` preserving schema-36/37 NULL-metric vs shot-based accounting.
+pub fn qec_summary_counts(l: kubona_ledger.Ledger) -> QecSummary needs { kubona_sqlite.SqlSys } {
+    let total = parse_u64(l.db.query_text("SELECT COUNT(*) FROM qec_runs;") catch { _ => "0" })
+    let nulls = parse_u64(l.db.query_text("SELECT COUNT(*) FROM qec_runs WHERE logical_error_rate IS NULL;") catch { _ => "0" })
+    let shots = parse_u64(l.db.query_text("SELECT COUNT(*) FROM qec_runs WHERE logical_error_rate IS NOT NULL;") catch { _ => "0" })
+    QecSummary { total, null_metric_runs: nulls, shot_runs: shots }
+}

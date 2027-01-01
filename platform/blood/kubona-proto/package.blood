@@ -1,0 +1,10 @@
+/// Generated protobuf & gRPC definitions from `platform/bridge/proto/kubona.proto`.
+/// Regenerate via `scripts/blood-gen-proto.sh`. Pure safe Blood (`caps: []`).
+Package {
+    name: "kubona_proto"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "proto", source: .Blood },
+    ]
+}

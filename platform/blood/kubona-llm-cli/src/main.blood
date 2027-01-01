@@ -1,0 +1,37 @@
+namespace kubona_llm_cli
+
+fn say(s: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out("${s}\n") catch { _ => () }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, http.ClientFetch(http.ClientFetchConfig.default()) } {
+        let cfg = kubona_llm.CloudConfig {
+            base_url: std.sys.Env.var("OPENCODE_BASE_URL") ?? "https://opencode.ai/inference/go/openai/v1",
+            model: std.sys.Env.var("OPENCODE_MODEL") ?? "deepseek-v4.1-flash",
+            api_key: std.sys.Env.var("OPENCODE_API_KEY") ?? "",
+            session_id: "ses_kubona_blood_cli",
+        }
+        let res = kubona_llm.chat_complete(
+            cfg,
+            "Respond with ONLY a single compact valid JSON object matching kubona.chemistry.problem/v1, no markdown fences, no commentary.",
+            "Emit a kubona.chemistry.problem/v1 JSON with exact keys: schema='kubona.chemistry.problem/v1', system={formula:'H2', charge:0, spin:0, geometry:{format:'named', data:'H2', units:'angstrom', bond_distance_angstrom:0.735}}, method={driver:'fci', basis:'sto-3g'}.",
+            320
+        ) catch {
+            kubona_llm.LlmError.MissingApiKey => { say("FAIL OPENCODE_API_KEY missing"); return 1u8 },
+            kubona_llm.LlmError.HttpStatus { status, body } => { say("FAIL HTTP ${status}: ${body}"); return 2u8 },
+            _ => { say("FAIL cloud LLM request"); return 3u8 },
+        }
+        let clean = kubona_llm.extract_json_object(res.content)
+        let list_cost = kubona_llm.estimate_list_cost_usd(res.prompt_tokens, res.completion_tokens)
+        say("model=${res.served_model} latency=${res.latency_ms}ms tokens=${res.prompt_tokens}+${res.completion_tokens} list_cost_usd=${list_cost}")
+        say("json=${clean}")
+        let out_path = std.sys.Env.var("KUBONA_LLM_OUT_PATH") ?? ""
+        if out_path.len() > 0 {
+            let _ = std.sys.write_text(out_path, clean) catch { _ => () }
+        }
+        let parsed = std.json.Value.parse(clean) catch { _ => return 4u8 }
+        let sch = (parsed.get("schema") catch { _ => return 4u8 }).as_str() ?? ""
+        if sch == "kubona.chemistry.problem/v1" { 0u8 } else { 5u8 }
+    }
+}

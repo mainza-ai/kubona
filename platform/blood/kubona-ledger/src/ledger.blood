@@ -1,0 +1,178 @@
+/// Kubona Schema-37 Single-Writer SQLite Ledger over `kubona_sqlite` + `flock(<db>.lock)`.
+/// Preserves full bidirectional compatibility with Go `platform/core/pkg/ledger`:
+///   - `auto_vacuum=INCREMENTAL`, `journal_mode=WAL`, `foreign_keys=ON`
+///   - `ledger_events` hash-chained append & tamper check
+///   - `transparency_leaves` Merkle leaf persistence
+///   - Schema-36/37 nullable `qec_runs` LER/CI metrics (non-shot proofs store SQL NULL, never 0)
+namespace kubona_ledger
+
+const ZERO_HASH: str = "0000000000000000000000000000000000000000000000000000000000000000"
+
+pub enum LedgerError {
+    Locked,
+    SqlFailed { code: i32 },
+    CanonicalFailed,
+}
+
+pub struct Ledger {
+    pub db: kubona_sqlite.Database,
+    pub lock: kubona_sqlite.LockGuard,
+    pub db_path: str,
+}
+
+pub struct AppendReceipt {
+    pub entry_hash: str,
+    pub prev_hash: str,
+    pub evidence_id: str,
+    pub merkle_leaf: str,
+}
+
+pub struct IntegrityReport {
+    pub sqlite_ok: bool,
+    pub foreign_keys_ok: bool,
+    pub event_count: u64,
+    pub latest_hash: str,
+}
+
+fn sql_escape(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len() + 8)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '\'' {
+            out.push_byte('\'')
+            out.push_byte('\'')
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+fn parse_u64_basic(s: str) -> u64 {
+    let b: [u8] = s.trim()
+    let acc: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c < '0' || c > '9' { break }
+        acc = acc * 10 + (c - '0').to_u64()
+        i += 1
+    }
+    acc
+}
+
+/// Open a Kubona SQLite ledger with exclusive POSIX `flock(<db>.lock)` and ensure core schema tables exist.
+/// Safe on BOTH fresh DBs and existing Go schema-37 DBs (all DDL uses `IF NOT EXISTS`).
+pub fn Ledger.open(db_path: str) -> Ledger needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let lock = kubona_sqlite.LockGuard.acquire("${db_path}.lock") catch {
+        kubona_sqlite.SqlError.LockedByAnotherDaemon => fail LedgerError.Locked,
+        _ => fail LedgerError.SqlFailed { code: -1 },
+    }
+    let db = kubona_sqlite.Database.open(db_path) catch {
+        _ => { lock.release(); fail LedgerError.SqlFailed { code: -2 } }
+    }
+    let pragmas = "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;"
+    let _ = db.exec(pragmas) catch {
+        _ => { db.close(); lock.release(); fail LedgerError.SqlFailed { code: -3 } }
+    }
+    let ddl = "CREATE TABLE IF NOT EXISTS ledger_events (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP, session_id TEXT, tenant_id TEXT NOT NULL DEFAULT 'default', conf_label TEXT NOT NULL DEFAULT '', event_type TEXT, payload TEXT, prev_hash TEXT NOT NULL DEFAULT '', entry_hash TEXT NOT NULL DEFAULT '', signer_pubkey_hex TEXT NOT NULL DEFAULT '', signature_hex TEXT NOT NULL DEFAULT '', hash_version INTEGER NOT NULL DEFAULT 1, signature_domain TEXT NOT NULL DEFAULT 'chain'); CREATE TABLE IF NOT EXISTS transparency_leaves (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL UNIQUE, leaf_hash TEXT NOT NULL, data_hex TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (event_id) REFERENCES ledger_events(id)); CREATE TABLE IF NOT EXISTS qec_runs (run_id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'qec_run', code_name TEXT NOT NULL DEFAULT '', d_kind TEXT NOT NULL DEFAULT '', shots INTEGER NOT NULL DEFAULT 0, logical_error_rate REAL, ci_low REAL, ci_high REAL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);"
+    let _ = db.exec(ddl) catch {
+        _ => { db.close(); lock.release(); fail LedgerError.SqlFailed { code: -4 } }
+    }
+    Ledger { db, lock, db_path: db_path.clone() }
+}
+
+pub fn Ledger.close(l: Ledger) needs { kubona_sqlite.SqlSys } {
+    l.db.close()
+    l.lock.release()
+}
+
+/// Append a hash-chained canonical JSON event and its durable Merkle transparency leaf.
+pub fn Ledger.append_event(
+    l: Ledger,
+    session_id: str,
+    tenant_id: str,
+    event_type: str,
+    payload_json: str
+) -> AppendReceipt needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let canon = kubona_canonical.canonicalize_json(payload_json) catch {
+        _ => fail LedgerError.CanonicalFailed
+    }
+    let ev_id = kubona_canonical.evidence_id(canon) catch {
+        _ => fail LedgerError.CanonicalFailed
+    }
+    let prev_raw = l.db.query_text("SELECT entry_hash FROM ledger_events WHERE entry_hash != '' ORDER BY id DESC LIMIT 1;") catch {
+        _ => ""
+    }
+    let prev_hash = if prev_raw.len() > 0 { prev_raw } else { ZERO_HASH.clone() }
+    let chain_material = "${prev_hash}|${tenant_id}|${session_id}|${event_type}|${canon}"
+    let entry_hash = std.enc.hex_str(std.crypto.sha256(chain_material))
+    let leaf_hash = merkle_leaf_hex(entry_hash)
+
+    let s_sid = sql_escape(session_id)
+    let s_tid = sql_escape(tenant_id)
+    let s_et = sql_escape(event_type)
+    let s_pay = sql_escape(canon)
+    let s_prev = sql_escape(prev_hash)
+    let s_eh = sql_escape(entry_hash)
+    let s_lh = sql_escape(leaf_hash)
+
+    let sql_tx = "BEGIN IMMEDIATE; INSERT INTO ledger_events(session_id, tenant_id, event_type, payload, prev_hash, entry_hash, hash_version, signature_domain) VALUES('${s_sid}','${s_tid}','${s_et}','${s_pay}','${s_prev}','${s_eh}',2,'chain'); INSERT INTO transparency_leaves(event_id, leaf_hash, data_hex, created_at) VALUES(last_insert_rowid(),'${s_lh}','${s_eh}',strftime('%Y-%m-%dT%H:%M:%SZ','now')); COMMIT;"
+    l.db.exec(sql_tx) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -5 },
+    }
+    AppendReceipt {
+        entry_hash,
+        prev_hash,
+        evidence_id: ev_id,
+        merkle_leaf: leaf_hash,
+    }
+}
+
+/// Insert a QEC run preserving schema-36/37 nullable semantics (exact Go `qec_runs` columns):
+/// non-shot proofs store SQL `NULL` for `logical_error_rate`, `ci_low`, `ci_high` — NEVER `0`.
+pub fn Ledger.record_qec_run(
+    l: Ledger,
+    run_id: str,
+    session_id: str,
+    kind: str,
+    code_name: str,
+    d_kind: str,
+    ler: Option<f64>,
+    ci_low: Option<f64>,
+    ci_high: Option<f64>,
+    shots: u64
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let s_ler = match ler { .Some(v) => "${v}", .None => "NULL" }
+    let s_lo = match ci_low { .Some(v) => "${v}", .None => "NULL" }
+    let s_hi = match ci_high { .Some(v) => "${v}", .None => "NULL" }
+    let sql = "INSERT INTO qec_runs(run_id, session_id, kind, code_name, d_kind, shots, logical_error_rate, ci_low, ci_high) VALUES('${sql_escape(run_id)}','${sql_escape(session_id)}','${sql_escape(kind)}','${sql_escape(code_name)}','${sql_escape(d_kind)}',${shots},${s_ler},${s_lo},${s_hi});"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -6 },
+    }
+}
+
+pub fn Ledger.verify_integrity(l: Ledger) -> IntegrityReport needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let ic = l.db.query_text("PRAGMA integrity_check;") catch { _ => fail LedgerError.SqlFailed { code: -7 } }
+    let fk = l.db.query_text("PRAGMA foreign_key_check;") catch { _ => fail LedgerError.SqlFailed { code: -8 } }
+    let cnt_s = l.db.query_text("SELECT COUNT(*) FROM ledger_events;") catch { _ => "0" }
+    let latest = l.db.query_text("SELECT entry_hash FROM ledger_events WHERE entry_hash != '' ORDER BY id DESC LIMIT 1;") catch { _ => "" }
+    IntegrityReport {
+        sqlite_ok: ic == "ok",
+        foreign_keys_ok: fk.len() == 0,
+        event_count: parse_u64_basic(cnt_s),
+        latest_hash: latest,
+    }
+}
+
+pub fn Ledger.backup_vacuum_into(l: Ledger, dst_path: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    l.db.exec("VACUUM INTO '${sql_escape(dst_path)}';") catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -9 },
+    }
+}

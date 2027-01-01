@@ -1,0 +1,48 @@
+/// Kubona Post-Quantum Cryptographic Facade (AWS-LC v5.19.0-1).
+/// Single approved cryptographic entry point for Blood packages under `CRYPTO_POLICY.md`.
+namespace kubona_crypto
+
+pub const TLS_GROUP_X25519_MLKEM768: i32 = 0x11ec
+
+pub extern service PqcSys {
+    fn x25519(priv32: [u8], peer32: [u8], mut shared_out: [u8], mut pub_out: [u8]) -> i32 = "kubona_pqc_x25519"
+    fn hkdf_sha384(secret: [u8], salt: [u8], info: [u8], mut out: [u8]) -> i32 = "kubona_pqc_hkdf_sha384"
+    fn aes256_gcm_seal(key: [u8], nonce: [u8], aad: [u8], pt: [u8], mut ct_out: [u8], mut ct_len: u64) -> i32 = "kubona_pqc_aes256_gcm_seal"
+    fn aes256_gcm_open(key: [u8], nonce: [u8], aad: [u8], ct: [u8], mut pt_out: [u8], mut pt_len: u64) -> i32 = "kubona_pqc_aes256_gcm_open"
+    fn mlkem768_decaps_from_seed(seed64: [u8], ct: [u8], mut pk_out: [u8], mut ss_out: [u8]) -> i32 = "kubona_pqc_mlkem768_decaps_from_seed"
+    fn mldsa65_sign(seed32: [u8], msg: [u8], mut pk_out: [u8], mut sig_out: [u8]) -> i32 = "kubona_pqc_mldsa65_sign"
+    fn mldsa65_verify(pk: [u8], msg: [u8], sig: [u8]) -> i32 = "kubona_pqc_mldsa65_verify"
+    fn tls13_hybrid_self_test() -> i32 = "kubona_pqc_tls13_hybrid_self_test"
+}
+
+pub enum CryptoError {
+    KeyExchangeFailed,
+    KdfFailed,
+    AeadFailed,
+    SignatureFailed,
+    VerificationFailed,
+    InvalidVector,
+}
+
+/// Kubona domain-separated SHA-384 signature message (`kubona-signature-v1:<domain>\0<payload>`).
+pub fn domain_sig_message(domain: str, payload: [u8]) -> Vec<u8> {
+    let inner = std.bytes.Bytes.new()
+    inner.push_str("kubona-signature-v1:${domain}")
+    inner.push_byte(0u8)
+    inner.push_bytes(payload)
+    let sum = std.crypto.sha384(inner.view_of())
+
+    let outer = std.bytes.Bytes.new()
+    outer.push_str(domain)
+    outer.push_byte(0u8)
+    outer.push_bytes(sum)
+    outer.into_vec()
+}
+
+pub fn mldsa65_verify_raw(pk: [u8], msg: [u8], sig: [u8]) -> bool needs { PqcSys } {
+    PqcSys.mldsa65_verify(pk, msg, sig) == 0
+}
+
+pub fn verify_tls13_hybrid_group() -> bool needs { PqcSys } {
+    PqcSys.tls13_hybrid_self_test() == TLS_GROUP_X25519_MLKEM768
+}

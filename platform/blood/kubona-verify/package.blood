@@ -1,0 +1,10 @@
+/// Formal verification models for Kubona's critical governance and safety invariants
+/// using Blood's exhaustive model checker (`pkg/verify`).
+Package {
+    name: "kubona_verify"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "verify", source: .Blood },
+    ]
+}

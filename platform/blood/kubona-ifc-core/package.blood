@@ -1,0 +1,9 @@
+/// Kubona Information-Flow Control (IFC) reader-set confidentiality lattice.
+/// Pure safe Blood replacement for `platform/crates/ifc-core` (Phase 1),
+/// supporting both direct workspace import and trap-contained `--emit cdylib`.
+Package {
+    name: "kubona_ifc_core"
+    src: "src"
+    caps: []
+    deps: []
+}

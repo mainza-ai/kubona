@@ -1,0 +1,76 @@
+# Opt-in Native Blood Control-Plane Overlay (`kubonad-blood`).
+#
+# Topology:
+#   kubonad-blood 127.0.0.1:8082 -> :8080  (Blood v0.0.29 native control plane)
+#   bridge        unix:///run/kubona/bridge.sock <- shared 0600 UDS volume
+#
+# Runs side-by-side with `compose.prod.yml` for dual-rail shadow verification,
+# sharing the private Python scientific bridge (`bridge-sock`) while keeping a
+# dedicated SQLite state volume (`blood-state`) so the Go and Blood daemons
+# never contend on the same single-writer `flock(<db>.lock)`. For full cutover
+# (stopping Go `kubonad`), mount `kubona-state:/home/kubona/.kubona` directly
+# (bidirectional schema-37 handoff verified by TestGoBloodSchema37BidirectionalHandoff).
+#
+# Up:
+#   docker compose --env-file .env \
+#     -f platform/docker/compose.prod.yml \
+#     -f platform/docker/compose.blood.yml up --build -d kubonad-blood bridge
+
+services:
+  kubonad-blood:
+    image: kubona/kubonad-blood:prod
+    build:
+      context: ../..
+      dockerfile: platform/docker/Dockerfile.kubonad-blood
+      args:
+        VERSION: ${KUBONA_VERSION:-0.4.0}
+        COMMIT: ${KUBONA_COMMIT:-unknown}
+        BUILT_AT: ${KUBONA_BUILT_AT:-unknown}
+    user: "1000:1000"
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    ports:
+      - "127.0.0.1:${KUBONA_BLOOD_PORT:-8082}:8080"
+    environment:
+      BLOOD_RT_SCRUB: "1"
+      KUBONA_BLOOD_BIND: "0.0.0.0"
+      KUBONA_BLOOD_PORT: "8080"
+      KUBONA_BLOOD_DB: /home/kubona/.kubona/kubona.db
+      KUBONA_CONTRACTS_DIR: /contracts
+      KUBONA_API_TOKEN: ${KUBONA_API_TOKEN:-}
+      KUBONA_BRIDGE_SOCKET: /run/kubona/bridge.sock
+      KUBONA_BRIDGE_TOKEN: ${KUBONA_BRIDGE_TOKEN:-${KUBONA_API_TOKEN:-}}
+      OPENCODE_BASE_URL: ${OPENCODE_BASE_URL:-https://opencode.ai/inference/go/openai/v1}
+      OPENCODE_MODEL: ${OPENCODE_MODEL:-deepseek-v4.1-flash}
+      OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
+    volumes:
+      - bridge-sock:/run/kubona
+      - blood-state:/home/kubona/.kubona
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    depends_on:
+      bridge:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '${KUBONA_BLOOD_CPUS:-1.0}'
+          memory: ${KUBONA_BLOOD_MEMORY:-512M}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  blood-state:

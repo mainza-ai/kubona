@@ -1,0 +1,9 @@
+/// Strict deterministic JSON serializer matching Kubona's cross-language
+/// `evidence_id` / Merkle leaf contract (`platform/contracts/evidence-vectors.json`).
+/// Pure safe Blood (`caps: []`, zero FFI).
+Package {
+    name: "kubona_canonical"
+    src: "src"
+    caps: []
+    deps: []
+}

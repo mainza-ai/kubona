@@ -1,0 +1,18 @@
+/// Kubona Native Blood MCP Gateway (Phase 2).
+/// Exposes capability-scoped, JSON-Schema-validated scientific and governance tools
+/// over MCP stdio (`pkg/mcp` + `pkg/mcp.stdio`) powered directly by Kubona's Blood cores.
+Package {
+    name: "kubona_mcp"
+    src: "src"
+    entry: "kubona_mcp.main"
+    caps: [.Env, .Fs, .Random, .Stdio]
+    deps: [
+        Dep { name: "mcp", source: .Blood },
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] },
+        Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_ifc_core" },
+        Dep { name: "kubona_qir_core" },
+        Dep { name: "kubona_bioalign_core" },
+        Dep { name: "kubona_crypto", allow_ffi: true, caps: [.Fs, .Random] },
+    ]
+}

@@ -23,6 +23,12 @@ scratch/
 # Rust build artifacts
 target/
 
+# Blood build & compiler store artifacts (package.lock IS tracked)
+platform/blood/target/
+platform/blood/.blood/
+platform/blood/**/.blood/
+platform/blood/bin/
+
 # Database and runtime logs
 *.db
 *.db-shm

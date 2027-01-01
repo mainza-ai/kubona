@@ -1,0 +1,173 @@
+/// Generic information-flow control over reader-set confidentiality labels.
+/// Exact semantic parity with `platform/crates/ifc-core/src/lib.rs` (including
+/// T-14 empty-reader-set asymmetry and cross-universe fail-closed gating).
+namespace kubona_ifc_core
+
+fn str_cmp(a: str, b: str) -> i32 {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    let i: u64 = 0
+    while i < n {
+        if ab[i] < bb[i] { return -1 }
+        if ab[i] > bb[i] { return 1 }
+        i += 1
+    }
+    if ab.len() < bb.len() { -1 } else if ab.len() > bb.len() { 1 } else { 0 }
+}
+
+/// Canonical sorted deduplicated set of principal identifiers.
+pub struct PrincipalSet {
+    pub items: Vec<str>,
+}
+
+pub fn PrincipalSet.empty() -> PrincipalSet {
+    PrincipalSet { items: [] }
+}
+
+pub fn PrincipalSet.from_slice(names: [str]) -> PrincipalSet {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < names.len() {
+        let name = names[i].clone()
+        let pos: u64 = 0
+        let dup = false
+        while pos < out.len() {
+            let c = str_cmp(out[pos], name)
+            if c == 0 { dup = true; break }
+            if c > 0 { break }
+            pos += 1
+        }
+        if !dup {
+            let next: Vec<str> = []
+            let k: u64 = 0
+            while k < pos {
+                next.push(out[k].clone())
+                k += 1
+            }
+            next.push(move name)
+            while k < out.len() {
+                next.push(out[k].clone())
+                k += 1
+            }
+            out = move next
+        }
+        i += 1
+    }
+    PrincipalSet { items: move out }
+}
+
+pub fn PrincipalSet.contains(s: PrincipalSet, name: str) -> bool {
+    let lo: u64 = 0
+    let hi: u64 = s.items.len()
+    while lo < hi {
+        let mid = lo + ((hi - lo) / 2)
+        let c = str_cmp(s.items[mid], name)
+        if c == 0 { return true }
+        if c < 0 { lo = mid + 1 } else { hi = mid }
+    }
+    false
+}
+
+pub fn PrincipalSet.is_subset_of(sub: PrincipalSet, sup: PrincipalSet) -> bool {
+    let i: u64 = 0
+    while i < sub.items.len() {
+        if !sup.contains(sub.items[i]) { return false }
+        i += 1
+    }
+    true
+}
+
+pub fn PrincipalSet.intersect(a: PrincipalSet, b: PrincipalSet) -> PrincipalSet {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < a.items.len() {
+        if b.contains(a.items[i]) {
+            out.push(a.items[i].clone())
+        }
+        i += 1
+    }
+    PrincipalSet { items: move out }
+}
+
+pub fn PrincipalSet.equals(a: PrincipalSet, b: PrincipalSet) -> bool {
+    if a.items.len() != b.items.len() { return false }
+    let i: u64 = 0
+    while i < a.items.len() {
+        if a.items[i] != b.items[i] { return false }
+        i += 1
+    }
+    true
+}
+
+pub enum ReaderSet {
+    Everyone,
+    Only(PrincipalSet),
+}
+
+pub fn ReaderSet.equals(a: ReaderSet, b: ReaderSet) -> bool {
+    match a {
+        .Everyone => b is .Everyone,
+        .Only(sa) => match b {
+            .Everyone => false,
+            .Only(sb) => sa.equals(sb),
+        },
+    }
+}
+
+pub fn ReaderSet.can_flow_to(src: ReaderSet, dst: ReaderSet) -> bool {
+    match src {
+        .Everyone => true,
+        .Only(s) => match dst {
+            .Everyone => false,
+            .Only(d) => d.is_subset_of(s),
+        },
+    }
+}
+
+pub fn ReaderSet.join(a: ReaderSet, b: ReaderSet) -> ReaderSet {
+    match a {
+        .Everyone => match b {
+            .Everyone => .Everyone,
+            .Only(sb) => .Only(PrincipalSet.from_slice(sb.items.view_of())),
+        },
+        .Only(sa) => match b {
+            .Everyone => .Only(PrincipalSet.from_slice(sa.items.view_of())),
+            .Only(sb) => .Only(sa.intersect(sb)),
+        },
+    }
+}
+
+pub struct ConfidentialityLabel {
+    pub universe: str,
+    pub readers: ReaderSet,
+}
+
+pub fn ConfidentialityLabel.public(universe: str) -> ConfidentialityLabel {
+    ConfidentialityLabel { universe: universe.clone(), readers: .Everyone }
+}
+
+pub fn ConfidentialityLabel.restricted(universe: str, move readers: PrincipalSet) -> ConfidentialityLabel {
+    ConfidentialityLabel { universe: universe.clone(), readers: .Only(move readers) }
+}
+
+pub fn ConfidentialityLabel.equals(a: ConfidentialityLabel, b: ConfidentialityLabel) -> bool {
+    a.universe == b.universe && a.readers.equals(b.readers)
+}
+
+pub fn ConfidentialityLabel.can_flow_to(src: ConfidentialityLabel, dst: ConfidentialityLabel) -> bool {
+    if src.universe != dst.universe {
+        return false
+    }
+    src.readers.can_flow_to(dst.readers)
+}
+
+pub fn ConfidentialityLabel.join(a: ConfidentialityLabel, b: ConfidentialityLabel) -> Option<ConfidentialityLabel> {
+    if a.universe != b.universe {
+        return .None
+    }
+    .Some(ConfidentialityLabel {
+        universe: a.universe.clone(),
+        readers: a.readers.join(b.readers),
+    })
+}

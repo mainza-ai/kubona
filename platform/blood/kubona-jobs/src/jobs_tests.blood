@@ -1,0 +1,66 @@
+namespace kubona_jobs
+
+test "Job state machine enforces fail-closed transitions" {
+    assert is_valid_transition(STATUS_QUEUED, STATUS_RUNNING)
+    assert is_valid_transition(STATUS_QUEUED, STATUS_CANCELLED)
+    assert !is_valid_transition(STATUS_QUEUED, STATUS_COMPLETED)
+    assert is_valid_transition(STATUS_RUNNING, STATUS_COMPLETED)
+    assert is_valid_transition(STATUS_RUNNING, STATUS_FAILED)
+    assert is_valid_transition(STATUS_RUNNING, STATUS_OUTCOME_UNKNOWN)
+    assert is_valid_transition(STATUS_OUTCOME_UNKNOWN, STATUS_COMPLETED)
+    assert is_valid_transition(STATUS_OUTCOME_UNKNOWN, STATUS_FAILED)
+    assert !is_valid_transition(STATUS_COMPLETED, STATUS_RUNNING)
+    assert !is_valid_transition(STATUS_FAILED, STATUS_QUEUED)
+}
+
+test "Durable schema-37 job lifecycle, loops checkpoint, and jobs_outcome_unknown_nodelete trigger" {
+    provide { std.sys.Host, kubona_sqlite.SqlSys } {
+        let dir = "/tmp/kubona_jobs_unit_test"
+        let _ = std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        let db_path = "${dir}/jobs.db"
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+
+        let l = kubona_ledger.Ledger.open(db_path) catch { _ => { assert false; return } }
+
+        // 1. Enqueue -> Running -> Completed
+        let rec = enqueue_job(l, "job-1", "sess-jobs-1", "lab-a", "classical_anchor", "{\"molecule\":\"H2\"}", "kubona-blood", "req-1") catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert rec.status == STATUS_QUEUED
+        let _ = transition_job(l, "job-1", STATUS_RUNNING, "") catch { _ => { l.close(); assert false; return } }
+        let _ = transition_job(l, "job-1", STATUS_COMPLETED, "{\"energy\":-1.1373}") catch { _ => { l.close(); assert false; return } }
+
+        // Terminal -> Running must fail closed
+        let bad = try transition_job(l, "job-1", STATUS_RUNNING, "")
+        assert bad is .Err(.InvalidTransition { .. })
+
+        // 2. Outcome-unknown job cannot be deleted (trigger enforced)
+        let _ = enqueue_job(l, "job-unk", "sess-jobs-1", "lab-a", "hardware_qpu", "{\"shots\":1024}", "kubona-blood", "req-2") catch {
+            _ => { l.close(); assert false; return }
+        }
+        let _ = transition_job(l, "job-unk", STATUS_RUNNING, "") catch { _ => { l.close(); assert false; return } }
+        let _ = transition_job(l, "job-unk", STATUS_OUTCOME_UNKNOWN, "{\"reason\":\"network_timeout\"}") catch { _ => { l.close(); assert false; return } }
+        let del = try l.db.exec("DELETE FROM jobs WHERE id='job-unk';")
+        assert del is .Err(_)
+
+        // 3. Autonomous research loop checkpoint upsert
+        let _ = record_loop_checkpoint(l, "loop-1", "sess-jobs-1", "lab-a", "running", 1, 5, false) catch {
+            _ => { l.close(); assert false; return }
+        }
+        let _ = record_loop_checkpoint(l, "loop-1", "sess-jobs-1", "lab-a", "completed", 2, 5, false) catch {
+            _ => { l.close(); assert false; return }
+        }
+
+        let counts = job_summary_counts(l) catch { _ => { l.close(); assert false; return } }
+        assert counts.total == 2 && counts.completed == 1 && counts.outcome_unknown == 1
+
+        let rep = l.verify_integrity() catch { _ => { l.close(); assert false; return } }
+        assert rep.sqlite_ok && rep.foreign_keys_ok
+
+        l.close()
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-wal") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-shm") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}.lock") catch { _ => () }
+    }
+}

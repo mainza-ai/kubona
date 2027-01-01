@@ -1,0 +1,1057 @@
+/// Core protein structural alignment engines (exact parity with `platform/crates/bioalign-core/src/dp.rs`):
+///   - Rigid TM-align-style iterative Kabsch + free-end Needleman-Wunsch DP
+///   - Circular permutation (2M doubled-target cyclic DP + non-overlapping extraction)
+///   - Flexible multi-domain hinge-peeling alignment + 2-domain hinge fallback
+///   - Local 3D active-site / catalytic-motif geometric triplet matching
+namespace kubona_bioalign_core
+
+pub struct FlexibleDomain {
+    pub domain_index: u64,
+    pub pairs: Vec<IndexPair>,
+    pub tm_score_query_contribution: f64,
+    pub local_tm_score: f64,
+    pub rmsd: f64,
+    pub rotation: Mat3,
+    pub translation: Vec3,
+    pub query_start: u64,
+    pub query_end: u64,
+    pub target_start: u64,
+    pub target_end: u64,
+}
+
+@derive(Copy)
+pub struct HingePoint {
+    pub dom_a: u64,
+    pub dom_b: u64,
+    pub query_residue_index: u64,
+    pub target_residue_index: u64,
+    pub rotation_angle_deg: f64,
+}
+
+pub struct PairAlignment {
+    pub tm_score_query: f64,
+    pub tm_score_target: f64,
+    pub rmsd: f64,
+    pub lddt_ca: f64,
+    pub dali_contact_score: f64,
+    pub empirical_z: f64,
+    pub empirical_percentile: f64,
+    pub aligned: u64,
+    pub rotation: Mat3,
+    pub translation: Vec3,
+    pub pairs: Vec<IndexPair>,
+    pub iterations: u64,
+    pub alignment_mode_used: str,
+    pub has_cut_point: bool,
+    pub permutation_cut_point: u64,
+    pub domains: Vec<FlexibleDomain>,
+    pub hinges: Vec<HingePoint>,
+}
+
+pub struct LocalMotifMatch {
+    pub pairs: Vec<IndexPair>,
+    pub motif_rmsd: f64,
+    pub rotation: Mat3,
+    pub translation: Vec3,
+    pub matched_residue_types: str,
+    pub core_triad_pairs: Vec<IndexPair>,
+}
+
+@derive(Copy)
+struct PairScore { tm_q: f64, tm_t: f64, rmsd: f64 }
+
+@derive(Copy)
+struct SeedCand { dist: f64, qi: u64, ti: u64 }
+
+fn abs_diff_u64(a: u64, b: u64) -> u64 {
+    if a > b { a - b } else { b - a }
+}
+
+fn pairs_equal(a: [IndexPair], b: [IndexPair]) -> bool {
+    if a.len() != b.len() { return false }
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i].q != b[i].q || a[i].t != b[i].t { return false }
+        i += 1
+    }
+    true
+}
+
+fn clone_pairs(src: [IndexPair]) -> Vec<IndexPair> {
+    let out: Vec<IndexPair> = []
+    let i: u64 = 0
+    while i < src.len() { out.push(src[i]); i += 1 }
+    out
+}
+
+fn sort_pairs_by_q(mut pairs: Vec<IndexPair>) {
+    let i: u64 = 1
+    while i < pairs.len() {
+        let cur = pairs[i]
+        let j = i
+        while j > 0 && pairs[j - 1].q > cur.q {
+            pairs[j] = pairs[j - 1]
+            j -= 1
+        }
+        pairs[j] = cur
+        i += 1
+    }
+}
+
+/// Free-end-gap Needleman-Wunsch on a flat row-major (n x m) similarity matrix.
+fn dp_align(sim: [f64], n: u64, m: u64, gap_penalty: f64) -> Vec<IndexPair> {
+    if n == 0 || m == 0 { return [] }
+    let cols = m + 1
+    let total = (n + 1) * cols
+    let dp: Vec<f64> = []
+    let trace: Vec<u8> = []
+    let z: u64 = 0
+    while z < total { dp.push(0.0); trace.push(0u8); z += 1 }
+
+    let i: u64 = 1
+    while i <= n {
+        let row_off = i * cols
+        let prev_off = (i - 1) * cols
+        let sim_off = (i - 1) * m
+        let j: u64 = 1
+        while j <= m {
+            let m_score = dp[prev_off + j - 1] + sim[sim_off + j - 1]
+            let up_score = dp[prev_off + j] + gap_penalty
+            let left_score = dp[row_off + j - 1] + gap_penalty
+            if m_score >= up_score && m_score >= left_score {
+                dp[row_off + j] = m_score
+                trace[row_off + j] = 0u8
+            } else if up_score >= left_score {
+                dp[row_off + j] = up_score
+                trace[row_off + j] = 1u8
+            } else {
+                dp[row_off + j] = left_score
+                trace[row_off + j] = 2u8
+            }
+            j += 1
+        }
+        i += 1
+    }
+
+    let best_i: u64 = 0
+    let best_j: u64 = 0
+    let best_score: f64 = 0.0
+    i = 1
+    while i <= n {
+        let val = dp[i * cols + m]
+        if val > best_score { best_score = val; best_i = i; best_j = m }
+        i += 1
+    }
+    let j: u64 = 1
+    while j <= m {
+        let val = dp[n * cols + j]
+        if val > best_score { best_score = val; best_i = n; best_j = j }
+        j += 1
+    }
+    if best_score <= 0.0 { return [] }
+
+    let rev: Vec<IndexPair> = []
+    let ci = best_i
+    let cj = best_j
+    while ci > 0 && cj > 0 {
+        let tr = trace[ci * cols + cj]
+        if tr == 0u8 {
+            rev.push(IndexPair { q: ci - 1, t: cj - 1 })
+            ci -= 1
+            cj -= 1
+        } else if tr == 1u8 {
+            ci -= 1
+        } else {
+            cj -= 1
+        }
+    }
+    let out: Vec<IndexPair> = []
+    let k = rev.len()
+    while k > 0 {
+        k -= 1
+        out.push(rev[k])
+    }
+    out
+}
+
+fn descriptor_seeds(q: [Vec3], t: [Vec3], max_seeds: u64, window: u64) -> Vec<IndexPair> {
+    let n = q.len()
+    let m = t.len()
+    let w = if window < 2 { 2 } else if window > 5 { 5 } else { window }
+    if n < w + 1 || m < w + 1 { return [IndexPair { q: 0, t: 0 }] }
+    let nq = n - w
+    let nt = m - w
+    let dim = w - 1
+
+    let q_sig: Vec<f64> = []
+    let i: u64 = 0
+    while i < nq {
+        let k: u64 = 2
+        while k <= w { q_sig.push(v_dist(q[i + k], q[i])); k += 1 }
+        i += 1
+    }
+    let t_sig: Vec<f64> = []
+    let j: u64 = 0
+    while j < nt {
+        let k: u64 = 2
+        while k <= w { t_sig.push(v_dist(t[j + k], t[j])); k += 1 }
+        j += 1
+    }
+
+    let q_step = if nq / 250 > 1 { nq / 250 } else { 1 }
+    let t_step = if nt / 250 > 1 { nt / 250 } else { 1 }
+    let dim_f = dim.to_f64()
+
+    // Maintain top bounded pool of best candidates (top max_seeds * 8) via insertion
+    let pool_cap = max_seeds * 12 + 32
+    let top: Vec<SeedCand> = []
+    let qi: u64 = 0
+    while qi < nq {
+        let ti: u64 = 0
+        while ti < nt {
+            let sum: f64 = 0.0
+            let k: u64 = 0
+            while k < dim {
+                sum += std.f64.abs(q_sig[qi * dim + k] - t_sig[ti * dim + k])
+                k += 1
+            }
+            let d = sum / dim_f
+            if top.len() < pool_cap || d < top[top.len() - 1].dist {
+                let cand = SeedCand { dist: d, qi, ti }
+                if top.len() < pool_cap { top.push(cand) } else { top[top.len() - 1] = cand }
+                let pos = top.len() - 1
+                while pos > 0 {
+                    let prev = top[pos - 1]
+                    let better = cand.dist < prev.dist
+                        || (cand.dist == prev.dist && (cand.qi < prev.qi || (cand.qi == prev.qi && cand.ti < prev.ti)))
+                    if better {
+                        top[pos] = prev
+                        top[pos - 1] = cand
+                        pos -= 1
+                    } else {
+                        break
+                    }
+                }
+            }
+            ti += t_step
+        }
+        qi += q_step
+    }
+
+    let seeds: Vec<IndexPair> = []
+    let ci: u64 = 0
+    while ci < top.len() && seeds.len() < max_seeds {
+        let a = top[ci].qi
+        let b = top[ci].ti
+        let near = false
+        let si: u64 = 0
+        while si < seeds.len() {
+            if abs_diff_u64(seeds[si].q, a) <= 2 && abs_diff_u64(seeds[si].t, b) <= 2 {
+                near = true
+                break
+            }
+            si += 1
+        }
+        if !near { seeds.push(IndexPair { q: a, t: b }) }
+        ci += 1
+    }
+    if seeds.len() == 0 { seeds.push(IndexPair { q: 0, t: 0 }) }
+    seeds
+}
+
+fn score_pairs(q: [Vec3], t: [Vec3], pairs: [IndexPair], r: Mat3, tv: Vec3, n_norm: u64, m_norm: u64) -> PairScore {
+    if pairs.len() == 0 { return PairScore { tm_q: 0.0, tm_t: 0.0, rmsd: 0.0 } }
+    let d0_q = tm_d0(n_norm)
+    let d0_t = tm_d0(m_norm)
+    let d0_q_sq = d0_q * d0_q
+    let d0_t_sq = d0_t * d0_t
+    let sum_q: f64 = 0.0
+    let sum_t: f64 = 0.0
+    let sum_d2: f64 = 0.0
+    let i: u64 = 0
+    while i < pairs.len() {
+        let fitted = apply_rt(t[pairs[i].t], r, tv)
+        let d2 = v_dist_sq(fitted, q[pairs[i].q])
+        sum_q += 1.0 / (1.0 + d2 / d0_q_sq)
+        sum_t += 1.0 / (1.0 + d2 / d0_t_sq)
+        sum_d2 += d2
+        i += 1
+    }
+    let nn = if n_norm > 0 { n_norm.to_f64() } else { 1.0 }
+    let mn = if m_norm > 0 { m_norm.to_f64() } else { 1.0 }
+    PairScore {
+        tm_q: sum_q / nn,
+        tm_t: sum_t / mn,
+        rmsd: std.f64.sqrt(sum_d2 / pairs.len().to_f64()),
+    }
+}
+
+fn has_seed(seeds: [IndexPair], a: u64, b: u64) -> bool {
+    let i: u64 = 0
+    while i < seeds.len() {
+        if seeds[i].q == a && seeds[i].t == b { return true }
+        i += 1
+    }
+    false
+}
+
+pub fn align_rigid(
+    q: [Vec3],
+    t: [Vec3],
+    max_seeds: u64,
+    max_iterations: u64,
+    gap_penalty: f64,
+    seed_window: u64,
+    n_norm_in: u64,
+    m_norm_in: u64
+) -> PairAlignment {
+    let n = q.len()
+    let m = t.len()
+    let n_norm = if n_norm_in > 0 { n_norm_in } else { n }
+    let m_norm = if m_norm_in > 0 { m_norm_in } else { m }
+    if n < 3 || m < 3 {
+        return PairAlignment {
+            tm_score_query: 0.0, tm_score_target: 0.0, rmsd: 0.0,
+            lddt_ca: 0.0, dali_contact_score: 0.0, empirical_z: 0.0, empirical_percentile: 0.0,
+            aligned: 0, rotation: eye3(), translation: vec3_zero(), pairs: [],
+            iterations: 0, alignment_mode_used: "rigid", has_cut_point: false,
+            permutation_cut_point: 0, domains: [], hinges: [],
+        }
+    }
+
+    let min_nm = if n < m { n } else { m }
+    let d0_opt = tm_d0(min_nm)
+    let d0_opt_sq = d0_opt * d0_opt
+    let ms = if max_seeds < 1 { 1 } else { max_seeds }
+    let seeds = descriptor_seeds(q, t, ms, seed_window)
+    let an = n / 4
+    let am = m / 4
+    let anchors: [IndexPair; 5] = [
+        IndexPair { q: 0, t: 0 },
+        IndexPair { q: an, t: am },
+        IndexPair { q: n / 2, t: m / 2 },
+        IndexPair { q: an, t: m / 2 },
+        IndexPair { q: n / 2, t: am },
+    ]
+    let ai: u64 = 0
+    while ai < 5 {
+        let ap = anchors[ai]
+        if ap.q + 3 < n && ap.t + 3 < m && !has_seed(seeds.view_of(), ap.q, ap.t) {
+            seeds.push(ap)
+        }
+        ai += 1
+    }
+
+    let sim: Vec<f64> = []
+    let z: u64 = 0
+    while z < n * m { sim.push(0.0); z += 1 }
+    let trans: Vec<Vec3> = []
+    z = 0
+    while z < m { trans.push(vec3_zero()); z += 1 }
+
+    let best_tm_q: f64 = -1.0
+    let best_rmsd: f64 = 1.0e30
+    let best_tm_t: f64 = 0.0
+    let best_r = eye3()
+    let best_t = vec3_zero()
+    let best_pairs: Vec<IndexPair> = []
+    let best_iters: u64 = 0
+
+    let max_it = if max_iterations < 1 { 1 } else if max_iterations > 25 { 25 } else { max_iterations }
+    let si: u64 = 0
+    while si < seeds.len() {
+        let qi_seed = seeds[si].q
+        let ti_seed = seeds[si].t
+        si += 1
+        let rem_q = n - qi_seed
+        let rem_t = m - ti_seed
+        let slen = seed_window
+        if rem_q < slen { slen = rem_q }
+        if rem_t < slen { slen = rem_t }
+        if slen < 3 { slen = 3 }
+        let qs = if qi_seed <= n - slen { qi_seed } else { n - slen }
+        let ts = if ti_seed <= m - slen { ti_seed } else { m - slen }
+
+        let init_k = kabsch(q[qs..qs + slen], t[ts..ts + slen])
+        let r = init_k.r
+        let tv = init_k.t
+        let prev_pairs: Vec<IndexPair> = []
+        let iters: u64 = 0
+
+        let it: u64 = 1
+        while it <= max_it {
+            iters = it
+            let j: u64 = 0
+            while j < m { trans[j] = apply_rt(t[j], r, tv); j += 1 }
+            let i: u64 = 0
+            while i < n {
+                let qi_v = q[i]
+                let row = i * m
+                j = 0
+                while j < m {
+                    let d2 = v_dist_sq(qi_v, trans[j])
+                    sim[row + j] = 1.0 / (1.0 + d2 / d0_opt_sq)
+                    j += 1
+                }
+                i += 1
+            }
+            let pairs = dp_align(sim.view_of(), n, m, gap_penalty)
+            if pairs.len() < 3 { break }
+            if pairs_equal(pairs.view_of(), prev_pairs.view_of()) { break }
+            prev_pairs = move pairs
+            let qb: Vec<Vec3> = []
+            let tb: Vec<Vec3> = []
+            let pi: u64 = 0
+            while pi < prev_pairs.len() {
+                qb.push(q[prev_pairs[pi].q])
+                tb.push(t[prev_pairs[pi].t])
+                pi += 1
+            }
+            let nk = kabsch(qb.view_of(), tb.view_of())
+            r = nk.r
+            tv = nk.t
+            it += 1
+        }
+        if prev_pairs.len() == 0 { continue }
+        let sc = score_pairs(q, t, prev_pairs.view_of(), r, tv, n_norm, m_norm)
+        if sc.tm_q > best_tm_q + 1e-12 || (std.f64.abs(sc.tm_q - best_tm_q) <= 1e-12 && sc.rmsd < best_rmsd - 1e-12) {
+            best_tm_q = sc.tm_q
+            best_tm_t = sc.tm_t
+            best_rmsd = sc.rmsd
+            best_r = r
+            best_t = tv
+            best_pairs = move prev_pairs
+            best_iters = iters
+        }
+    }
+
+    if best_pairs.len() == 0 {
+        let qs = seeds[0].q
+        let ts = seeds[0].t
+        let slen: u64 = 3
+        if n - qs < slen { slen = n - qs }
+        if m - ts < slen { slen = m - ts }
+        let fk = kabsch(q[qs..qs + slen], t[ts..ts + slen])
+        let k: u64 = 0
+        while k < slen { best_pairs.push(IndexPair { q: qs + k, t: ts + k }); k += 1 }
+        let sc = score_pairs(q, t, best_pairs.view_of(), fk.r, fk.t, n_norm, m_norm)
+        best_tm_q = sc.tm_q; best_tm_t = sc.tm_t; best_rmsd = sc.rmsd
+        best_r = fk.r; best_t = fk.t
+    }
+
+    let lddt = compute_lddt_ca(q, t, best_pairs.view_of())
+    let dali = compute_dali_contact_score(q, t, best_pairs.view_of())
+    let cal = empirical_tm_calibration(best_tm_q, n_norm)
+    let aln_len = best_pairs.len()
+    PairAlignment {
+        tm_score_query: best_tm_q,
+        tm_score_target: best_tm_t,
+        rmsd: best_rmsd,
+        lddt_ca: lddt,
+        dali_contact_score: dali,
+        empirical_z: cal.z,
+        empirical_percentile: cal.percentile,
+        aligned: aln_len,
+        rotation: best_r,
+        translation: best_t,
+        pairs: move best_pairs,
+        iterations: best_iters,
+        alignment_mode_used: "rigid",
+        has_cut_point: false,
+        permutation_cut_point: 0,
+        domains: [],
+        hinges: [],
+    }
+}
+
+/// 2M doubled-target circular-permutation alignment.
+pub fn align_circular_permutation(
+    q: [Vec3],
+    t: [Vec3],
+    max_seeds: u64,
+    max_iterations: u64,
+    gap_penalty: f64
+) -> PairAlignment {
+    let n = q.len()
+    let m = t.len()
+    if n < 3 || m < 3 {
+        return align_rigid(q, t, max_seeds, max_iterations, gap_penalty, 4, 0, 0)
+    }
+    let t2: Vec<Vec3> = []
+    let i: u64 = 0
+    while i < m { t2.push(t[i]); i += 1 }
+    i = 0
+    while i < m { t2.push(t[i]); i += 1 }
+
+    let ms = if max_seeds < 20 { 20 } else { max_seeds }
+    let doubled = align_rigid(q, t2.view_of(), ms, max_iterations, gap_penalty, 4, n, m)
+
+    // Deduplicate target residues modulo m (keeping closest pair)
+    let has_t: Vec<bool> = []
+    let best_q: Vec<u64> = []
+    let best_d2: Vec<f64> = []
+    i = 0
+    while i < m { has_t.push(false); best_q.push(0); best_d2.push(1.0e30); i += 1 }
+
+    i = 0
+    while i < doubled.pairs.len() {
+        let qi = doubled.pairs[i].q
+        let ti = doubled.pairs[i].t % m
+        let fitted = apply_rt(t[ti], doubled.rotation, doubled.translation)
+        let d2 = v_dist_sq(fitted, q[qi])
+        if !has_t[ti] || d2 < best_d2[ti] {
+            has_t[ti] = true
+            best_q[ti] = qi
+            best_d2[ti] = d2
+        }
+        i += 1
+    }
+    let pairs: Vec<IndexPair> = []
+    i = 0
+    while i < m {
+        if has_t[i] { pairs.push(IndexPair { q: best_q[i], t: i }) }
+        i += 1
+    }
+    sort_pairs_by_q(mut pairs)
+
+    let r = doubled.rotation
+    let tv = doubled.translation
+    if pairs.len() >= 3 {
+        let qb: Vec<Vec3> = []
+        let tb: Vec<Vec3> = []
+        i = 0
+        while i < pairs.len() { qb.push(q[pairs[i].q]); tb.push(t[pairs[i].t]); i += 1 }
+        let fk = kabsch(qb.view_of(), tb.view_of())
+        r = fk.r; tv = fk.t
+    }
+    let sc = score_pairs(q, t, pairs.view_of(), r, tv, n, m)
+
+    let has_cut = false
+    let cut_pt: u64 = 0
+    i = 0
+    while i + 1 < pairs.len() {
+        if pairs[i + 1].t < pairs[i].t {
+            has_cut = true
+            cut_pt = pairs[i + 1].q
+            break
+        }
+        i += 1
+    }
+
+    let rigid = align_rigid(q, t, max_seeds, max_iterations, gap_penalty, 4, 0, 0)
+    if rigid.tm_score_query >= sc.tm_q - 1e-6 {
+        return rigid
+    }
+
+    let lddt = compute_lddt_ca(q, t, pairs.view_of())
+    let dali = compute_dali_contact_score(q, t, pairs.view_of())
+    let cal = empirical_tm_calibration(sc.tm_q, n)
+    let aln_len = pairs.len()
+    PairAlignment {
+        tm_score_query: sc.tm_q,
+        tm_score_target: sc.tm_t,
+        rmsd: sc.rmsd,
+        lddt_ca: lddt,
+        dali_contact_score: dali,
+        empirical_z: cal.z,
+        empirical_percentile: cal.percentile,
+        aligned: aln_len,
+        rotation: r,
+        translation: tv,
+        pairs: move pairs,
+        iterations: doubled.iterations,
+        alignment_mode_used: "circular_permutation",
+        has_cut_point: has_cut,
+        permutation_cut_point: cut_pt,
+        domains: [],
+        hinges: [],
+    }
+}
+
+fn extract_tight(q: [Vec3], t: [Vec3], pairs: [IndexPair], r: Mat3, tv: Vec3) -> Vec<IndexPair> {
+    let tight: Vec<IndexPair> = []
+    let i: u64 = 0
+    while i < pairs.len() {
+        if v_dist(apply_rt(t[pairs[i].t], r, tv), q[pairs[i].q]) <= 5.0 {
+            tight.push(pairs[i])
+        }
+        i += 1
+    }
+    if tight.len() < 15 { clone_pairs(pairs) } else { tight }
+}
+
+/// Flexible multi-domain hinge-peeling alignment with 2-domain order-preserving fallback.
+pub fn align_flexible(
+    q: [Vec3],
+    t: [Vec3],
+    max_seeds: u64,
+    max_iterations: u64,
+    gap_penalty: f64,
+    max_domains: u64
+) -> PairAlignment {
+    let n = q.len()
+    let m = t.len()
+    let base = align_rigid(q, t, max_seeds, max_iterations, gap_penalty, 4, 0, 0)
+    if n < 50 || m < 50 { return base }
+
+    let used_q: Vec<bool> = []
+    let used_t: Vec<bool> = []
+    let z: u64 = 0
+    while z < n { used_q.push(false); z += 1 }
+    z = 0
+    while z < m { used_t.push(false); z += 1 }
+
+    let domains: Vec<FlexibleDomain> = []
+    let d0_q = tm_d0(n)
+    let d0_t = tm_d0(m)
+    let d0_q_sq = d0_q * d0_q
+    let d0_t_sq = d0_t * d0_t
+
+    let first_tight = extract_tight(q, t, base.pairs.view_of(), base.rotation, base.translation)
+    if first_tight.len() >= 15 {
+        let qb: Vec<Vec3> = []
+        let tb: Vec<Vec3> = []
+        let i: u64 = 0
+        while i < first_tight.len() { qb.push(q[first_tight[i].q]); tb.push(t[first_tight[i].t]); i += 1 }
+        let k0 = kabsch(qb.view_of(), tb.view_of())
+        let refined = extract_tight(q, t, first_tight.view_of(), k0.r, k0.t)
+        let sc_contrib = score_pairs(q, t, refined.view_of(), k0.r, k0.t, n, m)
+        let sc_local = score_pairs(q, t, refined.view_of(), k0.r, k0.t, refined.len(), refined.len())
+        i = 0
+        while i < refined.len() { used_q[refined[i].q] = true; used_t[refined[i].t] = true; i += 1 }
+        let qs = if refined.len() > 0 { refined[0].q } else { 0 }
+        let qe = if refined.len() > 0 { refined[refined.len() - 1].q } else { 0 }
+        let ts = if refined.len() > 0 { refined[0].t } else { 0 }
+        let te = if refined.len() > 0 { refined[refined.len() - 1].t } else { 0 }
+        domains.push(FlexibleDomain {
+            domain_index: 0,
+            query_start: qs, query_end: qe, target_start: ts, target_end: te,
+            pairs: move refined,
+            tm_score_query_contribution: sc_contrib.tm_q,
+            local_tm_score: sc_local.tm_q,
+            rmsd: sc_local.rmsd,
+            rotation: k0.r,
+            translation: k0.t,
+        })
+    }
+
+    let limit_doms = if max_domains < 1 { 1 } else if max_domains > 5 { 5 } else { max_domains }
+    while domains.len() < limit_doms {
+        let q_rem: Vec<u64> = []
+        let t_rem: Vec<u64> = []
+        let i: u64 = 0
+        while i < n { if !used_q[i] { q_rem.push(i) }; i += 1 }
+        i = 0
+        while i < m { if !used_t[i] { t_rem.push(i) }; i += 1 }
+        if q_rem.len() < 25 || t_rem.len() < 25 { break }
+
+        let q_sub: Vec<Vec3> = []
+        let t_sub: Vec<Vec3> = []
+        i = 0
+        while i < q_rem.len() { q_sub.push(q[q_rem[i]]); i += 1 }
+        i = 0
+        while i < t_rem.len() { t_sub.push(t[t_rem[i]]); i += 1 }
+
+        let ms_sub = if max_seeds < 12 { max_seeds } else { 12 }
+        let mi_sub = if max_iterations < 10 { max_iterations } else { 10 }
+        let sub_aln = align_rigid(q_sub.view_of(), t_sub.view_of(), ms_sub, mi_sub, gap_penalty, 4, 0, 0)
+        let mapped: Vec<IndexPair> = []
+        i = 0
+        while i < sub_aln.pairs.len() {
+            let qi = q_rem[sub_aln.pairs[i].q]
+            let ti = t_rem[sub_aln.pairs[i].t]
+            if v_dist(apply_rt(t[ti], sub_aln.rotation, sub_aln.translation), q[qi]) <= 5.0 {
+                mapped.push(IndexPair { q: qi, t: ti })
+            }
+            i += 1
+        }
+        if mapped.len() < 20 { break }
+        let qb: Vec<Vec3> = []
+        let tb: Vec<Vec3> = []
+        i = 0
+        while i < mapped.len() { qb.push(q[mapped[i].q]); tb.push(t[mapped[i].t]); i += 1 }
+        let kk = kabsch(qb.view_of(), tb.view_of())
+        let sc_loc = score_pairs(q, t, mapped.view_of(), kk.r, kk.t, mapped.len(), mapped.len())
+        if sc_loc.tm_q < 0.45 || sc_loc.rmsd > 4.5 { break }
+        let sc_con = score_pairs(q, t, mapped.view_of(), kk.r, kk.t, n, m)
+        i = 0
+        while i < mapped.len() { used_q[mapped[i].q] = true; used_t[mapped[i].t] = true; i += 1 }
+        let qs = mapped[0].q
+        let qe = mapped[mapped.len() - 1].q
+        let ts = mapped[0].t
+        let te = mapped[mapped.len() - 1].t
+        let d_idx = domains.len()
+        domains.push(FlexibleDomain {
+            domain_index: d_idx,
+            query_start: qs, query_end: qe, target_start: ts, target_end: te,
+            pairs: move mapped,
+            tm_score_query_contribution: sc_con.tm_q,
+            local_tm_score: sc_loc.tm_q,
+            rmsd: sc_loc.rmsd,
+            rotation: kk.r,
+            translation: kk.t,
+        })
+    }
+
+    if domains.len() <= 1 {
+        let best_tm: f64 = -1.0
+        let found_two = false
+        let two_doms: Vec<FlexibleDomain> = []
+        let fracs: [f64; 3] = [0.35, 0.50, 0.65]
+        let fi: u64 = 0
+        while fi < 3 {
+            let hq = std.f64.round(n.to_f64() * fracs[fi]).to_u64()
+            fi += 1
+            if hq < 25 || n - hq < 25 { continue }
+            let fj: u64 = 0
+            while fj < 3 {
+                let ht = std.f64.round(m.to_f64() * fracs[fj]).to_u64()
+                fj += 1
+                if ht < 25 || m - ht < 25 { continue }
+                let a1 = align_rigid(q[0..hq], t[0..ht], 8, 8, gap_penalty, 4, 0, 0)
+                let a2 = align_rigid(q[hq..n], t[ht..m], 8, 8, gap_penalty, 4, 0, 0)
+                if a1.tm_score_query < 0.38 || a2.tm_score_query < 0.38 { continue }
+                if a1.pairs.len() < 20 || a2.pairs.len() < 20 { continue }
+                let p2: Vec<IndexPair> = []
+                let pi: u64 = 0
+                while pi < a2.pairs.len() {
+                    p2.push(IndexPair { q: a2.pairs[pi].q + hq, t: a2.pairs[pi].t + ht })
+                    pi += 1
+                }
+                let s1 = score_pairs(q, t, a1.pairs.view_of(), a1.rotation, a1.translation, n, m)
+                let s2 = score_pairs(q, t, p2.view_of(), a2.rotation, a2.translation, n, m)
+                let total_tm = s1.tm_q + s2.tm_q
+                if total_tm > base.tm_score_query + 0.08 && (!found_two || total_tm > best_tm) {
+                    best_tm = total_tm
+                    found_two = true
+                    let d0 = FlexibleDomain {
+                        domain_index: 0,
+                        query_start: a1.pairs[0].q,
+                        query_end: a1.pairs[a1.pairs.len() - 1].q,
+                        target_start: a1.pairs[0].t,
+                        target_end: a1.pairs[a1.pairs.len() - 1].t,
+                        pairs: move a1.pairs,
+                        tm_score_query_contribution: s1.tm_q,
+                        local_tm_score: a1.tm_score_query,
+                        rmsd: s1.rmsd,
+                        rotation: a1.rotation,
+                        translation: a1.translation,
+                    }
+                    let d1 = FlexibleDomain {
+                        domain_index: 1,
+                        query_start: p2[0].q,
+                        query_end: p2[p2.len() - 1].q,
+                        target_start: p2[0].t,
+                        target_end: p2[p2.len() - 1].t,
+                        pairs: move p2,
+                        tm_score_query_contribution: s2.tm_q,
+                        local_tm_score: a2.tm_score_query,
+                        rmsd: s2.rmsd,
+                        rotation: a2.rotation,
+                        translation: a2.translation,
+                    }
+                    two_doms = [move d0, move d1]
+                }
+            }
+        }
+        if found_two { domains = move two_doms } else { return base }
+    }
+
+    // Order domains N->C by query_start (selection order via indices)
+    let order: Vec<u64> = []
+    let di: u64 = 0
+    while di < domains.len() { order.push(di); di += 1 }
+    let oi: u64 = 1
+    while oi < order.len() {
+        let cur = order[oi]
+        let oj = oi
+        while oj > 0 && domains[order[oj - 1]].query_start > domains[cur].query_start {
+            order[oj] = order[oj - 1]
+            oj -= 1
+        }
+        order[oj] = cur
+        oi += 1
+    }
+    let sorted_doms: Vec<FlexibleDomain> = []
+    oi = 0
+    while oi < order.len() {
+        let src = domains[order[oi]]
+        sorted_doms.push(FlexibleDomain {
+            domain_index: oi,
+            pairs: clone_pairs(src.pairs.view_of()),
+            tm_score_query_contribution: src.tm_score_query_contribution,
+            local_tm_score: src.local_tm_score,
+            rmsd: src.rmsd,
+            rotation: src.rotation,
+            translation: src.translation,
+            query_start: src.query_start,
+            query_end: src.query_end,
+            target_start: src.target_start,
+            target_end: src.target_end,
+        })
+        oi += 1
+    }
+
+    let hinges: Vec<HingePoint> = []
+    let hi: u64 = 0
+    while hi + 1 < sorted_doms.len() {
+        let d0 = sorted_doms[hi]
+        let d1 = sorted_doms[hi + 1]
+        let r_rel = mat_mul(d1.rotation, mat_t(d0.rotation))
+        hinges.push(HingePoint {
+            dom_a: d0.domain_index,
+            dom_b: d1.domain_index,
+            query_residue_index: (d0.query_end + d1.query_start) / 2,
+            target_residue_index: (d0.target_end + d1.target_start) / 2,
+            rotation_angle_deg: rotation_angle_deg(r_rel),
+        })
+        hi += 1
+    }
+
+    let all_pairs: Vec<IndexPair> = []
+    let sum_tm_q: f64 = 0.0
+    let sum_tm_t: f64 = 0.0
+    let sum_d2: f64 = 0.0
+    di = 0
+    while di < sorted_doms.len() {
+        let d = sorted_doms[di]
+        let pi: u64 = 0
+        while pi < d.pairs.len() {
+            let p = d.pairs[pi]
+            let fitted = apply_rt(t[p.t], d.rotation, d.translation)
+            let d2 = v_dist_sq(fitted, q[p.q])
+            sum_tm_q += 1.0 / (1.0 + d2 / d0_q_sq)
+            sum_tm_t += 1.0 / (1.0 + d2 / d0_t_sq)
+            sum_d2 += d2
+            all_pairs.push(p)
+            pi += 1
+        }
+        di += 1
+    }
+    sort_pairs_by_q(mut all_pairs)
+    let flex_tm_q = sum_tm_q / n.to_f64()
+    let flex_tm_t = sum_tm_t / m.to_f64()
+    let denom_p = if all_pairs.len() > 0 { all_pairs.len().to_f64() } else { 1.0 }
+    let flex_rmsd = std.f64.sqrt(sum_d2 / denom_p)
+    if flex_tm_q <= base.tm_score_query + 0.03 { return base }
+
+    let lddt = compute_lddt_ca(q, t, all_pairs.view_of())
+    let dali = compute_dali_contact_score(q, t, all_pairs.view_of())
+    let cal = empirical_tm_calibration(flex_tm_q, n)
+    let lead_r = sorted_doms[0].rotation
+    let lead_t = sorted_doms[0].translation
+    let aln_len = all_pairs.len()
+    PairAlignment {
+        tm_score_query: flex_tm_q,
+        tm_score_target: flex_tm_t,
+        rmsd: flex_rmsd,
+        lddt_ca: lddt,
+        dali_contact_score: dali,
+        empirical_z: cal.z,
+        empirical_percentile: cal.percentile,
+        aligned: aln_len,
+        rotation: lead_r,
+        translation: lead_t,
+        pairs: move all_pairs,
+        iterations: base.iterations,
+        alignment_mode_used: "flexible",
+        has_cut_point: false,
+        permutation_cut_point: 0,
+        domains: move sorted_doms,
+        hinges: move hinges,
+    }
+}
+
+fn is_catalytic_byte(c: u8) -> bool {
+    c == 'S' || c == 'H' || c == 'D' || c == 'E' || c == 'C' || c == 'K'
+        || c == 'R' || c == 'Y' || c == 'T' || c == 'N' || c == 'Q' || c == 'W'
+}
+
+@derive(Copy)
+struct Triplet {
+    aa0: u8, aa1: u8, aa2: u8,
+    i0: u64, i1: u64, i2: u64,
+    d01: f64, d02: f64, d12: f64,
+}
+
+fn make_canonical_triplet(coords: [Vec3], seq: [u8], ia: u64, ib: u64, ic: u64) -> Triplet {
+    let a0 = seq[ia]; let k0 = ia
+    let a1 = seq[ib]; let k1 = ib
+    let a2 = seq[ic]; let k2 = ic
+    if a0 > a1 { let ta = a0; a0 = a1; a1 = ta; let tk = k0; k0 = k1; k1 = tk }
+    if a1 > a2 { let ta = a1; a1 = a2; a2 = ta; let tk = k1; k1 = k2; k2 = tk }
+    if a0 > a1 { let ta = a0; a0 = a1; a1 = ta; let tk = k0; k0 = k1; k1 = tk }
+    Triplet {
+        aa0: a0, aa1: a1, aa2: a2,
+        i0: k0, i1: k1, i2: k2,
+        d01: v_dist(coords[k0], coords[k1]),
+        d02: v_dist(coords[k0], coords[k2]),
+        d12: v_dist(coords[k1], coords[k2]),
+    }
+}
+
+/// Order-independent local 3D active-site / catalytic-motif geometric triplet matching.
+pub fn align_local_motif(
+    q_ca: [Vec3],
+    q_seq_str: str,
+    t_ca: [Vec3],
+    t_seq_str: str,
+    dist_tol: f64
+) -> Option<LocalMotifMatch> {
+    let q_seq: [u8] = q_seq_str
+    let t_seq: [u8] = t_seq_str
+    let n = if q_ca.len() < q_seq.len() { q_ca.len() } else { q_seq.len() }
+    let m = if t_ca.len() < t_seq.len() { t_ca.len() } else { t_seq.len() }
+    if n < 3 || m < 3 { return .None }
+
+    let q_idx: Vec<u64> = []
+    let t_idx: Vec<u64> = []
+    let i: u64 = 0
+    while i < n && q_idx.len() < 140 { if is_catalytic_byte(q_seq[i]) { q_idx.push(i) }; i += 1 }
+    i = 0
+    while i < m && t_idx.len() < 140 { if is_catalytic_byte(t_seq[i]) { t_idx.push(i) }; i += 1 }
+
+    let t_tris: Vec<Triplet> = []
+    let a: u64 = 0
+    while a < t_idx.len() {
+        let ia = t_idx[a]
+        let b = a + 1
+        while b < t_idx.len() {
+            let ib = t_idx[b]
+            let dab = v_dist(t_ca[ia], t_ca[ib])
+            if dab >= 3.2 && dab <= 11.5 {
+                let c = b + 1
+                while c < t_idx.len() {
+                    let ic = t_idx[c]
+                    let dac = v_dist(t_ca[ia], t_ca[ic])
+                    let dbc = v_dist(t_ca[ib], t_ca[ic])
+                    if dac >= 3.2 && dac <= 11.5 && dbc >= 3.2 && dbc <= 11.5 {
+                        let tri = make_canonical_triplet(t_ca, t_seq, ia, ib, ic)
+                        if !(tri.aa0 == tri.aa1 && tri.aa1 == tri.aa2) {
+                            t_tris.push(tri)
+                        }
+                    }
+                    c += 1
+                }
+            }
+            b += 1
+        }
+        a += 1
+    }
+
+    let found = false
+    let best_score: f64 = -1.0e30
+    let best_match = LocalMotifMatch {
+        pairs: [], motif_rmsd: 0.0, rotation: eye3(), translation: vec3_zero(),
+        matched_residue_types: "", core_triad_pairs: [],
+    }
+
+    a = 0
+    while a < q_idx.len() {
+        let ia = q_idx[a]
+        let b = a + 1
+        while b < q_idx.len() {
+            let ib = q_idx[b]
+            let dab = v_dist(q_ca[ia], q_ca[ib])
+            if dab >= 3.2 && dab <= 11.5 {
+                let c = b + 1
+                while c < q_idx.len() {
+                    let ic = q_idx[c]
+                    let dac = v_dist(q_ca[ia], q_ca[ic])
+                    let dbc = v_dist(q_ca[ib], q_ca[ic])
+                    if dac >= 3.2 && dac <= 11.5 && dbc >= 3.2 && dbc <= 11.5 {
+                        let qtri = make_canonical_triplet(q_ca, q_seq, ia, ib, ic)
+                        if !(qtri.aa0 == qtri.aa1 && qtri.aa1 == qtri.aa2) {
+                            let is_triad = (qtri.aa0 == 'D' || qtri.aa0 == 'E') && qtri.aa1 == 'H' && (qtri.aa2 == 'S' || qtri.aa2 == 'C')
+                            let ti: u64 = 0
+                            while ti < t_tris.len() {
+                                let ttri = t_tris[ti]
+                                ti += 1
+                                if ttri.aa0 != qtri.aa0 || ttri.aa1 != qtri.aa1 || ttri.aa2 != qtri.aa2 { continue }
+                                if std.f64.abs(ttri.d01 - qtri.d01) > dist_tol
+                                    || std.f64.abs(ttri.d02 - qtri.d02) > dist_tol
+                                    || std.f64.abs(ttri.d12 - qtri.d12) > dist_tol {
+                                    continue
+                                }
+                                let qp: [Vec3; 3] = [q_ca[qtri.i0], q_ca[qtri.i1], q_ca[qtri.i2]]
+                                let tp: [Vec3; 3] = [t_ca[ttri.i0], t_ca[ttri.i1], t_ca[ttri.i2]]
+                                let tk = kabsch(qp, tp)
+                                if tk.rmsd > dist_tol { continue }
+
+                                let pairs: Vec<IndexPair> = [
+                                    IndexPair { q: qtri.i0, t: ttri.i0 },
+                                    IndexPair { q: qtri.i1, t: ttri.i1 },
+                                    IndexPair { q: qtri.i2, t: ttri.i2 },
+                                ]
+                                let center = vec3(
+                                    (qp[0].x + qp[1].x + qp[2].x) / 3.0,
+                                    (qp[0].y + qp[1].y + qp[2].y) / 3.0,
+                                    (qp[0].z + qp[1].z + qp[2].z) / 3.0
+                                )
+                                let qi: u64 = 0
+                                while qi < n {
+                                    let q_used = false
+                                    let pi: u64 = 0
+                                    while pi < pairs.len() { if pairs[pi].q == qi { q_used = true; break }; pi += 1 }
+                                    if !q_used && v_dist(q_ca[qi], center) <= 10.0 {
+                                        let has_bj = false
+                                        let bj: u64 = 0
+                                        let bd: f64 = 2.2
+                                        let tj: u64 = 0
+                                        while tj < m {
+                                            let t_used = false
+                                            pi = 0
+                                            while pi < pairs.len() { if pairs[pi].t == tj { t_used = true; break }; pi += 1 }
+                                            if !t_used {
+                                                let d = v_dist(q_ca[qi], apply_rt(t_ca[tj], tk.r, tk.t))
+                                                if d < bd { bd = d; bj = tj; has_bj = true }
+                                            }
+                                            tj += 1
+                                        }
+                                        if has_bj { pairs.push(IndexPair { q: qi, t: bj }) }
+                                    }
+                                    qi += 1
+                                }
+                                let qb: Vec<Vec3> = []
+                                let tb: Vec<Vec3> = []
+                                let ident: u64 = 0
+                                let types_b = std.bytes.Bytes.with_capacity(pairs.len())
+                                let pi: u64 = 0
+                                while pi < pairs.len() {
+                                    qb.push(q_ca[pairs[pi].q])
+                                    tb.push(t_ca[pairs[pi].t])
+                                    if q_seq[pairs[pi].q] == t_seq[pairs[pi].t] { ident += 1 }
+                                    types_b.push_byte(q_seq[pairs[pi].q])
+                                    pi += 1
+                                }
+                                let fin = kabsch(qb.view_of(), tb.view_of())
+                                let triad_bonus = if is_triad { 8.0 } else { 0.0 }
+                                let score = pairs.len().to_f64() * 3.0 + ident.to_f64() * 2.5 + triad_bonus - fin.rmsd * 4.0
+                                if !found || score > best_score {
+                                    found = true
+                                    best_score = score
+                                    best_match = LocalMotifMatch {
+                                        core_triad_pairs: [
+                                            IndexPair { q: qtri.i0, t: ttri.i0 },
+                                            IndexPair { q: qtri.i1, t: ttri.i1 },
+                                            IndexPair { q: qtri.i2, t: ttri.i2 },
+                                        ],
+                                        pairs: move pairs,
+                                        motif_rmsd: fin.rmsd,
+                                        rotation: fin.r,
+                                        translation: fin.t,
+                                        matched_residue_types: types_b.to_str() ?? "",
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    c += 1
+                }
+            }
+            b += 1
+        }
+        a += 1
+    }
+    if found { .Some(move best_match) } else { .None }
+}

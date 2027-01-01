@@ -1,0 +1,80 @@
+# Kubona Native Blood Control-Plane Daemon (kubonad-blood) — hardened multi-arch image.
+#
+# Multi-stage:
+#   - builder: installs SHA-256 verified Blood v0.0.29 (linux-arm64 / linux-x86_64) via
+#     scripts/install-blood.sh, compiles release binaries (kubonad-blood, kubona-qir-core,
+#     kubona-bioalign-core, kubona-mcp, kubona-tui) with AWS-LC PQC + SQLite3 C FFI.
+#   - runtime: minimal debian:trixie-slim + libsqlite3-0 + ca-certificates + non-root UID 1000,
+#     hardened for `--read-only --cap-drop ALL --security-opt no-new-privileges`.
+#
+# Build (repo root):
+#   docker build -f platform/docker/Dockerfile.kubonad-blood -t kubona/kubonad-blood:dev .
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS builder
+
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates curl clang lld git libc6-dev libsqlite3-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY scripts/install-blood.sh /src/scripts/install-blood.sh
+RUN chmod +x /src/scripts/install-blood.sh \
+    && KUBONA_BLOOD_HOME=/opt/blood /src/scripts/install-blood.sh
+
+COPY platform/contracts /src/platform/contracts
+COPY platform/blood /src/platform/blood
+
+WORKDIR /src/platform/blood
+RUN BLOOD="$(KUBONA_BLOOD_HOME=/opt/blood /src/scripts/install-blood.sh --print-bin)" \
+    && mkdir -p /out \
+    && "$BLOOD" check \
+    && "$BLOOD" build kubona_api.main --release -o /out/kubonad-blood \
+    && "$BLOOD" build kubona_qir_cli.main --release -o /out/kubona-qir-core \
+    && "$BLOOD" build kubona_bioalign_cli.main --release -o /out/kubona-bioalign-core \
+    && "$BLOOD" build kubona_mcp.main --release -o /out/kubona-mcp \
+    && "$BLOOD" build kubona_tui.main --release -o /out/kubona-tui
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates curl libsqlite3-0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 1000 kubona \
+    && useradd -u 1000 -g kubona -m -s /bin/sh kubona
+
+COPY --from=builder /out/kubonad-blood /usr/local/bin/kubonad-blood
+COPY --from=builder /out/kubona-qir-core /usr/local/bin/kubona-qir-core
+COPY --from=builder /out/kubona-bioalign-core /usr/local/bin/kubona-bioalign-core
+COPY --from=builder /out/kubona-mcp /usr/local/bin/kubona-mcp
+COPY --from=builder /out/kubona-tui /usr/local/bin/kubona-tui
+COPY --from=builder /src/platform/contracts /contracts
+
+RUN mkdir -p /home/kubona/.kubona /run/kubona \
+    && chown -R kubona:kubona /home/kubona/.kubona /run/kubona
+
+ENV BLOOD_RT_SCRUB=1 \
+    KUBONA_BLOOD_BIND=0.0.0.0 \
+    KUBONA_BLOOD_PORT=8080 \
+    KUBONA_BLOOD_DB=/home/kubona/.kubona/kubona.db \
+    KUBONA_CONTRACTS_DIR=/contracts \
+    KUBONA_QIR_CORE=/usr/local/bin/kubona-qir-core \
+    KUBONA_BIOALIGN_BIN=/usr/local/bin/kubona-bioalign-core
+
+ARG VERSION=0.3.0
+ARG COMMIT=unknown
+ARG BUILT_AT=unknown
+LABEL org.opencontainers.image.title="kubonad-blood" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.created="${BUILT_AT}" \
+      org.opencontainers.image.source="https://github.com/mainza-ai/kubona"
+
+USER kubona
+EXPOSE 8080
+
+HEALTHCHECK --interval=10s --timeout=3s --retries=3 --start-period=5s \
+    CMD curl -fsS http://127.0.0.1:8080/api/health || exit 1
+
+ENTRYPOINT ["/usr/local/bin/kubonad-blood"]

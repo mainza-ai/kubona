@@ -1,0 +1,11 @@
+/// UCAN 1.0 IPFS DAG-CBOR codec for Kubona (`pkg/grants` parity).
+/// Preserves IEEE-754 float64 (`0xfb`) encoding required by IPLD DAG-CBOR
+/// for byte-exact CIDv1 SHA-256 hashes across Go and Blood.
+Package {
+    name: "kubona_ucan"
+    src: "src"
+    caps: []
+    deps: [
+        Dep { name: "cbor", source: .Blood },
+    ]
+}

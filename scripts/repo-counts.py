@@ -96,6 +96,25 @@ def count_rust_tests() -> int:
     return total
 
 
+def count_blood_packages() -> int:
+    root = ROOT / "platform/blood"
+    if not root.exists():
+        return 0
+    return len(list(root.glob("*/package.blood")))
+
+
+def count_blood_tests() -> int:
+    root = ROOT / "platform/blood"
+    if not root.exists():
+        return 0
+    total = 0
+    for p in root.rglob("*.blood"):
+        if ".blood" in p.parts:
+            continue
+        total += len(re.findall(r'^test\s+"', p.read_text(encoding="utf-8"), re.M))
+    return total
+
+
 def count_mcp() -> tuple[int, int]:
     data = json.loads(read(ROOT / "platform/contracts/mcp-catalog.json"))
     tools = data.get("tools", [])
@@ -122,6 +141,8 @@ def render() -> str:
         ("Console test files", console_files, "`*.test.ts` / `*.test.tsx` under `platform/console/src`"),
         ("Console test cases", console_cases, "`it(` / `test(` declarations in console test files"),
         ("Rust tests", count_rust_tests(), "`#[test]` attributes under `platform/crates`"),
+        ("Blood packages", count_blood_packages(), "`*/package.blood` manifests under `platform/blood`"),
+        ("Blood tests", count_blood_tests(), "top-level `test \"...\"` declarations under `platform/blood`"),
         ("MCP servers", servers, "reviewed `platform/contracts/mcp-catalog.json`"),
         ("MCP tools", tools, "reviewed `platform/contracts/mcp-catalog.json`"),
         ("Wiki pages", count_wiki_pages(), "markdown files under `wiki/`"),

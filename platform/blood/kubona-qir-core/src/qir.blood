@@ -1,0 +1,739 @@
+/// Pure safe Blood QASM 2/3 parser, native gate transpiler, circuit analyzer,
+/// and QIR BaseProfile LLVM IR emitter — 1:1 semantic parity with `platform/crates/qir-core`.
+namespace kubona_qir_core
+
+pub const MAX_QUBITS: u64 = 1024
+pub const MAX_CLBITS: u64 = 4096
+pub const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024
+const PI: f64 = 3.14159265358979323846
+
+pub enum QirError {
+    Parse { msg: str },
+    Transpile { msg: str },
+    Emit { msg: str },
+}
+
+pub struct Gate {
+    pub name: str,
+    pub qubits: Vec<u64>,
+    pub params: Vec<f64>,
+    pub has_cbit: bool,
+    pub cbit: u64,
+}
+
+pub struct Circuit {
+    pub name: str,
+    pub num_qubits: u64,
+    pub gates: Vec<Gate>,
+}
+
+pub struct QirAnalysisSummary {
+    pub instruction_count: u64,
+    pub qubit_allocations: u64,
+    pub gate_depth: u64,
+    pub single_qubit_gates: u64,
+    pub two_qubit_gates: u64,
+    pub multi_qubit_gates: u64,
+    pub total_gates: u64,
+}
+
+struct RegDecl {
+    name: str,
+    offset: u64,
+    width: u64,
+}
+
+fn find_byte(s: str, target: u8) -> Option<u64> {
+    let b: [u8] = s
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == target { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+fn find_substr(s: str, pat: str) -> Option<u64> {
+    let b: [u8] = s
+    let p: [u8] = pat
+    if p.len() == 0 { return .Some(0) }
+    if p.len() > b.len() { return .None }
+    let i: u64 = 0
+    while i + p.len() <= b.len() {
+        if std.bytes.eq(b[i..i + p.len()], p) { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+fn slice_str(s: str, start: u64, end: u64) -> str {
+    let b: [u8] = s
+    if start >= end || end > b.len() { return "" }
+    let out = std.bytes.Bytes.with_capacity(end - start)
+    out.push_bytes(b[start..end])
+    out.to_str() ?? ""
+}
+
+fn strip_ws(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c != ' ' && c != '\t' && c != '\r' && c != '\n' {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+fn ascii_lower(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c >= 'A' && c <= 'Z' { out.push_byte(c + 32u8) } else { out.push_byte(c) }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+fn split_byte(s: str, sep: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    let b: [u8] = s
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == sep {
+            out.push(slice_str(s, start, i))
+            start = i + 1
+        }
+        i += 1
+    }
+    out.push(slice_str(s, start, b.len()))
+    out
+}
+
+fn first_word(s: str) -> str {
+    let t = s.trim()
+    let b: [u8] = t
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r' { break }
+        i += 1
+    }
+    slice_str(t, 0, i)
+}
+
+fn parse_u64_strict(s: str) -> Option<u64> {
+    let t = s.trim()
+    let b: [u8] = t
+    if b.len() == 0 { return .None }
+    let acc: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c < '0' || c > '9' { return .None }
+        let d = (c - '0').to_u64()
+        if acc > 1_000_000_000_000u64 { return .None }
+        acc = acc * 10 + d
+        i += 1
+    }
+    .Some(acc)
+}
+
+fn parse_angle_factor(expr: str) -> f64 fails { QirError } {
+    let parts = split_byte(expr, '*')
+    let acc: f64 = 1.0
+    let i: u64 = 0
+    while i < parts.len() {
+        let part = parts[i]
+        if part.len() == 0 { fail QirError.Parse { msg: "bad param" } }
+        let v: f64 = if part == "pi" {
+            PI
+        } else {
+            std.num.parse_f64(part) catch { _ => fail QirError.Parse { msg: "bad param" } }
+        }
+        acc = acc * v
+        i += 1
+    }
+    acc
+}
+
+fn parse_angle(raw: str) -> f64 fails { QirError } {
+    let s = strip_ws(raw)
+    if s.len() == 0 { fail QirError.Parse { msg: "bad param" } }
+    let b: [u8] = s
+    let neg = b[0] == '-'
+    let body = if b[0] == '-' || b[0] == '+' { slice_str(s, 1, b.len()) } else { s }
+    let lower = ascii_lower(body)
+    let val: f64 = if lower == "pi" {
+        PI
+    } else if find_byte(lower, '/') is .Some(slash) {
+        let n = parse_angle_factor(slice_str(lower, 0, slash))?
+        let d = parse_angle_factor(slice_str(lower, slash + 1, lower.len()))?
+        if d == 0.0 { fail QirError.Parse { msg: "bad param: division by zero" } }
+        n / d
+    } else if find_byte(lower, '*') is .Some(_) {
+        parse_angle_factor(lower)?
+    } else {
+        std.num.parse_f64(body) catch { _ => fail QirError.Parse { msg: "bad param" } }
+    }
+    let signed = if neg { -val } else { val }
+    if signed.is_nan() || signed.is_infinite() {
+        fail QirError.Parse { msg: "bad param: NaN or infinite value" }
+    }
+    signed
+}
+
+struct RegParsed { name: str, size: u64 }
+
+fn parse_reg_decl(rest: str, what: str) -> RegParsed fails { QirError } {
+    let open = find_byte(rest, '[') ?? fail QirError.Parse { msg: "${what} missing [" }
+    let end = find_byte(rest, ']') ?? fail QirError.Parse { msg: "malformed ${what}" }
+    if open >= end { fail QirError.Parse { msg: "malformed ${what}" } }
+    let name = slice_str(rest, 0, open).trim().clone()
+    if name.len() == 0 { fail QirError.Parse { msg: "${what} name is empty" } }
+    let size = parse_u64_strict(slice_str(rest, open + 1, end)) ?? fail QirError.Parse { msg: "bad ${what} size" }
+    if size == 0 { fail QirError.Parse { msg: "${what} size must be positive" } }
+    RegParsed { name: move name, size }
+}
+
+fn has_reg(regs: [RegDecl], name: str) -> bool {
+    let i: u64 = 0
+    while i < regs.len() {
+        if regs[i].name == name { return true }
+        i += 1
+    }
+    false
+}
+
+struct RefParsed { index: u64, width: u64, whole: bool }
+
+fn parse_reg_ref(raw: str, regs: [RegDecl], what: str) -> RefParsed fails { QirError } {
+    let t = raw.trim()
+    if find_byte(t, '[') is .Some(o) {
+        let end = find_byte(t, ']') ?? fail QirError.Parse { msg: "bad ${what} ref" }
+        if o >= end { fail QirError.Parse { msg: "bad ${what} ref" } }
+        let reg = slice_str(t, 0, o).trim()
+        let idx = parse_u64_strict(slice_str(t, o + 1, end)) ?? fail QirError.Parse { msg: "bad ${what} index" }
+        let i: u64 = 0
+        while i < regs.len() {
+            if regs[i].name == reg {
+                if idx >= regs[i].width {
+                    fail QirError.Parse { msg: "${what} index ${idx} out of range for ${reg}[${regs[i].width}]" }
+                }
+                return RefParsed { index: regs[i].offset + idx, width: regs[i].width, whole: false }
+            }
+            i += 1
+        }
+        fail QirError.Parse { msg: "${what} register '${reg}' not declared" }
+    } else {
+        let i: u64 = 0
+        while i < regs.len() {
+            if regs[i].name == t {
+                return RefParsed { index: regs[i].offset, width: regs[i].width, whole: true }
+            }
+            i += 1
+        }
+        fail QirError.Parse { msg: "${what} register '${t}' not declared" }
+    }
+}
+
+fn expected_qubits(name: str) -> Option<u64> {
+    if name == "h" || name == "x" || name == "y" || name == "z" || name == "s" || name == "sdg"
+        || name == "t" || name == "tdg" || name == "sx" || name == "sxdg" || name == "rx"
+        || name == "ry" || name == "rz" || name == "u1" || name == "u2" || name == "u3"
+        || name == "id" || name == "reset" {
+        return .Some(1)
+    }
+    if name == "cx" || name == "cz" || name == "swap" || name == "cnot" || name == "rzz" {
+        return .Some(2)
+    }
+    if name == "ccx" || name == "toffoli" {
+        return .Some(3)
+    }
+    .None
+}
+
+fn expected_params(name: str) -> Option<u64> {
+    if name == "u1" || name == "rx" || name == "ry" || name == "rz" || name == "rzz" { return .Some(1) }
+    if name == "u2" { return .Some(2) }
+    if name == "u3" { return .Some(3) }
+    if name == "h" || name == "x" || name == "y" || name == "z" || name == "s" || name == "sdg"
+        || name == "t" || name == "tdg" || name == "sx" || name == "sxdg" || name == "cx"
+        || name == "cz" || name == "swap" || name == "cnot" || name == "id" || name == "reset" {
+        return .Some(0)
+    }
+    .None
+}
+
+pub fn parse(source: str) -> Circuit fails { QirError } {
+    let cleaned = std.bytes.Bytes.with_capacity(source.len())
+    for raw in source.lines() {
+        let stripped = match find_substr(raw, "//") {
+            .Some(pos) => slice_str(raw, 0, pos),
+            .None => raw.clone(),
+        }
+        let line = stripped.trim()
+        if line.len() > 0 {
+            cleaned.push_str(line)
+            cleaned.push_byte('\n')
+        }
+    }
+    let clean_str = cleaned.to_str() ?? ""
+    let cb: [u8] = clean_str
+    let statements: Vec<str> = []
+    let start: u64 = 0
+    let ci: u64 = 0
+    while ci < cb.len() {
+        if cb[ci] == ';' {
+            let st = slice_str(clean_str, start, ci).trim()
+            if st.len() > 0 { statements.push(st.clone()) }
+            start = ci + 1
+        }
+        ci += 1
+    }
+    let tail = slice_str(clean_str, start, cb.len()).trim()
+    if tail.len() > 0 { fail QirError.Parse { msg: "missing ';' in ${tail}" } }
+
+    let num_qubits: u64 = 0
+    let num_clbits: u64 = 0
+    let qregs: Vec<RegDecl> = []
+    let cregs: Vec<RegDecl> = []
+    let gates: Vec<Gate> = []
+
+    let si: u64 = 0
+    while si < statements.len() {
+        let stmt = statements[si]
+        si += 1
+        let lname = first_word(stmt)
+        if lname == "OPENQASM" || lname == "include" || lname == "barrier" { continue }
+        if lname == "opaque" || lname == "if" {
+            fail QirError.Parse { msg: "unsupported statement '${lname}': refusing" }
+        }
+        if lname == "qreg" {
+            let rest = slice_str(stmt, 4, stmt.len()).trim()
+            let r = parse_reg_decl(rest, "qreg")?
+            if has_reg(qregs.view_of(), r.name) { fail QirError.Parse { msg: "duplicate qreg '${r.name}'" } }
+            if num_qubits + r.size > MAX_QUBITS {
+                fail QirError.Parse { msg: "total qubits ${num_qubits + r.size} exceeds limit ${MAX_QUBITS}" }
+            }
+            qregs.push(RegDecl { name: move r.name, offset: num_qubits, width: r.size })
+            num_qubits += r.size
+            continue
+        }
+        if lname == "qubit" || lname.starts_with("qubit[") {
+            let rest = slice_str(stmt, 5, stmt.len()).trim()
+            let name: str = ""
+            let size: u64 = 1
+            if rest.starts_with("[") {
+                let end = find_byte(rest, ']') ?? fail QirError.Parse { msg: "malformed qubit declaration" }
+                size = parse_u64_strict(slice_str(rest, 1, end)) ?? fail QirError.Parse { msg: "bad qubit register size" }
+                if size == 0 { fail QirError.Parse { msg: "qubit register size must be positive" } }
+                name = slice_str(rest, end + 1, rest.len()).trim().clone()
+            } else {
+                name = rest.clone()
+            }
+            if name.len() == 0 { fail QirError.Parse { msg: "qubit register name is empty" } }
+            if has_reg(qregs.view_of(), name) { fail QirError.Parse { msg: "duplicate qreg '${name}'" } }
+            if num_qubits + size > MAX_QUBITS {
+                fail QirError.Parse { msg: "total qubits ${num_qubits + size} exceeds limit ${MAX_QUBITS}" }
+            }
+            qregs.push(RegDecl { name: move name, offset: num_qubits, width: size })
+            num_qubits += size
+            continue
+        }
+        if lname == "creg" {
+            let rest = slice_str(stmt, 4, stmt.len()).trim()
+            let r = parse_reg_decl(rest, "creg")?
+            if has_reg(cregs.view_of(), r.name) { fail QirError.Parse { msg: "duplicate creg '${r.name}'" } }
+            if num_clbits + r.size > MAX_CLBITS {
+                fail QirError.Parse { msg: "total classical bits ${num_clbits + r.size} exceeds limit ${MAX_CLBITS}" }
+            }
+            cregs.push(RegDecl { name: move r.name, offset: num_clbits, width: r.size })
+            num_clbits += r.size
+            continue
+        }
+        if lname == "bit" || lname.starts_with("bit[") {
+            let rest = slice_str(stmt, 3, stmt.len()).trim()
+            let name: str = ""
+            let size: u64 = 1
+            if rest.starts_with("[") {
+                let end = find_byte(rest, ']') ?? fail QirError.Parse { msg: "malformed bit declaration" }
+                size = parse_u64_strict(slice_str(rest, 1, end)) ?? fail QirError.Parse { msg: "bad bit register size" }
+                if size == 0 { fail QirError.Parse { msg: "bit register size must be positive" } }
+                name = slice_str(rest, end + 1, rest.len()).trim().clone()
+            } else {
+                name = rest.clone()
+            }
+            if name.len() == 0 { fail QirError.Parse { msg: "bit register name is empty" } }
+            if has_reg(cregs.view_of(), name) { fail QirError.Parse { msg: "duplicate creg '${name}'" } }
+            if num_clbits + size > MAX_CLBITS {
+                fail QirError.Parse { msg: "total classical bits ${num_clbits + size} exceeds limit ${MAX_CLBITS}" }
+            }
+            cregs.push(RegDecl { name: move name, offset: num_clbits, width: size })
+            num_clbits += size
+            continue
+        }
+
+        let name: str = ""
+        let param_part: str = ""
+        let q_part: str = ""
+        if find_byte(stmt, '(') is .Some(o) {
+            let rest_after = slice_str(stmt, o + 1, stmt.len())
+            let rel_c = find_byte(rest_after, ')') ?? fail QirError.Parse { msg: "missing ')'" }
+            let close = o + 1 + rel_c
+            name = slice_str(stmt, 0, o).trim().clone()
+            param_part = slice_str(stmt, o + 1, close).trim().clone()
+            q_part = slice_str(stmt, close + 1, stmt.len()).trim().clone()
+        } else {
+            let sp = find_byte(stmt, ' ') ?? fail QirError.Parse { msg: "bad gate line ${stmt}" }
+            name = slice_str(stmt, 0, sp).trim().clone()
+            q_part = slice_str(stmt, sp + 1, stmt.len()).trim().clone()
+        }
+
+        let params: Vec<f64> = []
+        if param_part.len() > 0 {
+            let ps = split_byte(param_part, ',')
+            let pi: u64 = 0
+            while pi < ps.len() {
+                params.push(parse_angle(ps[pi])?)
+                pi += 1
+            }
+        }
+
+        if name == "measure" || name == "mz" || name == "m" {
+            let arrow = find_substr(q_part, "->") ?? fail QirError.Parse { msg: "measure needs q[i] -> c[j]" }
+            let lhs = slice_str(q_part, 0, arrow).trim()
+            let rhs = slice_str(q_part, arrow + 2, q_part.len()).trim()
+            let qr = parse_reg_ref(lhs, qregs.view_of(), "qubit")?
+            let cr = parse_reg_ref(rhs, cregs.view_of(), "classical")?
+            if qr.whole != cr.whole {
+                fail QirError.Parse { msg: "measure must address two whole registers or two indexed bits" }
+            }
+            if qr.whole {
+                if qr.width != cr.width {
+                    fail QirError.Parse { msg: "measure register widths differ" }
+                }
+                let k: u64 = 0
+                while k < qr.width {
+                    gates.push(Gate {
+                        name: name.clone(),
+                        qubits: [qr.index + k],
+                        params: [],
+                        has_cbit: true,
+                        cbit: cr.index + k,
+                    })
+                    k += 1
+                }
+            } else {
+                gates.push(Gate {
+                    name: move name,
+                    qubits: [qr.index],
+                    params: move params,
+                    has_cbit: true,
+                    cbit: cr.index,
+                })
+            }
+            continue
+        }
+
+        let qubits: Vec<u64> = []
+        let qitems = split_byte(q_part, ',')
+        let qi: u64 = 0
+        while qi < qitems.len() {
+            let qr = parse_reg_ref(qitems[qi], qregs.view_of(), "qubit")?
+            if qr.whole { fail QirError.Parse { msg: "gate '${name}' requires indexed qubit operands" } }
+            qubits.push(qr.index)
+            qi += 1
+        }
+        if qubits.len() == 0 { fail QirError.Parse { msg: "gate '${name}' addresses no qubits" } }
+        let a: u64 = 0
+        while a < qubits.len() {
+            let b = a + 1
+            while b < qubits.len() {
+                if qubits[a] == qubits[b] {
+                    fail QirError.Parse { msg: "gate '${name}' has duplicate qubit operands: q[${qubits[a]}]" }
+                }
+                b += 1
+            }
+            a += 1
+        }
+        if expected_qubits(name) is .Some(want_q) && qubits.len() != want_q {
+            fail QirError.Parse { msg: "gate '${name}' expects ${want_q} qubits, got ${qubits.len()}" }
+        }
+        if expected_params(name) is .Some(want_p) && params.len() != want_p {
+            fail QirError.Parse { msg: "gate '${name}' needs ${want_p} params, got ${params.len()}" }
+        }
+        gates.push(Gate { name: move name, qubits: move qubits, params: move params, has_cbit: false, cbit: 0 })
+    }
+
+    Circuit { name: "qasm", num_qubits, gates: move gates }
+}
+
+fn gate1(name: str, q: u64) -> Gate {
+    Gate { name: name.clone(), qubits: [q], params: [], has_cbit: false, cbit: 0 }
+}
+
+fn gate1p(name: str, q: u64, angle: f64) -> Gate {
+    Gate { name: name.clone(), qubits: [q], params: [angle], has_cbit: false, cbit: 0 }
+}
+
+fn gate2(name: str, a: u64, b: u64) -> Gate {
+    Gate { name: name.clone(), qubits: [a, b], params: [], has_cbit: false, cbit: 0 }
+}
+
+fn clone_gate(g: Gate) -> Gate {
+    let qs: Vec<u64> = []
+    let i: u64 = 0
+    while i < g.qubits.len() { qs.push(g.qubits[i]); i += 1 }
+    let ps: Vec<f64> = []
+    let j: u64 = 0
+    while j < g.params.len() { ps.push(g.params[j]); j += 1 }
+    Gate { name: g.name.clone(), qubits: move qs, params: move ps, has_cbit: g.has_cbit, cbit: g.cbit }
+}
+
+pub fn transpile_to_native(c: Circuit) -> Circuit fails { QirError } {
+    let out: Vec<Gate> = []
+    let i: u64 = 0
+    while i < c.gates.len() {
+        let g = c.gates[i]
+        i += 1
+        if g.qubits.len() == 0 {
+            fail QirError.Transpile { msg: "gate '${g.name}' addresses no qubits: refusing" }
+        }
+        let q = g.qubits[0]
+        if g.name == "u3" {
+            if g.params.len() != 3 { fail QirError.Transpile { msg: "u3 needs 3 params" } }
+            out.push(gate1p("rz", q, g.params[2]))
+            out.push(gate1p("ry", q, g.params[0]))
+            out.push(gate1p("rz", q, g.params[1]))
+        } else if g.name == "u2" {
+            if g.params.len() != 2 { fail QirError.Transpile { msg: "u2 needs 2 params" } }
+            out.push(gate1p("rz", q, g.params[1]))
+            out.push(gate1p("ry", q, PI / 2.0))
+            out.push(gate1p("rz", q, g.params[0]))
+        } else if g.name == "u1" {
+            if g.params.len() != 1 { fail QirError.Transpile { msg: "u1 needs 1 param" } }
+            out.push(gate1p("rz", q, g.params[0]))
+        } else if g.name == "sdg" {
+            out.push(gate1p("rz", q, -PI / 2.0))
+        } else if g.name == "sx" {
+            out.push(gate1p("rx", q, PI / 2.0))
+        } else if g.name == "sxdg" {
+            out.push(gate1p("rx", q, -PI / 2.0))
+        } else if g.name == "rzz" {
+            if g.qubits.len() != 2 || g.params.len() != 1 {
+                fail QirError.Transpile { msg: "rzz needs 2 qubits and 1 param" }
+            }
+            let a = g.qubits[0]
+            let b = g.qubits[1]
+            out.push(gate2("cx", a, b))
+            out.push(gate1p("rz", b, g.params[0]))
+            out.push(gate2("cx", a, b))
+        } else if g.name == "tdg" {
+            out.push(gate1p("rz", q, -PI / 4.0))
+        } else if g.name == "ccx" || g.name == "toffoli" {
+            if g.qubits.len() != 3 { fail QirError.Transpile { msg: "ccx needs 3 qubits" } }
+            let c1 = g.qubits[0]
+            let c2 = g.qubits[1]
+            let t = g.qubits[2]
+            out.push(gate1("h", t))
+            out.push(gate2("cx", c2, t))
+            out.push(gate1p("rz", t, -PI / 4.0))
+            out.push(gate2("cx", c1, t))
+            out.push(gate1p("rz", t, PI / 4.0))
+            out.push(gate2("cx", c2, t))
+            out.push(gate1p("rz", t, -PI / 4.0))
+            out.push(gate2("cx", c1, t))
+            out.push(gate1p("rz", c2, PI / 4.0))
+            out.push(gate1p("rz", t, PI / 4.0))
+            out.push(gate1("h", t))
+            out.push(gate2("cx", c1, c2))
+            out.push(gate1p("rz", c1, PI / 4.0))
+            out.push(gate1p("rz", c2, -PI / 4.0))
+            out.push(gate2("cx", c1, c2))
+        } else {
+            out.push(clone_gate(g))
+        }
+    }
+    Circuit { name: c.name.clone(), num_qubits: c.num_qubits, gates: move out }
+}
+
+fn is_measure(name: str) -> bool {
+    name == "measure" || name == "mz" || name == "m"
+}
+
+pub fn analyze_circuit(c: Circuit) -> QirAnalysisSummary {
+    let n_slots = if c.num_qubits > 0 { c.num_qubits } else { 1 }
+    let layers: Vec<u64> = []
+    let k: u64 = 0
+    while k < n_slots { layers.push(0); k += 1 }
+
+    let single_q: u64 = 0
+    let two_q: u64 = 0
+    let multi_q: u64 = 0
+    let has_meas = false
+    let per_gate: u64 = 0
+
+    let i: u64 = 0
+    while i < c.gates.len() {
+        let g = c.gates[i]
+        i += 1
+        if g.qubits.len() == 1 { single_q += 1 }
+        else if g.qubits.len() == 2 { two_q += 1 }
+        else { multi_q += 1 }
+
+        if is_measure(g.name) {
+            has_meas = true
+            per_gate += 2
+        } else if g.name != "id" {
+            per_gate += 1
+        }
+
+        let max_prev: u64 = 0
+        let qi: u64 = 0
+        while qi < g.qubits.len() {
+            let q = g.qubits[qi]
+            if q < layers.len() && layers[q] > max_prev { max_prev = layers[q] }
+            qi += 1
+        }
+        let next_layer = max_prev + 1
+        let qj: u64 = 0
+        while qj < g.qubits.len() {
+            let q = g.qubits[qj]
+            if q < layers.len() { layers[q] = next_layer }
+            qj += 1
+        }
+    }
+
+    let depth: u64 = 0
+    let li: u64 = 0
+    while li < layers.len() {
+        if layers[li] > depth { depth = layers[li] }
+        li += 1
+    }
+    let sweep = if has_meas { 0u64 } else { 2 * c.num_qubits }
+    let instruction_count = 2 * c.num_qubits + 1 + per_gate + sweep
+
+    QirAnalysisSummary {
+        instruction_count,
+        qubit_allocations: c.num_qubits,
+        gate_depth: depth,
+        single_qubit_gates: single_q,
+        two_qubit_gates: two_q,
+        multi_qubit_gates: multi_q,
+        total_gates: c.gates.len(),
+    }
+}
+
+fn qis_intrinsic(name: str) -> Option<str> {
+    if name == "h" || name == "x" || name == "y" || name == "z" || name == "s" || name == "t"
+        || name == "rx" || name == "ry" || name == "rz" || name == "cz" || name == "swap" || name == "reset" {
+        return .Some(name.clone())
+    }
+    if name == "cx" || name == "cnot" { return .Some("cnot") }
+    .None
+}
+
+pub fn emit_llvm_ir(c: Circuit, opaque_pointers: bool) -> str fails { QirError } {
+    let qptr = if opaque_pointers { "ptr" } else { "%Qubit*" }
+    let rptr = if opaque_pointers { "ptr" } else { "%Result*" }
+
+    let out = std.bytes.Bytes.with_capacity(4096)
+    out.push_str("; ModuleID = 'kubona_qir_module'\n")
+    out.push_str("source_filename = \"${c.name}.qir\"\n")
+    out.push_str("target datalayout = \"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-f80:128-n8:16:32:64-S128\"\n")
+    out.push_str("target triple = \"x86_64-unknown-linux-gnu\"\n\n")
+
+    out.push_str("%Qubit = type opaque\n")
+    out.push_str("%Result = type opaque\n\n")
+
+    out.push_str("; Quantum Runtime Functions\n")
+    out.push_str("declare ${qptr} @__quantum__rt__qubit_allocate()\n")
+    out.push_str("declare void @__quantum__rt__qubit_release(${qptr})\n")
+    out.push_str("declare void @__quantum__rt__record_output(i64, ${rptr})\n\n")
+
+    out.push_str("; Quantum Instruction Set Functions\n")
+    out.push_str("declare void @__quantum__qis__h__body(${qptr})\n")
+    out.push_str("declare void @__quantum__qis__x__body(${qptr})\n")
+    out.push_str("declare void @__quantum__qis__y__body(${qptr})\n")
+    out.push_str("declare void @__quantum__qis__z__body(${qptr})\n")
+    out.push_str("declare void @__quantum__qis__s__body(${qptr})\n")
+    out.push_str("declare void @__quantum__qis__t__body(${qptr})\n")
+    out.push_str("declare void @__quantum__qis__cnot__body(${qptr}, ${qptr})\n")
+    out.push_str("declare void @__quantum__qis__cz__body(${qptr}, ${qptr})\n")
+    out.push_str("declare void @__quantum__qis__swap__body(${qptr}, ${qptr})\n")
+    out.push_str("declare void @__quantum__qis__rx__body(double, ${qptr})\n")
+    out.push_str("declare void @__quantum__qis__ry__body(double, ${qptr})\n")
+    out.push_str("declare void @__quantum__qis__rz__body(double, ${qptr})\n")
+    out.push_str("declare void @__quantum__qis__reset__body(${qptr})\n")
+    out.push_str("declare ${rptr} @__quantum__qis__mz__body(${qptr})\n\n")
+
+    out.push_str("define void @main() #0 {\nentry:\n")
+    let q: u64 = 0
+    while q < c.num_qubits {
+        out.push_str("  %q${q} = call ${qptr} @__quantum__rt__qubit_allocate()\n")
+        q += 1
+    }
+
+    let has_meas = false
+    let idx: u64 = 0
+    while idx < c.gates.len() {
+        let g = c.gates[idx]
+        if g.name == "id" { idx += 1; continue }
+        if is_measure(g.name) {
+            has_meas = true
+            if g.qubits.len() == 0 { fail QirError.Emit { msg: "measure gate addresses no qubit" } }
+            let mq = g.qubits[0]
+            let cb = if g.has_cbit { g.cbit } else { mq }
+            out.push_str("  %res_${idx} = call ${rptr} @__quantum__qis__mz__body(${qptr} %q${mq})\n")
+            out.push_str("  call void @__quantum__rt__record_output(i64 ${cb}, ${rptr} %res_${idx})\n")
+            idx += 1
+            continue
+        }
+        let intr = qis_intrinsic(g.name) ?? fail QirError.Emit { msg: "gate '${g.name}' is outside the QIR emission set: refusing" }
+        out.push_str("  call void @__quantum__qis__${intr}__body(")
+        let first_arg = true
+        let pi: u64 = 0
+        while pi < g.params.len() {
+            if !first_arg { out.push_str(", ") }
+            out.push_str("double ${g.params[pi]}")
+            first_arg = false
+            pi += 1
+        }
+        let qi: u64 = 0
+        while qi < g.qubits.len() {
+            if !first_arg { out.push_str(", ") }
+            out.push_str("${qptr} %q${g.qubits[qi]}")
+            first_arg = false
+            qi += 1
+        }
+        out.push_str(")\n")
+        idx += 1
+    }
+
+    if !has_meas {
+        let mq: u64 = 0
+        while mq < c.num_qubits {
+            out.push_str("  %r${mq} = call ${rptr} @__quantum__qis__mz__body(${qptr} %q${mq})\n")
+            out.push_str("  call void @__quantum__rt__record_output(i64 ${mq}, ${rptr} %r${mq})\n")
+            mq += 1
+        }
+    }
+
+    let rq: u64 = 0
+    while rq < c.num_qubits {
+        out.push_str("  call void @__quantum__rt__qubit_release(${qptr} %q${rq})\n")
+        rq += 1
+    }
+    out.push_str("  ret void\n}\n\n")
+    out.push_str("attributes #0 = { \"entry_point\" \"qir_profiles\"=\"BaseProfile\" \"output_labeling_schema\"=\"v1\" }\n\n")
+    out.push_str("!llvm.module.flags = !{!0, !1}\n")
+    out.push_str("!0 = !{i32 1, !\"qir_major_version\", i32 1}\n")
+    out.push_str("!1 = !{i32 7, !\"qir_minor_version\", i32 0}\n")
+    out.to_str() ?? ""
+}

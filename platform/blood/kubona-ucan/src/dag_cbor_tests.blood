@@ -1,0 +1,43 @@
+namespace kubona_ucan
+
+test "DAG-CBOR preserves IEEE-754 float64 0xfb without shrinking to float16" {
+    let val = cbor.Value.Float { v: 25.5 }
+    let dag = encode_dag_cbor(val) catch { _ => { assert false; return } }
+    // 0xfb + 8 bytes = 9 bytes (0x4039800000000000 for 25.5)
+    assert dag.len() == 9
+    assert dag[0] == 0xfbu8
+    assert dag[1] == 0x40u8
+    assert dag[2] == 0x39u8
+    assert dag[3] == 0x80u8
+    let back = decode_dag_cbor(dag.view_of()) catch { _ => { assert false; return } }
+    assert back is .Float { v } && v == 25.5
+}
+
+test "DAG-CBOR rejects NaN and Infinity fail-closed" {
+    let r1 = try encode_dag_cbor(cbor.Value.Float { v: 0.0 / 0.0 })
+    assert r1 is .Err(.NonFiniteFloat)
+    let r2 = try encode_dag_cbor(cbor.Value.Float { v: 1.0 / 0.0 })
+    assert r2 is .Err(.NonFiniteFloat)
+}
+
+test "inspect_ucan_envelope validates [sig, payload] shape" {
+    let sig_bytes: Vec<u8> = []
+    let i: u64 = 0
+    while i < 64 { sig_bytes.push(0xaau8); i += 1 }
+    let env = cbor.Value.Array {
+        items: [
+            cbor.Value.Bytes { v: move sig_bytes },
+            cbor.Value.Map {
+                entries: [
+                    cbor.MapEntry {
+                        key: cbor.Value.Text { v: "ucan/dlg@1.0.0-rc.1" },
+                        value: cbor.Value.Float { v: 25.5 },
+                    },
+                ],
+            },
+        ],
+    }
+    let bytes = encode_dag_cbor(env) catch { _ => { assert false; return } }
+    let meta = inspect_ucan_envelope(bytes.view_of()) catch { _ => { assert false; return } }
+    assert meta.sig_len == 64 && meta.payload_entries == 1 && meta.sha256_hex.len() == 64
+}

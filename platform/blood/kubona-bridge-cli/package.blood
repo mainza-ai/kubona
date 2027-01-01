@@ -1,0 +1,10 @@
+/// Standalone CLI wrapper for `kubona_bridge_client` (UDS gRPC anchor smoke).
+Package {
+    name: "kubona_bridge_cli"
+    src: "src"
+    entry: "kubona_bridge_cli.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    deps: [
+        Dep { name: "kubona_bridge_client", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+    ]
+}

@@ -1,7 +1,7 @@
 ---
 type: log
 date: 2026-08-16
-updated: 2026-12-22
+updated: 2026-12-31
 tags: [log]
 status: living
 ---
@@ -8592,3 +8592,8 @@ items on [[wave-c-correction-2026-12-13]]. Wiki lint clean.
 
 ## [2026-12-24] cleanup | Sync README, AGENTS.md, docs, and wiki with BioAlign v2 & supply-chain closures
 - Added [[bioalign-structural-alignment]] to the wiki knowledge graph (`214` pages) and indexed it in [[index]] and [[overview]]; refreshed `README.md`, `AGENTS.md`, `platform/README.md`, `docs/README.md`, and `docs/bio-align.md` to reflect Rust `bioalign-core`, BioAlign v2 modes/CAS/conjectures/Table D, ledger schema 37, `qiskit-ibm-runtime 0.53.0` / `meteorjson 3.13.0` / `langgraph 1.3.6` / `diskcache 5.6.4`, 0 active `.trivyignore` entries, and 0 open GitHub Dependabot alerts (`#27` dismissed `not_used` while bounded CI waiver remains enforced). Regenerated `docs/repo-counts.md`. Zero QPU or cloud LLM spend.
+
+## [2026-12-31] decision | Adopt Blood native control plane & compute kernel (Phases 0–4 landed)
+- Adopted Blood (`anomalyco/blood` `v0.0.29`, SHA-256 verified via `scripts/install-blood.sh`) as Kubona's native control plane, cryptographic facade, MCP gateway, cloud/hybrid LLM router, HPC flight recorder, and deterministic compute engine while preserving Python scientific solvers, Next.js 16 Console, and Lean 4 containers behind frozen contracts ([[blood-native-control-plane]]).
+- Landed `platform/blood/` workspace (`21` packages, `41` tests in `docs/repo-counts.md`), `scripts/blood-parity-check.sh`, CI `blood-core` job, bidirectional Go↔Blood schema-37 SQLite handoff test (`TestGoBloodSchema37BidirectionalHandoff`), hardened multi-arch `platform/docker/Dockerfile.kubonad-blood` (`--read-only`, `--cap-drop ALL`, UID 1000, `RLIMIT_CORE=0`, `BLOOD_RT_SCRUB=1`), and `platform/docker/compose.blood.yml` overlay.
+- Verified live end-to-end autonomous scientific discovery loop (`POST /api/research/run`) over OpenCode Go (`deepseek-v4.1-flash`) + `0600` UDS HTTP/2 gRPC Python PySCF bridge + schema-37 Merkle ledger, alongside `6/6` `test_qir.py` and `25/25` `test_bioalign.py` drop-in Blood binary parity and zero regressions across Go, Rust, and Python suites.

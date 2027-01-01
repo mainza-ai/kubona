@@ -1,0 +1,12 @@
+/// UDS-exclusive (`0600`) HTTP/2 gRPC client library for Kubona's Python Quantum & Bio Bridge.
+/// Standalone CLI wrapper lives in `kubona-bridge-cli`.
+Package {
+    name: "kubona_bridge_client"
+    src: "src"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "kubona_proto" },
+        Dep { name: "proto", source: .Blood },
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+    ]
+}

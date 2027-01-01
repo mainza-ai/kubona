@@ -1,0 +1,39 @@
+namespace kubona_auth
+
+test "verify_rfc9964_mldsa65_jws passes official RFC 9964 Appendix A.1 vector and rejects tamper" {
+    provide { std.sys.Host, kubona_crypto.PqcSys } {
+        let raw = std.sys.Fs.read_text("../contracts/rfc9964-mldsa65-vector.json") catch {
+            _ => std.sys.Fs.read_text("../../contracts/rfc9964-mldsa65-vector.json") catch { _ => { assert false; return } }
+        }
+        let doc = std.json.Value.parse(raw) catch { _ => { assert false; return } }
+        let pk_hex = (doc.get("raw_public_key_hex") catch { _ => { assert false; return } }).as_str() ?? ""
+        let jws = (doc.get("jws") catch { _ => { assert false; return } }).as_str() ?? ""
+        let pk = std.enc.hex_decode_vec(pk_hex) catch { _ => { assert false; return } }
+
+        let verified = verify_rfc9964_mldsa65_jws(jws, pk.view_of(), 0) catch { _ => { assert false; return } }
+        assert verified.alg == "ML-DSA-65"
+
+        // Fail-closed: rejecting alg="none" header injection
+        let bad_alg = "eyJhbGciOiJub25lIn0.e30.AAAA"
+        let r_alg = try verify_rfc9964_mldsa65_jws(bad_alg, pk.view_of(), 0)
+        assert r_alg is .Err(.UnsupportedAlgorithm)
+    }
+}
+
+test "kbt_ opaque principal tokens verify constant-time and reject wrong prefix or value" {
+    let tok = "kbt_agent_principal_0123456789abcdef"
+    let digest = std.enc.hex_str(std.crypto.sha256(tok))
+    assert verify_kbt_bearer("Bearer ${tok}", digest)
+    assert !verify_kbt_bearer("Bearer wrong_prefix_0123456789abcdef", digest)
+    assert !verify_kbt_bearer("Bearer kbt_short", digest)
+    assert !verify_kbt_bearer("Basic ${tok}", digest)
+}
+
+test "threat boundary preserves public reads and gates writes" {
+    assert is_public_read_route("GET", "/api/health")
+    assert is_public_read_route("GET", "/api/integrity")
+    assert is_public_read_route("POST", "/api/ifc/check")
+    assert !is_public_read_route("POST", "/api/events")
+    assert !is_public_read_route("POST", "/api/qir/lower")
+    assert !is_public_read_route("POST", "/api/bio/tokenize")
+}

@@ -1,0 +1,44 @@
+namespace kubona_verify
+
+test "SimFs durable atomic write leaves zero sibling temp files and survives overwrite" {
+    provide { std.sim.SimDisk, std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/kubona/keyring")?
+        std.sys.Fs.write_durable(
+            "/kubona/keyring/active.encv2",
+            std.bytes.of_str("enc:v2:gen1:sealed-seed-bytes"),
+            std.os.SyncMode.Stable
+        )?
+        assert std.sys.Fs.read_text("/kubona/keyring/active.encv2")? == "enc:v2:gen1:sealed-seed-bytes"
+
+        // Atomic key rotation overwrite must leave exactly 1 durable file, never partial or orphan temp
+        std.sys.Fs.write_durable(
+            "/kubona/keyring/active.encv2",
+            std.bytes.of_str("enc:v2:gen2:rotated-seed-bytes"),
+            std.os.SyncMode.Stable
+        )?
+        assert std.sys.Fs.read_text("/kubona/keyring/active.encv2")? == "enc:v2:gen2:rotated-seed-bytes"
+
+        let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list("/kubona/keyring")?
+        assert entries.len() == 1u64 && entries[0u64].name == "active.encv2"
+    }
+}
+
+test "SimFs simulated power-loss crash preserves last synced BioAlign CAS checkpoint" (seed: u64, mut t: std.Tape) {
+    let _ = seed
+    provide { std.sim.SimDisk, std.sys.SimFs } {
+        std.sys.Fs.make_dir_all("/kubona/cas")?
+        std.sys.Fs.write_durable(
+            "/kubona/cas/sha256_1mbo.cif.gz",
+            std.bytes.of_str("GZIP_DURABLE_PAYLOAD_V1"),
+            std.os.SyncMode.Stable
+        )?
+        // Unsynced scratch write before sudden simulated power cut
+        std.sys.Fs.write("/kubona/cas/in_flight.tmp", std.bytes.of_str("UNSYNCED_PARTIAL"))?
+
+        std.sim.Disk.crash_from(mut t)
+
+        // After sudden power-loss crash across every Tape schedule, durable Stable file MUST survive intact
+        let after = std.sys.Fs.read_text("/kubona/cas/sha256_1mbo.cif.gz")?
+        assert after == "GZIP_DURABLE_PAYLOAD_V1"
+    }
+}

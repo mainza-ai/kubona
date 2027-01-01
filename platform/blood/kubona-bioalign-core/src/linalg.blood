@@ -1,0 +1,264 @@
+/// Deterministic 3D linear algebra: 4x4 symmetric Jacobi eigendecomposition & proper Horn-quaternion Kabsch (det=+1).
+/// Exact numerical parity with `platform/crates/bioalign-core/src/linalg.rs`.
+namespace kubona_bioalign_core
+
+const RAD_TO_DEG: f64 = 57.2957795130823208768
+
+@derive(Copy)
+pub struct Vec3 {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+@derive(Copy)
+pub struct Mat3 {
+    pub r00: f64, pub r01: f64, pub r02: f64,
+    pub r10: f64, pub r11: f64, pub r12: f64,
+    pub r20: f64, pub r21: f64, pub r22: f64,
+}
+
+@derive(Copy)
+pub struct KabschResult {
+    pub r: Mat3,
+    pub t: Vec3,
+    pub rmsd: f64,
+}
+
+pub fn vec3(x: f64, y: f64, z: f64) -> Vec3 { Vec3 { x, y, z } }
+pub fn vec3_zero() -> Vec3 { Vec3 { x: 0.0, y: 0.0, z: 0.0 } }
+
+pub fn eye3() -> Mat3 {
+    Mat3 {
+        r00: 1.0, r01: 0.0, r02: 0.0,
+        r10: 0.0, r11: 1.0, r12: 0.0,
+        r20: 0.0, r21: 0.0, r22: 1.0,
+    }
+}
+
+pub fn v_sub(a: Vec3, b: Vec3) -> Vec3 { Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+pub fn v_add(a: Vec3, b: Vec3) -> Vec3 { Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+pub fn v_dot(a: Vec3, b: Vec3) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn v_cross(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3 {
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x,
+    }
+}
+pub fn v_norm_sq(a: Vec3) -> f64 { v_dot(a, a) }
+pub fn v_norm(a: Vec3) -> f64 { std.f64.sqrt(v_norm_sq(a)) }
+pub fn v_dist_sq(a: Vec3, b: Vec3) -> f64 { v_norm_sq(v_sub(a, b)) }
+pub fn v_dist(a: Vec3, b: Vec3) -> f64 { std.f64.sqrt(v_dist_sq(a, b)) }
+
+pub fn apply_rt(p: Vec3, r: Mat3, t: Vec3) -> Vec3 {
+    Vec3 {
+        x: r.r00 * p.x + r.r01 * p.y + r.r02 * p.z + t.x,
+        y: r.r10 * p.x + r.r11 * p.y + r.r12 * p.z + t.y,
+        z: r.r20 * p.x + r.r21 * p.y + r.r22 * p.z + t.z,
+    }
+}
+
+pub fn mat_mul(a: Mat3, b: Mat3) -> Mat3 {
+    Mat3 {
+        r00: a.r00 * b.r00 + a.r01 * b.r10 + a.r02 * b.r20,
+        r01: a.r00 * b.r01 + a.r01 * b.r11 + a.r02 * b.r21,
+        r02: a.r00 * b.r02 + a.r01 * b.r12 + a.r02 * b.r22,
+        r10: a.r10 * b.r00 + a.r11 * b.r10 + a.r12 * b.r20,
+        r11: a.r10 * b.r01 + a.r11 * b.r11 + a.r12 * b.r21,
+        r12: a.r10 * b.r02 + a.r11 * b.r12 + a.r12 * b.r22,
+        r20: a.r20 * b.r00 + a.r21 * b.r10 + a.r22 * b.r20,
+        r21: a.r20 * b.r01 + a.r21 * b.r11 + a.r22 * b.r21,
+        r22: a.r20 * b.r02 + a.r21 * b.r12 + a.r22 * b.r22,
+    }
+}
+
+pub fn mat_t(a: Mat3) -> Mat3 {
+    Mat3 {
+        r00: a.r00, r01: a.r10, r02: a.r20,
+        r10: a.r01, r11: a.r11, r12: a.r21,
+        r20: a.r02, r21: a.r12, r22: a.r22,
+    }
+}
+
+pub fn det3(m: Mat3) -> f64 {
+    m.r00 * (m.r11 * m.r22 - m.r12 * m.r21)
+        - m.r01 * (m.r10 * m.r22 - m.r12 * m.r20)
+        + m.r02 * (m.r10 * m.r21 - m.r11 * m.r20)
+}
+
+pub fn rotation_angle_deg(r: Mat3) -> f64 {
+    let tr = r.r00 + r.r11 + r.r22
+    let cos_theta = (tr - 1.0) * 0.5
+    if cos_theta < -1.0 { cos_theta = -1.0 }
+    if cos_theta > 1.0 { cos_theta = 1.0 }
+    std.f64.acos(cos_theta) * RAD_TO_DEG
+}
+
+/// Deterministic symmetric 4x4 Jacobi eigendecomposition (Horn 1987 quaternion Kabsch).
+/// Guarantees proper right-handed rotation (det(R) = +1.0 strictly).
+pub fn kabsch(query: [Vec3], target: [Vec3]) -> KabschResult {
+    let n = if query.len() < target.len() { query.len() } else { target.len() }
+    if n == 0 {
+        return KabschResult { r: eye3(), t: vec3_zero(), rmsd: 0.0 }
+    }
+    let inv_n = 1.0 / (n.to_f64())
+    let qmx: f64 = 0.0
+    let qmy: f64 = 0.0
+    let qmz: f64 = 0.0
+    let tmx: f64 = 0.0
+    let tmy: f64 = 0.0
+    let tmz: f64 = 0.0
+    let i: u64 = 0
+    while i < n {
+        qmx += query[i].x; qmy += query[i].y; qmz += query[i].z
+        tmx += target[i].x; tmy += target[i].y; tmz += target[i].z
+        i += 1
+    }
+    let q_mean = vec3(qmx * inv_n, qmy * inv_n, qmz * inv_n)
+    let t_mean = vec3(tmx * inv_n, tmy * inv_n, tmz * inv_n)
+
+    // Cross-covariance S = sum (target_i - t_mean) (query_i - q_mean)^T
+    let sxx: f64 = 0.0; let sxy: f64 = 0.0; let sxz: f64 = 0.0
+    let syx: f64 = 0.0; let syy: f64 = 0.0; let syz: f64 = 0.0
+    let szx: f64 = 0.0; let szy: f64 = 0.0; let szz: f64 = 0.0
+    i = 0
+    while i < n {
+        let tc = v_sub(target[i], t_mean)
+        let qc = v_sub(query[i], q_mean)
+        sxx += tc.x * qc.x; sxy += tc.x * qc.y; sxz += tc.x * qc.z
+        syx += tc.y * qc.x; syy += tc.y * qc.y; syz += tc.y * qc.z
+        szx += tc.z * qc.x; szy += tc.z * qc.y; szz += tc.z * qc.z
+        i += 1
+    }
+
+    // 4x4 Horn symmetric matrix stored flat row-major (16 elements)
+    let a: [f64; 16] = [
+        sxx + syy + szz, syz - szy, szx - sxz, sxy - syx,
+        syz - szy, sxx - syy - szz, sxy + syx, szx + sxz,
+        szx - sxz, sxy + syx, -sxx + syy - szz, syz + szy,
+        sxy - syx, szx + sxz, syz + szy, -sxx - syy + szz,
+    ]
+    let v: [f64; 16] = [
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ]
+
+    let iter: u64 = 0
+    while iter < 64 {
+        iter += 1
+        let p: u64 = 0
+        let q: u64 = 1
+        let max_off = std.f64.abs(a[1])
+        let r: u64 = 0
+        while r < 4 {
+            let c = r + 1
+            while c < 4 {
+                let val = std.f64.abs(a[r * 4 + c])
+                if val > max_off { max_off = val; p = r; q = c }
+                c += 1
+            }
+            r += 1
+        }
+        if max_off < 1e-15 { break }
+        let app = a[p * 4 + p]
+        let aqq = a[q * 4 + q]
+        let apq = a[p * 4 + q]
+        let tau = (aqq - app) / (2.0 * apq)
+        let t_val = if tau >= 0.0 {
+            1.0 / (tau + std.f64.sqrt(1.0 + tau * tau))
+        } else {
+            -1.0 / (-tau + std.f64.sqrt(1.0 + tau * tau))
+        }
+        let cs = 1.0 / std.f64.sqrt(1.0 + t_val * t_val)
+        let sn = t_val * cs
+
+        a[p * 4 + p] = app - t_val * apq
+        a[q * 4 + q] = aqq + t_val * apq
+        a[p * 4 + q] = 0.0
+        a[q * 4 + p] = 0.0
+        let k: u64 = 0
+        while k < 4 {
+            if k != p && k != q {
+                let arp = a[k * 4 + p]
+                let arq = a[k * 4 + q]
+                let np = cs * arp - sn * arq
+                let nq = sn * arp + cs * arq
+                a[k * 4 + p] = np; a[p * 4 + k] = np
+                a[k * 4 + q] = nq; a[q * 4 + k] = nq
+            }
+            k += 1
+        }
+        k = 0
+        while k < 4 {
+            let vrp = v[k * 4 + p]
+            let vrq = v[k * 4 + q]
+            v[k * 4 + p] = cs * vrp - sn * vrq
+            v[k * 4 + q] = sn * vrp + cs * vrq
+            k += 1
+        }
+    }
+
+    let best_col: u64 = 0
+    let best_val = a[0]
+    let col: u64 = 1
+    while col < 4 {
+        let ev = a[col * 4 + col]
+        if ev > best_val { best_val = ev; best_col = col }
+        col += 1
+    }
+    let w = v[0 * 4 + best_col]
+    let x = v[1 * 4 + best_col]
+    let y = v[2 * 4 + best_col]
+    let z = v[3 * 4 + best_col]
+    let qn = std.f64.sqrt(w * w + x * x + y * y + z * z)
+    let rot = if qn < 1e-12 {
+        eye3()
+    } else {
+        let nw = w / qn
+        let nx = x / qn
+        let ny = y / qn
+        let nz = z / qn
+        Mat3 {
+            r00: 1.0 - 2.0 * (ny * ny + nz * nz),
+            r01: 2.0 * (nx * ny - nw * nz),
+            r02: 2.0 * (nx * nz + nw * ny),
+            r10: 2.0 * (nx * ny + nw * nz),
+            r11: 1.0 - 2.0 * (nx * nx + nz * nz),
+            r12: 2.0 * (ny * nz - nw * nx),
+            r20: 2.0 * (nx * nz - nw * ny),
+            r21: 2.0 * (ny * nz + nw * nx),
+            r22: 1.0 - 2.0 * (nx * nx + ny * ny),
+        }
+    }
+
+    let rt_mean = apply_rt(t_mean, rot, vec3_zero())
+    let tr = v_sub(q_mean, rt_mean)
+    let sum_sq: f64 = 0.0
+    i = 0
+    while i < n {
+        let fitted = apply_rt(target[i], rot, tr)
+        sum_sq += v_dist_sq(fitted, query[i])
+        i += 1
+    }
+    KabschResult { r: rot, t: tr, rmsd: std.f64.sqrt(sum_sq * inv_n) }
+}
+
+/// Dihedral angle in radians for four 3D points (p0, p1, p2, p3).
+pub fn dihedral_rad(p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3) -> f64 {
+    let b0 = v_sub(p0, p1)
+    let b1 = v_sub(p2, p1)
+    let b2 = v_sub(p3, p2)
+    let b1_len = v_norm(b1)
+    if b1_len < 1e-9 { return 0.0 }
+    let b1_u = vec3(b1.x / b1_len, b1.y / b1_len, b1.z / b1_len)
+    let d0 = v_dot(b0, b1_u)
+    let d2 = v_dot(b2, b1_u)
+    let v = v_sub(b0, vec3(b1_u.x * d0, b1_u.y * d0, b1_u.z * d0))
+    let w = v_sub(b2, vec3(b1_u.x * d2, b1_u.y * d2, b1_u.z * d2))
+    let x = v_dot(v, w)
+    let y = v_dot(v_cross(b1_u, v), w)
+    std.f64.atan2(y, x)
+}

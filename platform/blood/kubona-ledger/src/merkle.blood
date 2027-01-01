@@ -1,0 +1,62 @@
+/// Exact Kubona Transparency Log Merkle Tree (`platform/core/pkg/crypto/merkle.go` parity).
+/// Leaves:  SHA-256(SHA-256("kubona-merkle-leaf-v1") || data)
+/// Nodes:   SHA-256(0x01 || left || right)
+/// Split:   RFC 6962 largest power of two strictly less than n.
+namespace kubona_ledger
+
+pub fn merkle_leaf(data: [u8]) -> [u8; 32] {
+    let prefix = std.crypto.sha256("kubona-merkle-leaf-v1")
+    let buf = std.bytes.Bytes.with_capacity(32 + data.len())
+    buf.push_bytes(prefix)
+    buf.push_bytes(data)
+    std.crypto.sha256(buf.view_of())
+}
+
+pub fn merkle_leaf_hex(data: [u8]) -> str {
+    std.enc.hex_str(merkle_leaf(data))
+}
+
+pub fn merkle_node(left: [u8; 32], right: [u8; 32]) -> [u8; 32] {
+    let buf = std.bytes.Bytes.with_capacity(65)
+    buf.push_byte(1u8)
+    buf.push_bytes(left)
+    buf.push_bytes(right)
+    std.crypto.sha256(buf.view_of())
+}
+
+fn largest_pow2_lt(n: u64) -> u64 {
+    let k: u64 = 1
+    while k * 2 < n {
+        k = k * 2
+    }
+    k
+}
+
+fn tree_hash_range(leaves: [[u8; 32]], start: u64, len: u64) -> [u8; 32] {
+    if len == 0 {
+        return std.crypto.sha256("")
+    }
+    if len == 1 {
+        return leaves[start]
+    }
+    let k = largest_pow2_lt(len)
+    let left = tree_hash_range(leaves, start, k)
+    let right = tree_hash_range(leaves, start + k, len - k)
+    merkle_node(left, right)
+}
+
+/// Compute the RFC 6962 / Kubona Merkle root over raw leaf payloads.
+pub fn merkle_root_from_payloads(payloads: [str]) -> str {
+    let leaves: Vec<[u8; 32]> = []
+    let i: u64 = 0
+    while i < payloads.len() {
+        leaves.push(merkle_leaf(payloads[i]))
+        i += 1
+    }
+    std.enc.hex_str(tree_hash_range(leaves.view_of(), 0, leaves.len()))
+}
+
+/// Compute the Merkle root directly over precomputed 32-byte leaf digests.
+pub fn merkle_root_from_leaves(leaves: [[u8; 32]]) -> str {
+    std.enc.hex_str(tree_hash_range(leaves, 0, leaves.len()))
+}

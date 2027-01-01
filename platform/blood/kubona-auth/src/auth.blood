@@ -1,0 +1,156 @@
+/// Kubona Auth & Threat-Analyzed Access Policy Engine (Phase 3):
+///   - RFC 9964 ML-DSA-65 JWS/JWT verification (fail-closed `alg == "ML-DSA-65"` check)
+///   - Opaque owner-bound `kbt_` agent principal token parsing & constant-time SHA-256 verification
+///   - Threat-analyzed HTTP boundary: public reads behind limiters, edge auth on writes
+namespace kubona_auth
+
+pub enum AuthError {
+    MalformedToken,
+    UnsupportedAlgorithm,
+    InvalidSignature,
+    TokenExpired,
+    TokenNotYetValid,
+    Unauthorized,
+}
+
+pub struct VerifiedJwt {
+    pub alg: str,
+    pub payload_json: str,
+}
+
+/// Constant-time byte slice comparison (prevents timing leaks on bearer/kbt_ token digests).
+pub fn constant_time_eq(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    let diff: u8 = 0
+    let i: u64 = 0
+    while i < a.len() {
+        diff = diff | (a[i] ^ b[i])
+        i += 1
+    }
+    diff == 0
+}
+
+fn find_dots(s: str) -> Option<(u64, u64)> {
+    let b: [u8] = s
+    let d1: u64 = 0
+    let d2: u64 = 0
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '.' {
+            if count == 0 { d1 = i }
+            else if count == 1 { d2 = i }
+            count += 1
+        }
+        i += 1
+    }
+    if count == 2 && d1 > 0 && d2 > d1 + 1 && d2 + 1 < b.len() {
+        .Some((d1, d2))
+    } else {
+        .None
+    }
+}
+
+fn sub_str(s: str, start: u64, end: u64) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(end - start)
+    out.push_bytes(b[start..end])
+    out.to_str() ?? ""
+}
+
+/// Verify an RFC 9964 ML-DSA-65 compact JWS (`header.payload.sig`) against a raw 1,952-byte public key.
+/// Fail-closed: rejects `none`, `HS256`, `RS256`, malformed base64url, or invalid ML-DSA-65 signatures.
+/// When `now_unix > 0`, enforces optional `exp` and `nbf` claims if present in JSON payload.
+pub fn verify_rfc9964_mldsa65_jws(jws: str, raw_pk: [u8], now_unix: i64) -> VerifiedJwt
+    needs { kubona_crypto.PqcSys }
+    fails { AuthError } {
+    let (d1, d2) = find_dots(jws) ?? fail AuthError.MalformedToken
+    let hdr_b64 = sub_str(jws, 0, d1)
+    let pay_b64 = sub_str(jws, d1 + 1, d2)
+    let sig_b64 = sub_str(jws, d2 + 1, jws.len())
+
+    let hdr_bytes = std.enc.base64_decode_vec(hdr_b64, .UrlNoPad) catch { _ => fail AuthError.MalformedToken }
+    let pay_bytes = std.enc.base64_decode_vec(pay_b64, .UrlNoPad) catch { _ => fail AuthError.MalformedToken }
+    let sig_bytes = std.enc.base64_decode_vec(sig_b64, .UrlNoPad) catch { _ => fail AuthError.MalformedToken }
+
+    let hb = std.bytes.Bytes.with_capacity(hdr_bytes.len())
+    hb.push_bytes(hdr_bytes.view_of())
+    let hdr_str = hb.to_str() ?? fail AuthError.MalformedToken
+    let hdr_doc = std.json.Value.parse(hdr_str) catch { _ => fail AuthError.MalformedToken }
+    let alg = (hdr_doc.get("alg") catch { _ => fail AuthError.UnsupportedAlgorithm }).as_str() ?? ""
+    if alg != "ML-DSA-65" {
+        fail AuthError.UnsupportedAlgorithm
+    }
+
+    let jb: [u8] = jws
+    let signing_input = jb[0..d2]
+    if !kubona_crypto.mldsa65_verify_raw(raw_pk, signing_input, sig_bytes.view_of()) {
+        fail AuthError.InvalidSignature
+    }
+
+    let pb = std.bytes.Bytes.with_capacity(pay_bytes.len())
+    pb.push_bytes(pay_bytes.view_of())
+    let payload_str = pb.to_str() ?? ""
+
+    if now_unix > 0 && payload_str.len() > 0 {
+        match try std.json.Value.parse(payload_str) {
+            .Ok(pdoc) => {
+                match try pdoc.get("exp") {
+                    .Ok(ev) => {
+                        if ev.as_i64() is .Some(exp_ts) && now_unix >= exp_ts {
+                            fail AuthError.TokenExpired
+                        }
+                    },
+                    .Err(_) => (),
+                }
+                match try pdoc.get("nbf") {
+                    .Ok(nv) => {
+                        if nv.as_i64() is .Some(nbf_ts) && now_unix < nbf_ts {
+                            fail AuthError.TokenNotYetValid
+                        }
+                    },
+                    .Err(_) => (),
+                }
+            },
+            .Err(_) => (),
+        }
+    }
+
+    VerifiedJwt { alg, payload_json: payload_str }
+}
+
+/// Validate an opaque owner-bound `kbt_` agent principal bearer token against an expected SHA-256 hex digest.
+pub fn verify_kbt_bearer(auth_header: str, expected_sha256_hex: str) -> bool {
+    if !auth_header.starts_with("Bearer ") { return false }
+    let token = sub_str(auth_header, 7, auth_header.len()).trim()
+    if !token.starts_with("kbt_") || token.len() < 16 { return false }
+    let actual = std.enc.hex_str(std.crypto.sha256(token))
+    let ab: [u8] = actual
+    let eb: [u8] = expected_sha256_hex
+    constant_time_eq(ab, eb)
+}
+
+/// Validate an operator Bearer token (either `kbt_...` or configured dev/prod API token) via constant-time SHA-256.
+pub fn verify_bearer_sha256(auth_header: str, expected_sha256_hex: str) -> bool {
+    if expected_sha256_hex.len() != 64 { return false }
+    if !auth_header.starts_with("Bearer ") { return false }
+    let token = sub_str(auth_header, 7, auth_header.len()).trim()
+    if token.len() == 0 { return false }
+    let actual = std.enc.hex_str(std.crypto.sha256(token))
+    let ab: [u8] = actual
+    let eb: [u8] = expected_sha256_hex
+    constant_time_eq(ab, eb)
+}
+
+/// Kubona Production Bar threat-boundary classification:
+/// Reads (`/api/health`, `/api/integrity`, `/api/ifc/check`) stay public behind rate limiters;
+/// writes & compute mutations require authenticated edge credentials.
+pub fn is_public_read_route(method: str, path: str) -> bool {
+    if method == "GET" && (path == "/api/health" || path == "/api/integrity") {
+        return true
+    }
+    if method == "POST" && path == "/api/ifc/check" {
+        return true
+    }
+    false
+}

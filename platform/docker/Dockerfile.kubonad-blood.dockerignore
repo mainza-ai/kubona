@@ -1,0 +1,9 @@
+# Restrict repo-root Docker build context for Dockerfile.kubonad-blood
+*
+!scripts/install-blood.sh
+!platform/contracts/**
+!platform/blood/**
+platform/blood/target
+platform/blood/bin
+platform/blood/.blood
+platform/blood/**/.blood

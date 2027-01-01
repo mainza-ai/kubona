@@ -1,0 +1,13 @@
+/// Kubona Schema-37 Durable Job Queue & Autonomous Research Loop Checkpoint Store.
+/// Strictly compatible with Go `platform/core/pkg/ledger` (`sessions`, `jobs`, `loops`,
+/// and the fail-closed `jobs_outcome_unknown_nodelete` trigger).
+Package {
+    name: "kubona_jobs"
+    src: "src"
+    caps: [.Fs, .Random]
+    deps: [
+        Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_sqlite", allow_ffi: true, caps: [.Fs] },
+        Dep { name: "kubona_ledger", allow_ffi: true, caps: [.Fs, .Random] },
+    ]
+}

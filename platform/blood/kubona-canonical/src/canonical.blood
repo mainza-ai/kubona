@@ -1,0 +1,147 @@
+/// Strict canonical JSON emission for Kubona cryptographic provenance.
+///
+/// Unlike `std.json.Writer`, which silently emits `null` for `NaN`/`Infinity` and
+/// preserves object key insertion order, `kubona_canonical` enforces:
+/// - Fail-closed refusal on non-finite floats (`NaN`, `+Inf`, `-Inf`).
+/// - Lexicographic UTF-8 key ordering for all JSON objects.
+/// - Raw UTF-8 pass-through (no unnecessary `\uXXXX` escaping of printable Unicode).
+/// - Zero extra whitespace (compact JSON).
+namespace kubona_canonical
+
+pub enum CanonicalError {
+    NonFiniteFloat,
+    InvalidJson,
+}
+
+fn push_escaped_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte('"')
+    let b: [u8] = s
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '"' {
+            out.push_str("\\\"")
+        } else if c == '\\' {
+            out.push_str("\\\\")
+        } else if c == '\n' {
+            out.push_str("\\n")
+        } else if c == '\r' {
+            out.push_str("\\r")
+        } else if c == '\t' {
+            out.push_str("\\t")
+        } else if c == 0x08u8 {
+            out.push_str("\\b")
+        } else if c == 0x0cu8 {
+            out.push_str("\\f")
+        } else if c < 0x20u8 {
+            let hex = "0123456789abcdef"
+            let hb: [u8] = hex
+            out.push_str("\\u00")
+            out.push_byte(hb[(c >> 4).to_u64()])
+            out.push_byte(hb[(c & 0x0fu8).to_u64()])
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.push_byte('"')
+}
+
+fn cmp_str_bytes(a: str, b: str) -> i32 {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    let i: u64 = 0
+    while i < n {
+        if ab[i] < bb[i] { return -1 }
+        if ab[i] > bb[i] { return 1 }
+        i += 1
+    }
+    if ab.len() < bb.len() { -1 } else if ab.len() > bb.len() { 1 } else { 0 }
+}
+
+fn sort_indices_by_key(keys: [str]) -> Vec<u64> {
+    let idx: Vec<u64> = []
+    let i: u64 = 0
+    while i < keys.len() {
+        idx.push(i)
+        i += 1
+    }
+    // Insertion sort — deterministic, zero extra allocations, fast for JSON object keys.
+    let j: u64 = 1
+    while j < idx.len() {
+        let cur = idx[j]
+        let k = j
+        while k > 0 && cmp_str_bytes(keys[idx[k - 1]], keys[cur]) > 0 {
+            idx[k] = idx[k - 1]
+            k -= 1
+        }
+        idx[k] = cur
+        j += 1
+    }
+    idx
+}
+
+/// Emit a finite IEEE-754 `f64` in canonical JSON form; fails closed on NaN/Infinity.
+pub fn write_canonical_f64(mut out: std.bytes.Bytes, x: f64) fails { CanonicalError } {
+    if x.is_nan() || x.is_infinite() {
+        fail CanonicalError.NonFiniteFloat
+    }
+    let normalized = if x == 0.0 { 0.0 } else { x }
+    out.push_str("${normalized}")
+}
+
+/// Serialize a parsed `std.json.Value` to strict canonical JSON bytes.
+pub fn emit_value(mut out: std.bytes.Bytes, v: std.json.Value) fails { CanonicalError } {
+    match v {
+        .Null => out.push_str("null"),
+        .Bool { value } => out.push_str(if value { "true" } else { "false" }),
+        .Number { value } => out.push_str(value.text),
+        .Str { value } => push_escaped_str(mut out, value),
+        .List { items } => {
+            out.push_byte('[')
+            let i: u64 = 0
+            while i < items.len() {
+                if i > 0 { out.push_byte(',') }
+                emit_value(mut out, items[i])?
+                i += 1
+            }
+            out.push_byte(']')
+        },
+        .Object { keys, values } => {
+            let kvec: Vec<str> = []
+            let i: u64 = 0
+            while i < keys.len() {
+                kvec.push(keys[i].clone())
+                i += 1
+            }
+            let order = sort_indices_by_key(kvec.view_of())
+            out.push_byte('{')
+            let j: u64 = 0
+            while j < order.len() {
+                if j > 0 { out.push_byte(',') }
+                let idx = order[j]
+                push_escaped_str(mut out, keys[idx])
+                out.push_byte(':')
+                emit_value(mut out, values[idx])?
+                j += 1
+            }
+            out.push_byte('}')
+        },
+    }
+}
+
+/// Parse an arbitrary JSON string and return its canonical JSON string.
+pub fn canonicalize_json(raw: str) -> str fails { CanonicalError } {
+    let val = std.json.Value.parse(raw) catch { _ => fail CanonicalError.InvalidJson }
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    emit_value(mut out, val)?
+    out.to_str() ?? fail CanonicalError.InvalidJson
+}
+
+/// Compute Kubona's canonical `evidence_id` (`"ev_" + sha256_hex(canonical_json)`).
+pub fn evidence_id(raw_json: str) -> str fails { CanonicalError } {
+    let canon = canonicalize_json(raw_json)?
+    let digest = std.crypto.sha256(canon)
+    "ev_${std.enc.hex_str(digest)}"
+}

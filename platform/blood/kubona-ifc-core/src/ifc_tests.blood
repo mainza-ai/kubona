@@ -1,0 +1,97 @@
+namespace kubona_ifc_core
+
+fn readers(names: [str]) -> PrincipalSet {
+    PrincipalSet.from_slice(names)
+}
+
+test "public flows anywhere within same universe" {
+    let pub_label = ConfidentialityLabel.public("lab")
+    let priv_label = ConfidentialityLabel.restricted("lab", readers(["alice"]))
+    assert pub_label.can_flow_to(priv_label)
+    assert pub_label.can_flow_to(pub_label)
+}
+
+test "private cannot flow to public" {
+    let pub_label = ConfidentialityLabel.public("lab")
+    let priv_label = ConfidentialityLabel.restricted("lab", readers(["alice"]))
+    assert !priv_label.can_flow_to(pub_label)
+}
+
+test "restricted narrowing is safe, widening is denied" {
+    let label_ab = ConfidentialityLabel.restricted("lab", readers(["alice", "bob"]))
+    let label_a = ConfidentialityLabel.restricted("lab", readers(["alice"]))
+    assert label_ab.can_flow_to(label_a)
+    assert !label_a.can_flow_to(label_ab)
+}
+
+test "cross-universe flow is blocked" {
+    let label1 = ConfidentialityLabel.public("lab-1")
+    let label2 = ConfidentialityLabel.public("lab-2")
+    assert !label1.can_flow_to(label2)
+}
+
+test "T-14 flow is transitive and denies laundering" {
+    let ab = ReaderSet.Only(readers(["alice", "bob"]))
+    let a = ReaderSet.Only(readers(["alice"]))
+    assert ab.can_flow_to(a)
+    assert a.can_flow_to(a)
+    assert !a.can_flow_to(ab)
+}
+
+test "T-14 flow is reflexive and antisymmetric" {
+    let a = ReaderSet.Only(readers(["alice"]))
+    let b = ReaderSet.Only(readers(["bob"]))
+    assert a.can_flow_to(a)
+    assert b.can_flow_to(b)
+
+    let la1 = ConfidentialityLabel.restricted("lab", readers(["alice"]))
+    let la2 = ConfidentialityLabel.restricted("lab", readers(["alice"]))
+    assert la1.can_flow_to(la2) && la2.can_flow_to(la1)
+    assert la1.equals(la2)
+
+    let lb = ConfidentialityLabel.restricted("lab", readers(["bob"]))
+    assert !(la1.can_flow_to(lb) && lb.can_flow_to(la1))
+}
+
+test "T-14 empty reader set semantics (narrowing into empty safe, empty never widens)" {
+    let empty = ReaderSet.Only(PrincipalSet.empty())
+    let a = ReaderSet.Only(readers(["alice"]))
+    let everyone = ReaderSet.Everyone
+
+    assert a.can_flow_to(empty)
+    assert everyone.can_flow_to(empty)
+    assert empty.can_flow_to(empty)
+    assert !empty.can_flow_to(a)
+    assert !empty.can_flow_to(everyone)
+}
+
+test "T-14 join is least upper bound and disjoint tenant mix is fail-closed" {
+    let a = ReaderSet.Only(readers(["alice"]))
+    let b = ReaderSet.Only(readers(["bob"]))
+    let ab = ReaderSet.Only(readers(["alice", "bob"]))
+
+    assert a.join(b).equals(b.join(a))
+    assert a.join(a).equals(a)
+
+    let jab = ab.join(a)
+    assert jab.equals(a)
+    assert ab.can_flow_to(jab) && a.can_flow_to(jab)
+
+    let z = ReaderSet.Only(readers(["alice"]))
+    assert jab.can_flow_to(z) == (ab.can_flow_to(z) && a.can_flow_to(z))
+
+    let mixed = a.join(b)
+    assert mixed.equals(ReaderSet.Only(PrincipalSet.empty()))
+    assert !mixed.can_flow_to(a)
+    assert !mixed.can_flow_to(b)
+}
+
+test "T-14 label join gates universe and computes reader LUB" {
+    let la = ConfidentialityLabel.restricted("lab", readers(["alice", "bob"]))
+    let lb = ConfidentialityLabel.restricted("lab", readers(["bob"]))
+    let joined = la.join(lb)
+    assert joined is .Some(j) && j.readers.equals(ReaderSet.Only(readers(["bob"])))
+
+    let other = ConfidentialityLabel.public("other-lab")
+    assert la.join(other) is .None
+}

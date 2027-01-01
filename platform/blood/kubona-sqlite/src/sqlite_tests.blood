@@ -1,0 +1,56 @@
+namespace kubona_sqlite
+
+test "flock mutual exclusion and schema-37 SQLite features (auto_vacuum, expr index, trigger, VACUUM INTO)" {
+    provide { std.sys.Host, SqlSys } {
+        let dir = "/tmp/kubona_sqlite_unit_test"
+        let _ = std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        let db_path = "${dir}/test.db"
+        let lock_path = "${db_path}.lock"
+        let backup_path = "${dir}/backup.db"
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+        let _ = std.sys.Fs.remove(backup_path) catch { _ => () }
+
+        // 1. Exclusive flock blocks second acquisition with LockedByAnotherDaemon
+        let lock1 = LockGuard.acquire(lock_path) catch { _ => { assert false; return } }
+        let lock2 = try LockGuard.acquire(lock_path)
+        assert lock2 is .Err(.LockedByAnotherDaemon)
+
+        // 2. Open DB, enable auto_vacuum=INCREMENTAL + WAL, expression index, delete-protection trigger
+        let db = Database.open(db_path) catch { _ => { lock1.release(); assert false; return } }
+        let _ = db.exec("PRAGMA auto_vacuum = INCREMENTAL;") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let _ = db.exec("PRAGMA journal_mode = WAL;") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let _ = db.exec("PRAGMA foreign_keys = ON;") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let _ = db.exec("CREATE TABLE tenant_members (id TEXT PRIMARY KEY, pubkey_hex TEXT NOT NULL);") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let _ = db.exec("CREATE UNIQUE INDEX idx_tm_pk_lower ON tenant_members(lower(pubkey_hex));") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let _ = db.exec("CREATE TABLE jobs (id TEXT PRIMARY KEY, status TEXT NOT NULL);") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let _ = db.exec("CREATE TRIGGER jobs_outcome_unknown_nodelete BEFORE DELETE ON jobs WHEN OLD.status = 'OUTCOME_UNKNOWN' BEGIN SELECT RAISE(ABORT, 'outcome_unknown jobs cannot be deleted'); END;") catch { _ => { db.close(); lock1.release(); assert false; return } }
+
+        // Insert + case-insensitive expression index duplicate rejection (SQLITE_CONSTRAINT = 19)
+        let _ = db.exec("INSERT INTO tenant_members VALUES ('m1', 'AbCdEf');") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let dup_rc = db.exec_code("INSERT INTO tenant_members VALUES ('m2', 'abcdef');")
+        assert dup_rc == 19
+
+        // Trigger rejects deletion of OUTCOME_UNKNOWN job (SQLITE_CONSTRAINT = 19)
+        let _ = db.exec("INSERT INTO jobs VALUES ('j1', 'OUTCOME_UNKNOWN');") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let del_rc = db.exec_code("DELETE FROM jobs WHERE id = 'j1';")
+        assert del_rc == 19
+
+        // VACUUM INTO + integrity_check
+        let _ = db.exec("VACUUM INTO '${backup_path}';") catch { _ => { db.close(); lock1.release(); assert false; return } }
+        let ic = db.query_text("PRAGMA integrity_check;") catch { _ => "" }
+        assert ic == "ok"
+
+        db.close()
+        lock1.release()
+
+        // Lock can be re-acquired cleanly after release
+        let lock3 = LockGuard.acquire(lock_path) catch { _ => { assert false; return } }
+        lock3.release()
+
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-wal") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-shm") catch { _ => () }
+        let _ = std.sys.Fs.remove(lock_path) catch { _ => () }
+        let _ = std.sys.Fs.remove(backup_path) catch { _ => () }
+    }
+}

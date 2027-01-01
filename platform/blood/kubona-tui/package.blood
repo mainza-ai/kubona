@@ -1,0 +1,16 @@
+/// Kubona HPC SSH Flight Recorder (`pkg/tui`, < 3 MB static native binary, Phase 2).
+/// Interactive whole-cell terminal dashboard for headless Linux/HPC clusters over SSH,
+/// with live PQC TLS 1.3 (0x11EC) self-check and headless `tui.TestApp` unit tests.
+Package {
+    name: "kubona_tui"
+    src: "src"
+    entry: "kubona_tui.main"
+    caps: [.Env, .Fs, .Random, .Stdio, .Tty]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true },
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "kubona_crypto", allow_ffi: true, caps: [.Fs, .Random] },
+    ]
+}

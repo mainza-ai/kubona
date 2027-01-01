@@ -1,0 +1,15 @@
+namespace kubona_llm
+
+test "extract_json_object strips markdown fences cleanly" {
+    let fenced = "```json\n{\"schema\":\"kubona.chemistry.problem/v1\"}\n```"
+    assert extract_json_object(fenced) == "{\"schema\":\"kubona.chemistry.problem/v1\"}"
+}
+
+test "penny-exact 96-bit decimal cost estimation for DeepSeek V4.1 Flash 1214" {
+    // 1,000,000 prompt ($0.15) + 1,000,000 completion ($0.60) = $0.75000000
+    let c1 = estimate_list_cost_usd(1_000_000, 1_000_000)
+    assert c1 == "0.75000000"
+    // 1,000 prompt ($0.00015) + 500 completion ($0.00030) = $0.00045000
+    let c2 = estimate_list_cost_usd(1_000, 500)
+    assert c2 == "0.00045000"
+}

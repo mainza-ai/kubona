@@ -1,0 +1,36 @@
+/// Kubona Blood Workspace — capability-enforced native control plane,
+/// cryptographic facade, formal verification models, and deterministic
+/// compute cores.
+///
+/// Pinned toolchain: anomalyco/blood v0.0.29 (installed via scripts/install-blood.sh).
+/// All transitive package capability grants are centrally audited here.
+Workspace {
+    members: [
+        "kubona-canonical",
+        "kubona-ucan",
+        "kubona-proto",
+        "kubona-sqlite",
+        "kubona-crypto",
+        "kubona-ledger",
+        "kubona-jobs",
+        "kubona-auth",
+        "kubona-bridge-client",
+        "kubona-bridge-cli",
+        "kubona-llm",
+        "kubona-llm-cli",
+        "kubona-ifc-core",
+        "kubona-qir-core",
+        "kubona-qir-cli",
+        "kubona-bioalign-core",
+        "kubona-bioalign-cli",
+        "kubona-verify",
+        "kubona-mcp",
+        "kubona-tui",
+        "kubona-api",
+    ]
+    grants: [
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Clock, .Fs, .Net, .Random] },
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] },
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] },
+    ]
+}

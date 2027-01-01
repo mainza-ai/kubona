@@ -1,0 +1,161 @@
+namespace kubona_qir_cli
+
+fn say_out(s: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out(s) catch { _ => () }
+}
+
+fn say_err(s: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_err_bytes("${s}\n") catch { _ => () }
+}
+
+fn json_escape(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len() + 32)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '"' { out.push_str("\\\"") }
+        else if c == '\\' { out.push_str("\\\\") }
+        else if c == '\n' { out.push_str("\\n") }
+        else if c == '\r' { out.push_str("\\r") }
+        else if c == '\t' { out.push_str("\\t") }
+        else { out.push_byte(c) }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+struct GateCount { name: str, count: u64 }
+
+fn str_lt(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
+    let i: u64 = 0
+    while i < n {
+        if ab[i] != bb[i] { return ab[i] < bb[i] }
+        i += 1
+    }
+    ab.len() < bb.len()
+}
+
+fn count_native_gates(c: kubona_qir_core.Circuit) -> Vec<GateCount> {
+    let counts: Vec<GateCount> = []
+    let i: u64 = 0
+    while i < c.gates.len() {
+        let nm = if c.gates[i].name == "cnot" { "cx" } else { c.gates[i].name }
+        let found = false
+        let j: u64 = 0
+        while j < counts.len() {
+            if counts[j].name == nm {
+                counts[j].count += 1
+                found = true
+                break
+            }
+            j += 1
+        }
+        if !found {
+            let pos: u64 = 0
+            while pos < counts.len() && str_lt(counts[pos].name, nm) { pos += 1 }
+            let next: Vec<GateCount> = []
+            let k: u64 = 0
+            while k < pos {
+                next.push(GateCount { name: counts[k].name.clone(), count: counts[k].count })
+                k += 1
+            }
+            next.push(GateCount { name: nm.clone(), count: 1 })
+            while k < counts.len() {
+                next.push(GateCount { name: counts[k].name.clone(), count: counts[k].count })
+                k += 1
+            }
+            counts = move next
+        }
+        i += 1
+    }
+    counts
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let json_mode = false
+        let opaque_pointers = false
+        let file_path = ""
+        let ai: u64 = 0
+        while std.sys.Env.arg(ai) is .Some(arg) {
+            ai += 1
+            if arg == "--json" { json_mode = true }
+            else if arg == "--llvm" { json_mode = false }
+            else if arg == "--opaque-pointers" { opaque_pointers = true }
+            else if !arg.starts_with("--") {
+                if file_path.len() > 0 {
+                    say_err("unexpected extra argument: ${arg}")
+                    return 2u8
+                }
+                file_path = arg
+            } else {
+                say_err("unknown flag: ${arg}")
+                return 2u8
+            }
+        }
+
+        let source = if file_path.len() > 0 {
+            std.sys.Fs.read_text(file_path) catch {
+                _ => { say_err("error reading ${file_path}"); return 1u8 }
+            }
+        } else {
+            let acc = std.bytes.Bytes.new()
+            while true {
+                let chunk = std.bytes.Bytes.with_capacity(16384)
+                let n = std.sys.Stdio.read_in(mut chunk) catch {
+                    _ => { say_err("error reading stdin"); return 1u8 }
+                }
+                if n == 0 { break }
+                acc.push_bytes(chunk.view_of())
+                if acc.len() > kubona_qir_core.MAX_INPUT_BYTES {
+                    say_err("stdin input exceeds byte limit")
+                    return 1u8
+                }
+            }
+            acc.to_str() ?? { say_err("stdin input is not valid UTF-8"); return 1u8 }
+        }
+        if source.len() > kubona_qir_core.MAX_INPUT_BYTES {
+            say_err("input exceeds byte limit")
+            return 1u8
+        }
+
+        let circuit = kubona_qir_core.parse(source) catch {
+            kubona_qir_core.QirError.Parse { msg } => { say_err("parse error: ${msg}"); return 1u8 },
+            _ => return 1u8,
+        }
+        let native = kubona_qir_core.transpile_to_native(circuit) catch {
+            kubona_qir_core.QirError.Transpile { msg } => { say_err("transpile error: ${msg}"); return 1u8 },
+            _ => return 1u8,
+        }
+        let ir = kubona_qir_core.emit_llvm_ir(native, opaque_pointers) catch {
+            kubona_qir_core.QirError.Emit { msg } => { say_err("lowering error: ${msg}"); return 1u8 },
+            _ => return 1u8,
+        }
+
+        if json_mode {
+            let a = kubona_qir_core.analyze_circuit(native)
+            let counts = count_native_gates(native)
+            let cj = std.bytes.Bytes.new()
+            let sj = std.bytes.Bytes.new()
+            let ci: u64 = 0
+            while ci < counts.len() {
+                if ci > 0 { cj.push_byte(','); sj.push_byte(',') }
+                let esc = json_escape(counts[ci].name)
+                cj.push_str("\"${esc}\":${counts[ci].count}")
+                sj.push_str("\"${esc}\"")
+                ci += 1
+            }
+            let count_json = cj.to_str() ?? ""
+            let set_json = sj.to_str() ?? ""
+            let esc_ir = json_escape(ir)
+            say_out("{\"ok\":true,\"num_qubits\":${native.num_qubits},\"instruction_count\":${a.instruction_count},\"qubit_allocations\":${a.qubit_allocations},\"gate_depth\":${a.gate_depth},\"single_qubit_gates\":${a.single_qubit_gates},\"two_qubit_gates\":${a.two_qubit_gates},\"multi_qubit_gates\":${a.multi_qubit_gates},\"total_gates\":${a.total_gates},\"native_gate_count\":{${count_json}},\"native_gate_set\":[${set_json}],\"qir\":\"${esc_ir}\"}\n")
+        } else {
+            say_out(ir)
+        }
+        0u8
+    }
+}

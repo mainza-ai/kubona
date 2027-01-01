@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+# Kubona x Blood Dual-Rail Differential Parity, Schema-37 Handoff & Policy Gate.
+#
+# Verifies:
+#   1. Blood facade/security lint (no tls.Unaudited, no unaudited BLAKE3 cookies).
+#   2. `blood check` + `blood test` across all 20 packages in `platform/blood/`.
+#   3. Live drop-in parity for `kubona-qir-core` (6/6) & `kubona-bioalign-core` (25/25).
+#   4. Live `kubona-mcp` stdio JSON-RPC (4 tools) & `kubona-tui --snapshot`.
+#   5. Live bidirectional Go <-> Blood schema-37 DB handoff (`TestGoBloodSchema37BidirectionalHandoff`).
+#   6. Live UDS-exclusive (`0600`) HTTP/2 gRPC <-> Python PySCF bridge via BOTH
+#      `kubona-bridge-cli` (exact H2 FCI anchor + wrong-token exit 16) AND
+#      `kubonad-blood` (`POST /api/quantum/anchor` + ledger persistence + `/api/qir/lower`).
+#   7. Optional live Cloud OpenCode Go LLM (`deepseek-v4.1-flash`) via BOTH
+#      `kubona-llm-cli` AND `kubonad-blood` `POST /api/llm/chemistry-problem`
+#      validated against `platform/contracts/chemistry-problem-v1.schema.json`.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BLOOD="$("${ROOT}/scripts/install-blood.sh --print-bin" 2>/dev/null || "${ROOT}/scripts/install-blood.sh" --print-bin)"
+RUN_CLOUD_LLM=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --cloud-llm) RUN_CLOUD_LLM=1 ;;
+    -h|--help)
+      echo "Usage: $0 [--cloud-llm]"
+      exit 0
+      ;;
+    *)
+      echo "blood-parity-check: unknown argument: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
+TMP_DIR="$(mktemp -d)"
+BPID=""
+APID=""
+cleanup() {
+  if [ -n "${APID}" ]; then
+    kill "${APID}" 2>/dev/null || true
+    wait "${APID}" 2>/dev/null || true
+  fi
+  if [ -n "${BPID}" ]; then
+    kill "${BPID}" 2>/dev/null || true
+    wait "${BPID}" 2>/dev/null || true
+  fi
+  rm -rf "${TMP_DIR}"
+}
+trap cleanup EXIT
+
+echo "=== [1/7] Blood crypto-policy & safety lint ==="
+if grep -rn "tls\.Unaudited" "${ROOT}/platform/blood/" --include="*.blood" >/dev/null 2>&1; then
+  echo "FAIL: tls.Unaudited is forbidden under docs/crypto/CRYPTO_POLICY.md" >&2
+  exit 1
+fi
+if grep -rn "SignedCookie\|signed_cookie" "${ROOT}/platform/blood/" --include="*.blood" >/dev/null 2>&1; then
+  echo "FAIL: pkg/http keyed-BLAKE3 signed cookies are forbidden; route cookies through kubona_crypto" >&2
+  exit 1
+fi
+echo "OK: Blood crypto-policy lint clean (0 forbidden unaudited crypto/TLS imports)"
+
+echo "=== [2/7] Blood workspace check & unit/formal/PQC/SQLite/crash/ledger/auth test suite ==="
+(cd "${ROOT}/platform/blood" && "${BLOOD}" check && "${BLOOD}" test)
+
+echo "=== [3/7] Live Blood kubona-qir-core & kubona-bioalign-core drop-in parity ==="
+mkdir -p "${ROOT}/platform/blood/bin"
+QIR_BIN="${ROOT}/platform/blood/bin/kubona-qir-core"
+BIO_BIN="${ROOT}/platform/blood/bin/kubona-bioalign-core"
+MCP_BIN="${ROOT}/platform/blood/bin/kubona-mcp"
+TUI_BIN="${ROOT}/platform/blood/bin/kubona-tui"
+API_BIN="${ROOT}/platform/blood/bin/kubonad-blood"
+(cd "${ROOT}/platform/blood" && "${BLOOD}" build kubona_qir_cli.main --release -o "${QIR_BIN}")
+(cd "${ROOT}/platform/blood" && "${BLOOD}" build kubona_bioalign_cli.main --release -o "${BIO_BIN}")
+(cd "${ROOT}/platform/blood" && "${BLOOD}" build kubona_mcp.main --release -o "${MCP_BIN}")
+(cd "${ROOT}/platform/blood" && "${BLOOD}" build kubona_tui.main --release -o "${TUI_BIN}")
+(cd "${ROOT}/platform/blood" && "${BLOOD}" build kubona_api.main --release -o "${API_BIN}")
+
+PY_BIN="${ROOT}/platform/.venv/bin/python"
+if [ ! -x "${PY_BIN}" ]; then
+  PY_BIN="$(command -v python3)"
+fi
+(cd "${ROOT}/platform" && KUBONA_QIR_CORE="${QIR_BIN}" "${PY_BIN}" -m pytest -q tests/test_qir.py)
+(cd "${ROOT}/platform" && KUBONA_BIOALIGN_BIN="${BIO_BIN}" "${PY_BIN}" -m pytest -q tests/test_bioalign.py)
+echo "OK: Blood kubona-qir-core (6/6) & kubona-bioalign-core (25/25) passed Kubona's real suites"
+
+echo "=== [4/7] Live Blood kubona-mcp stdio JSON-RPC & kubona-tui --snapshot ==="
+"${TUI_BIN}" --snapshot
+"${PY_BIN}" - "${MCP_BIN}" <<'PY'
+import json, subprocess, sys
+mcp_bin = sys.argv[1]
+msgs = [
+    {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"kubona-parity","version":"1.0"}}},
+    {"jsonrpc":"2.0","method":"notifications/initialized"},
+    {"jsonrpc":"2.0","id":2,"method":"tools/list"},
+    {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kubona_evidence_id","arguments":{"payload_json":"{\"z\":1,\"a\":\"H2\"}"}}},
+    {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"kubona_ifc_can_flow","arguments":{"src_universe":"lab","src_readers":["alice","bob"],"src_everyone":False,"dst_universe":"lab","dst_readers":["alice"],"dst_everyone":False}}},
+    {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"kubona_qir_analyze","arguments":{"qasm":"OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];","opaque_pointers":True}}},
+    {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"kubona_pqc_tls_status","arguments":{}}},
+]
+inp = "\n".join(json.dumps(m) for m in msgs) + "\n"
+p = subprocess.run([mcp_bin], input=inp, text=True, capture_output=True, timeout=20)
+assert p.returncode == 0, f"mcp exit={p.returncode} stderr={p.stderr}"
+seen = set()
+for line in p.stdout.strip().splitlines():
+    obj = json.loads(line)
+    rid = obj.get("id")
+    res = obj.get("result", {})
+    if rid == 2:
+        tools = [t["name"] for t in res.get("tools", [])]
+        assert len(tools) == 4, f"unexpected tools: {tools}"
+        print("  mcp tools/list:", tools)
+        seen.add(2)
+    elif rid in (3, 4, 5, 6):
+        assert not res.get("isError", False), f"tool {rid} error: {res}"
+        txt = res["content"][0]["text"]
+        print(f"  mcp tool id={rid}: {txt}")
+        seen.add(rid)
+assert seen == {2, 3, 4, 5, 6}, f"missing tool responses: {seen}"
+print("OK: Blood kubona-mcp stdio JSON-RPC (all 4 tools) passed")
+PY
+
+echo "=== [5/7] Live bidirectional Go <-> Blood schema-37 DB handoff ==="
+(cd "${ROOT}/platform/core" && KUBONAD_BLOOD_BIN="${API_BIN}" go test -v -count=1 ./pkg/ledger -run TestGoBloodSchema37BidirectionalHandoff)
+echo "OK: Bidirectional Go <-> Blood schema-37 DB handoff passed"
+
+echo "=== [6/7] Live Blood UDS-exclusive HTTP/2 gRPC <-> Python PySCF bridge + kubonad-blood /api/quantum/anchor ==="
+BRIDGE_BIN="${TMP_DIR}/kubona-bridge-client"
+(cd "${ROOT}/platform/blood" && "${BLOOD}" build kubona_bridge_cli.main -o "${BRIDGE_BIN}")
+
+SOCK="${TMP_DIR}/bridge.sock"
+BRIDGE_TOKEN="kubona-blood-parity-token"
+
+KUBONA_ENV=production KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="${BRIDGE_TOKEN}" \
+  PYTHONPATH="${ROOT}/platform:${ROOT}/platform/bridge" \
+  "${PY_BIN}" -u "${ROOT}/platform/bridge/server.py" >"${TMP_DIR}/bridge.log" 2>&1 &
+BPID=$!
+
+for _ in $(seq 1 40); do
+  if [ -S "${SOCK}" ] && grep -q "uds-exclusive" "${TMP_DIR}/bridge.log" 2>/dev/null; then
+    sleep 0.3
+    break
+  fi
+  sleep 0.25
+done
+
+if [ ! -S "${SOCK}" ]; then
+  echo "FAIL: Python bridge did not bind UDS socket ${SOCK}" >&2
+  cat "${TMP_DIR}/bridge.log" >&2
+  exit 1
+fi
+
+KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="${BRIDGE_TOKEN}" "${BRIDGE_BIN}"
+
+set +e
+KUBONA_BRIDGE_SOCKET="${SOCK}" KUBONA_BRIDGE_TOKEN="wrong-token" "${BRIDGE_BIN}" >/dev/null 2>&1
+BAD_RC=$?
+set -e
+if [ "${BAD_RC}" -ne 16 ]; then
+  echo "FAIL: expected UNAUTHENTICATED exit 16 on wrong Bearer token, got ${BAD_RC}" >&2
+  exit 1
+fi
+
+if [ "${RUN_CLOUD_LLM}" -eq 1 ] && [ -z "${OPENCODE_API_KEY:-}" ] && [ -f "${ROOT}/.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "${ROOT}/.env"
+  set +a
+fi
+
+KUBONA_BLOOD_DB="${TMP_DIR}/kubonad-e2e.db" \
+  KUBONA_BLOOD_PORT=18942 \
+  KUBONA_API_TOKEN="kbt_parity_token_0123456789" \
+  KUBONA_CONTRACTS_DIR="${ROOT}/platform/contracts" \
+  KUBONA_BRIDGE_SOCKET="${SOCK}" \
+  KUBONA_BRIDGE_TOKEN="${BRIDGE_TOKEN}" \
+  "${API_BIN}" >"${TMP_DIR}/api.log" 2>&1 &
+APID=$!
+
+for _ in $(seq 1 40); do
+  if curl -fsS http://127.0.0.1:18942/api/health >/dev/null 2>&1; then break; fi
+  sleep 0.1
+done
+
+"${PY_BIN}" - "${ROOT}/platform/contracts/chemistry-problem-v1.schema.json" "${RUN_CLOUD_LLM}" <<'PY'
+import json, sys, urllib.request, urllib.error, jsonschema
+schema_path, run_llm = sys.argv[1], int(sys.argv[2])
+BASE = "http://127.0.0.1:18942"
+TOK = "kbt_parity_token_0123456789"
+def call(method, path, body=None, auth=False):
+    h = {"Content-Type": "application/json"}
+    if auth: h["Authorization"] = f"Bearer {TOK}"
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(BASE + path, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode())
+
+st, d = call("GET", "/api/health")
+assert st == 200 and d["engine"] == "kubonad-blood" and d["pqc_tls13_0x11ec"] and d["bridge_configured"], d
+
+st, d = call("GET", "/api/ready")
+assert st == 200 and d["ready"], d
+
+st, d = call("GET", "/api/crypto/policy")
+assert st == 200 and d["pqc_tls13_0x11ec"] and d["cbom"]["available"] and d["cbom"]["spec_version"] == "1.7" and d["cbom"]["component_count"] >= 40, d
+print(f"  /api/crypto/policy CBOM={d['cbom']['bom_format']} {d['cbom']['spec_version']} assets={d['cbom']['component_count']}")
+
+# End-to-end: kubonad-blood -> 0600 UDS HTTP/2 gRPC -> Python PySCF -> schema-37 ledger
+st, d = call("POST", "/api/quantum/anchor", {
+    "session_id": "sess-e2e", "tenant_id": "lab-a",
+    "molecule": "H2", "bond_distance": 0.735, "basis_set": "sto-3g",
+}, auth=True)
+assert st == 200 and d["ok"] and -1.138 < d["fci_exact_energy"] < -1.137 and d["evidence_id"].startswith("ev_"), d
+print(f"  /api/quantum/anchor H2 FCI={d['fci_exact_energy']:.6f} Ha evidence_id={d['evidence_id']}")
+
+st, d = call("POST", "/api/qir/lower", {"qasm":"OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];","opaque_pointers":True}, auth=True)
+assert st == 200 and d["gate_depth"] == 2, d
+
+st, d = call("GET", "/api/integrity")
+assert st == 200 and d["sqlite_ok"] and d["event_count"] == 1, d
+
+if run_llm == 1:
+    # Full autonomous scientific discovery cycle:
+    # kubonad-blood -> OpenCode Go (deepseek-v4.1-flash) -> kubona.chemistry.problem/v1 ->
+    # durable schema-37 job + loop -> 0600 UDS PySCF gRPC -> variational verdict -> Merkle ledger
+    st, d = call("POST", "/api/research/run", {
+        "loop_id": "loop_h2_variational_1",
+        "session_id": "sess-e2e",
+        "tenant_id": "lab-a",
+        "hypothesis": "H2 STO-3G at 0.735 A satisfies variational bound E_FCI <= E_RHF",
+        "formula": "H2",
+        "bond_distance_angstrom": 0.735,
+        "basis": "sto-3g",
+    }, auth=True)
+    assert st == 200 and d["ok"] and d["verdict"] == "supported", d
+    assert -1.138 < d["fci_exact_energy"] < -1.137 and d["correlation_energy_ha"] < -0.015, d
+    assert d["evidence_id"].startswith("ev_") and len(d["merkle_leaf"]) == 64, d
+    schema = json.load(open(schema_path))
+    jsonschema.validate(json.loads(d["problem_json"]), schema)
+    print(f"  /api/research/run verdict={d['verdict']} model={d['served_model']} FCI={d['fci_exact_energy']:.6f} Ha corr={d['correlation_energy_ha']:.6f} Ha cost=${d['list_cost_usd']} ev={d['evidence_id'][:18]}...")
+
+    st, js = call("GET", "/api/jobs")
+    assert st == 200 and js["completed"] == 1 and js["total"] == 1, js
+
+    st, d = call("POST", "/api/llm/chemistry-problem", {
+        "formula": "H2", "bond_distance_angstrom": 0.735, "basis": "sto-3g", "driver": "fci"
+    }, auth=True)
+    assert st == 200 and d["ok"], d
+    jsonschema.validate(json.loads(d["problem_json"]), schema)
+    print(f"  /api/llm/chemistry-problem model={d['served_model']} latency={d['latency_ms']}ms cost=${d['list_cost_usd']}")
+PY
+echo "OK: Blood <-> Python PySCF UDS gRPC bridge & kubonad-blood E2E endpoints passed"
+
+echo "=== [7/7] Standalone Cloud OpenCode Go LLM CLI + Kubona JSON Schema validation ==="
+if [ "${RUN_CLOUD_LLM}" -eq 1 ]; then
+  if [ -z "${OPENCODE_API_KEY:-}" ]; then
+    echo "FAIL: --cloud-llm requested but OPENCODE_API_KEY is unset" >&2
+    exit 1
+  fi
+  LLM_BIN="${TMP_DIR}/kubona-llm"
+  OUT_JSON="${TMP_DIR}/chem-problem.json"
+  (cd "${ROOT}/platform/blood" && "${BLOOD}" build kubona_llm_cli.main -o "${LLM_BIN}")
+  KUBONA_LLM_OUT_PATH="${OUT_JSON}" "${LLM_BIN}"
+  "${PY_BIN}" -c "
+import json, jsonschema
+schema = json.load(open('${ROOT}/platform/contracts/chemistry-problem-v1.schema.json'))
+inst = json.load(open('${OUT_JSON}'))
+jsonschema.validate(inst, schema)
+print('OK: Standalone kubona-llm-cli OpenCode Go JSON passed chemistry-problem-v1.schema.json')
+"
+else
+  echo "SKIP: Live cloud LLM call (pass --cloud-llm with OPENCODE_API_KEY to execute)"
+fi
+
+echo "ALL BLOOD DUAL-RAIL PARITY CHECKS PASSED!"

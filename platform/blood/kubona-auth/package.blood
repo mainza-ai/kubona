@@ -1,0 +1,15 @@
+/// Kubona Auth & Access Control Engine (Phase 3).
+/// Implements:
+///   - RFC 9964 ML-DSA-65 JWS/JWT verification (fail-closed alg check, exp/nbf check)
+///   - Opaque owner-bound `kbt_` agent principal token parsing & constant-time SHA-256 verification
+///   - UCAN 1.0 DAG-CBOR envelope verification (`kubona_ucan`)
+///   - Threat-analyzed public-read vs edge-auth-write policy gate (`AGENTS.md` Production Bar)
+Package {
+    name: "kubona_auth"
+    src: "src"
+    caps: [.Fs, .Random]
+    deps: [
+        Dep { name: "kubona_crypto", allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_ucan" },
+    ]
+}

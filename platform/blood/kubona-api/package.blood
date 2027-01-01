@@ -1,0 +1,28 @@
+/// kubonad-blood: Native Blood HTTP/SSE Control-Plane Daemon (Phase 3–4).
+/// Wires together schema-37 SQLite ledger + flock + durable jobs/loops,
+/// RFC 9964 / kbt_ auth boundary, AWS-LC PQC 0x11EC + CycloneDX 1.7 CBOM,
+/// UDS gRPC Python PySCF bridge client, OpenCode Go cloud LLM autonomous research,
+/// QIR lowering, BioAlign v2 alignment + 3Di/chirality, QEC nullable proofs,
+/// SSE event stream, and IFC lattice behind a high-concurrency `pkg/http` server.
+Package {
+    name: "kubona_api"
+    src: "src"
+    entry: "kubona_api.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_sqlite", allow_ffi: true, caps: [.Fs] },
+        Dep { name: "kubona_crypto", allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_ledger", allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_jobs", allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_auth", allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_bridge_client", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "kubona_llm", allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "kubona_ifc_core" },
+        Dep { name: "kubona_qir_core" },
+        Dep { name: "kubona_bioalign_core" },
+    ]
+}

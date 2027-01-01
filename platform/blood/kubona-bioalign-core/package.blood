@@ -1,0 +1,9 @@
+/// Kubona BioAlign v2 Structural Alignment Core (Phase 1).
+/// Pure safe Blood library (`caps: []`, zero FFI, zero I/O).
+/// Standalone CLI IPC wrapper lives in `kubona-bioalign-cli`.
+Package {
+    name: "kubona_bioalign_core"
+    src: "src"
+    caps: []
+    deps: []
+}

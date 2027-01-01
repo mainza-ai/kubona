@@ -1,0 +1,256 @@
+/// CLI JSON IPC drop-in for Kubona's BioAlign v2 engine (`KUBONA_BIOALIGN_BIN`).
+/// Subcommands: `health`, `align`, `motif`, `tokenize`.
+namespace kubona_bioalign_cli
+
+fn say_out(s: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_out("${s}\n") catch { _ => () }
+}
+
+fn say_err(s: str) needs { std.sys.Stdio } {
+    let _ = std.sys.Stdio.write_err_bytes("${s}\n") catch { _ => () }
+}
+
+fn j_esc(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len() + 16)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '"' { out.push_str("\\\"") }
+        else if c == '\\' { out.push_str("\\\\") }
+        else if c == '\n' { out.push_str("\\n") }
+        else { out.push_byte(c) }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+fn push_f64(mut out: std.bytes.Bytes, x: f64) {
+    if x.is_nan() || x.is_infinite() { out.push_str("0.0") } else { out.push_str("${x}") }
+}
+
+fn push_mat3(mut out: std.bytes.Bytes, m: kubona_bioalign_core.Mat3) {
+    out.push_str("[[")
+    push_f64(mut out, m.r00); out.push_byte(','); push_f64(mut out, m.r01); out.push_byte(','); push_f64(mut out, m.r02)
+    out.push_str("],[")
+    push_f64(mut out, m.r10); out.push_byte(','); push_f64(mut out, m.r11); out.push_byte(','); push_f64(mut out, m.r12)
+    out.push_str("],[")
+    push_f64(mut out, m.r20); out.push_byte(','); push_f64(mut out, m.r21); out.push_byte(','); push_f64(mut out, m.r22)
+    out.push_str("]]")
+}
+
+fn push_vec3(mut out: std.bytes.Bytes, v: kubona_bioalign_core.Vec3) {
+    out.push_byte('[')
+    push_f64(mut out, v.x); out.push_byte(','); push_f64(mut out, v.y); out.push_byte(','); push_f64(mut out, v.z)
+    out.push_byte(']')
+}
+
+fn push_pairs(mut out: std.bytes.Bytes, pairs: [kubona_bioalign_core.IndexPair]) {
+    out.push_byte('[')
+    let i: u64 = 0
+    while i < pairs.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_str("[${pairs[i].q},${pairs[i].t}]")
+        i += 1
+    }
+    out.push_byte(']')
+}
+
+fn push_diag(mut out: std.bytes.Bytes, coords: [kubona_bioalign_core.Vec3]) {
+    let d = kubona_bioalign_core.analyze_chain_diagnostics(coords)
+    let hf = std.f64.round(d.helix_fraction * 10000.0) / 10000.0
+    let sf = std.f64.round(d.strand_fraction * 10000.0) / 10000.0
+    let cf = std.f64.round(d.coil_fraction * 10000.0) / 10000.0
+    out.push_str("{\"chirality_status\":\"${j_esc(d.chirality_status)}\",\"chirality_warning\":")
+    if d.has_chirality_warning { out.push_str("\"${j_esc(d.chirality_warning)}\"") } else { out.push_str("null") }
+    out.push_str(",\"coil_fraction\":"); push_f64(mut out, cf)
+    out.push_str(",\"coiled_coil_warning\":")
+    if d.has_coiled_coil_warning { out.push_str("\"${j_esc(d.coiled_coil_warning)}\"") } else { out.push_str("null") }
+    out.push_str(",\"helix_fraction\":"); push_f64(mut out, hf)
+    out.push_str(",\"left_handed_helix_count\":${d.left_handed_helix_count}")
+    out.push_str(",\"low_complexity_coiled_coil\":")
+    out.push_str(if d.low_complexity_coiled_coil { "true" } else { "false" })
+    out.push_str(",\"right_handed_helix_count\":${d.right_handed_helix_count}")
+    out.push_str(",\"strand_fraction\":"); push_f64(mut out, sf)
+    out.push_byte('}')
+}
+
+fn val_f64(v: std.json.Value) -> Option<f64> {
+    match v {
+        .Number { value } => match try std.num.parse_f64(value.text) {
+            .Ok(x) => .Some(x),
+            .Err(_) => .None,
+        },
+        _ => .None,
+    }
+}
+
+fn parse_coords(v: std.json.Value) -> Option<Vec<kubona_bioalign_core.Vec3>> {
+    match v {
+        .List { items } => {
+            let out: Vec<kubona_bioalign_core.Vec3> = []
+            let i: u64 = 0
+            while i < items.len() {
+                match items[i] {
+                    .List { items: pt } => {
+                        if pt.len() != 3 { return .None }
+                        let x = val_f64(pt[0]) ?? return .None
+                        let y = val_f64(pt[1]) ?? return .None
+                        let z = val_f64(pt[2]) ?? return .None
+                        out.push(kubona_bioalign_core.vec3(x, y, z))
+                    },
+                    _ => return .None,
+                }
+                i += 1
+            }
+            .Some(move out)
+        },
+        _ => .None,
+    }
+}
+
+fn read_all_stdin() -> str needs { std.sys.Stdio } {
+    let acc = std.bytes.Bytes.new()
+    while true {
+        let chunk = std.bytes.Bytes.with_capacity(16384)
+        let n = std.sys.Stdio.read_in(mut chunk) catch { _ => break }
+        if n == 0 { break }
+        acc.push_bytes(chunk.view_of())
+    }
+    acc.to_str() ?? ""
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let cmd = std.sys.Env.arg(0) ?? "health"
+        if cmd == "health" {
+            say_out("{\"engine\":\"kubona-bioalign-blood-v2\",\"ok\":true,\"version\":\"0.2.0\"}")
+            return 0u8
+        }
+        let raw = read_all_stdin()
+        let req = std.json.Value.parse(raw) catch {
+            _ => { say_err("invalid json"); return 2u8 }
+        }
+
+        if cmd == "tokenize" {
+            let coords_v = req.get("coords") catch { _ => { say_err("missing coords"); return 2u8 } }
+            let coords = parse_coords(coords_v) ?? { say_err("bad coords"); return 2u8 }
+            let tokens = kubona_bioalign_core.tokenize_3di_style(coords.view_of())
+            let out = std.bytes.Bytes.with_capacity(512 + tokens.len())
+            out.push_str("{\"diagnostics\":")
+            push_diag(mut out, coords.view_of())
+            out.push_str(",\"tokens_3di_style\":\"${j_esc(tokens)}\"}")
+            say_out(out.to_str() ?? "{}")
+            return 0u8
+        }
+
+        if cmd == "motif" {
+            let qv = req.get("query") catch { _ => { say_err("missing query"); return 2u8 } }
+            let tv = req.get("target") catch { _ => { say_err("missing target"); return 2u8 } }
+            let q = parse_coords(qv) ?? { say_err("bad query"); return 2u8 }
+            let t = parse_coords(tv) ?? { say_err("bad target"); return 2u8 }
+            let q_seq = match try req.get("query_seq") { .Ok(v) => v.as_str() ?? "", .Err(_) => "" }
+            let t_seq = match try req.get("target_seq") { .Ok(v) => v.as_str() ?? "", .Err(_) => "" }
+            let tol = match try req.get("dist_tol") { .Ok(v) => val_f64(v) ?? 1.5, .Err(_) => 1.5 }
+
+            match kubona_bioalign_core.align_local_motif(q.view_of(), q_seq, t.view_of(), t_seq, tol) {
+                .Some(m) => {
+                    let out = std.bytes.Bytes.with_capacity(1024)
+                    out.push_str("{\"core_triad_pairs\":"); push_pairs(mut out, m.core_triad_pairs.view_of())
+                    out.push_str(",\"found\":true,\"matched_residue_types\":\"${j_esc(m.matched_residue_types)}\",\"motif_rmsd\":")
+                    push_f64(mut out, m.motif_rmsd)
+                    out.push_str(",\"pairs\":"); push_pairs(mut out, m.pairs.view_of())
+                    out.push_str(",\"rotation\":"); push_mat3(mut out, m.rotation)
+                    out.push_str(",\"translation\":"); push_vec3(mut out, m.translation)
+                    out.push_byte('}')
+                    say_out(out.to_str() ?? "{}")
+                },
+                .None => say_out("{\"found\":false}"),
+            }
+            return 0u8
+        }
+
+        if cmd == "align" {
+            let qv = req.get("query") catch { _ => { say_err("missing query"); return 2u8 } }
+            let tv = req.get("target") catch { _ => { say_err("missing target"); return 2u8 } }
+            let q = parse_coords(qv) ?? { say_err("bad query"); return 2u8 }
+            let t = parse_coords(tv) ?? { say_err("bad target"); return 2u8 }
+            let mode = match try req.get("alignment_mode") { .Ok(v) => v.as_str() ?? "rigid", .Err(_) => "rigid" }
+            let max_seeds: u64 = match try req.get("max_seeds") { .Ok(v) => (val_f64(v) ?? 16.0).to_u64(), .Err(_) => 16 }
+            let max_iters: u64 = match try req.get("max_iterations") { .Ok(v) => (val_f64(v) ?? 12.0).to_u64(), .Err(_) => 12 }
+            let gap: f64 = match try req.get("gap_penalty") { .Ok(v) => val_f64(v) ?? -0.4, .Err(_) => -0.4 }
+
+            let res = if mode == "circular_permutation" {
+                kubona_bioalign_core.align_circular_permutation(q.view_of(), t.view_of(), max_seeds, max_iters, gap)
+            } else if mode == "flexible" {
+                kubona_bioalign_core.align_flexible(q.view_of(), t.view_of(), max_seeds, max_iters, gap, 4)
+            } else if mode == "auto" {
+                let rigid = kubona_bioalign_core.align_rigid(q.view_of(), t.view_of(), max_seeds, max_iters, gap, 4, 0, 0)
+                if rigid.tm_score_query >= 0.72 {
+                    rigid
+                } else {
+                    let cp = kubona_bioalign_core.align_circular_permutation(q.view_of(), t.view_of(), max_seeds, max_iters, gap)
+                    let flex = kubona_bioalign_core.align_flexible(q.view_of(), t.view_of(), max_seeds, max_iters, gap, 4)
+                    if cp.tm_score_query > rigid.tm_score_query + 0.08 && cp.tm_score_query >= flex.tm_score_query {
+                        cp
+                    } else if flex.tm_score_query > rigid.tm_score_query + 0.08 {
+                        flex
+                    } else {
+                        rigid
+                    }
+                }
+            } else {
+                kubona_bioalign_core.align_rigid(q.view_of(), t.view_of(), max_seeds, max_iters, gap, 4, 0, 0)
+            }
+
+            let out = std.bytes.Bytes.with_capacity(4096)
+            out.push_str("{\"aligned\":${res.aligned},\"alignment_mode_used\":\"${j_esc(res.alignment_mode_used)}\",\"dali_contact_score\":")
+            push_f64(mut out, res.dali_contact_score)
+            out.push_str(",\"domains\":[")
+            let di: u64 = 0
+            while di < res.domains.len() {
+                if di > 0 { out.push_byte(',') }
+                let d = res.domains[di]
+                out.push_str("{\"aligned\":${d.pairs.len()},\"domain_index\":${d.domain_index},\"local_tm_score\":")
+                push_f64(mut out, d.local_tm_score)
+                out.push_str(",\"query_end\":${d.query_end},\"query_start\":${d.query_start},\"rmsd\":")
+                push_f64(mut out, d.rmsd)
+                out.push_str(",\"rotation\":"); push_mat3(mut out, d.rotation)
+                out.push_str(",\"target_end\":${d.target_end},\"target_start\":${d.target_start},\"tm_score_query_contribution\":")
+                push_f64(mut out, d.tm_score_query_contribution)
+                out.push_str(",\"translation\":"); push_vec3(mut out, d.translation)
+                out.push_byte('}')
+                di += 1
+            }
+            out.push_str("],\"empirical_percentile\":"); push_f64(mut out, res.empirical_percentile)
+            out.push_str(",\"empirical_z\":"); push_f64(mut out, res.empirical_z)
+            out.push_str(",\"hinges\":[")
+            let hi: u64 = 0
+            while hi < res.hinges.len() {
+                if hi > 0 { out.push_byte(',') }
+                let h = res.hinges[hi]
+                out.push_str("{\"between_domains\":[${h.dom_a},${h.dom_b}],\"query_residue_index\":${h.query_residue_index},\"rotation_angle_deg\":")
+                push_f64(mut out, h.rotation_angle_deg)
+                out.push_str(",\"target_residue_index\":${h.target_residue_index}}")
+                hi += 1
+            }
+            out.push_str("],\"iterations\":${res.iterations},\"lddt_ca\":"); push_f64(mut out, res.lddt_ca)
+            out.push_str(",\"pairs\":"); push_pairs(mut out, res.pairs.view_of())
+            out.push_str(",\"permutation_cut_point\":")
+            if res.has_cut_point { out.push_str("${res.permutation_cut_point}") } else { out.push_str("null") }
+            out.push_str(",\"query_diagnostics\":"); push_diag(mut out, q.view_of())
+            out.push_str(",\"rmsd\":"); push_f64(mut out, res.rmsd)
+            out.push_str(",\"rotation\":"); push_mat3(mut out, res.rotation)
+            out.push_str(",\"target_diagnostics\":"); push_diag(mut out, t.view_of())
+            out.push_str(",\"tm_score_query\":"); push_f64(mut out, res.tm_score_query)
+            out.push_str(",\"tm_score_target\":"); push_f64(mut out, res.tm_score_target)
+            out.push_str(",\"translation\":"); push_vec3(mut out, res.translation)
+            out.push_byte('}')
+            say_out(out.to_str() ?? "{}")
+            return 0u8
+        }
+
+        say_err("unknown subcommand ${cmd}")
+        2u8
+    }
+}

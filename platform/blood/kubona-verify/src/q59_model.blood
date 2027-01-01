@@ -1,0 +1,223 @@
+/// Formal state-machine models for Kubona's safety-critical invariants:
+/// 1. Q-59 Hardware Budget Hold & `JOB_STATUS_OUTCOME_UNKNOWN` Ceiling Invariant.
+/// 2. Keyring Custody Lifecycle (`Active -> VerifyOnly -> Revoked`, irreversible).
+namespace kubona_verify
+
+@derive(Copy, Eq, Hash, Show)
+pub enum JobStatus {
+    Idle,
+    Submitted,
+    OutcomeUnknown,
+    Settled,
+    Failed,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Q59Action {
+    Submit,
+    Settle,
+    MarkOutcomeUnknown,
+    FailPreExecution,
+    ReconcileSettled,
+    ReconcileRefunded,
+    ResetToIdle,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Q59State {
+    pub budget_cents: i32,
+    pub spent_cents: i32,
+    pub held_cents: i32,
+    pub status: JobStatus,
+    pub job_cost_cents: i32,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct Q59Model {
+    pub max_budget: i32,
+    pub job_cost: i32,
+    pub inject_release_bug: bool,
+}
+
+impl verify.Model<Q59State, Q59Action> for Q59Model {
+    fn init(m: Q59Model, mut out: Vec<Q59State>) {
+        out.push(Q59State {
+            budget_cents: m.max_budget,
+            spent_cents: 0,
+            held_cents: 0,
+            status: .Idle,
+            job_cost_cents: m.job_cost,
+        })
+    }
+
+    fn actions(m: Q59Model, s: Q59State, mut out: Vec<Q59Action>) {
+        let _ = m
+        match s.status {
+            .Idle => {
+                if s.spent_cents + s.held_cents + s.job_cost_cents <= s.budget_cents {
+                    out.push(.Submit)
+                }
+            },
+            .Submitted => {
+                out.push(.Settle)
+                out.push(.MarkOutcomeUnknown)
+                out.push(.FailPreExecution)
+            },
+            .OutcomeUnknown => {
+                out.push(.ReconcileSettled)
+                out.push(.ReconcileRefunded)
+            },
+            .Settled | .Failed => {
+                out.push(.ResetToIdle)
+            },
+        }
+    }
+
+    fn step(m: Q59Model, s: Q59State, a: Q59Action) -> Option<Q59State> {
+        match a {
+            .Submit => .Some(Q59State {
+                budget_cents: s.budget_cents,
+                spent_cents: s.spent_cents,
+                held_cents: s.held_cents + s.job_cost_cents,
+                status: .Submitted,
+                job_cost_cents: s.job_cost_cents,
+            }),
+            .Settle => .Some(Q59State {
+                budget_cents: s.budget_cents,
+                spent_cents: s.spent_cents + s.job_cost_cents,
+                held_cents: s.held_cents - s.job_cost_cents,
+                status: .Settled,
+                job_cost_cents: s.job_cost_cents,
+            }),
+            .MarkOutcomeUnknown => {
+                let next_held = if m.inject_release_bug {
+                    s.held_cents - s.job_cost_cents
+                } else {
+                    s.held_cents
+                }
+                .Some(Q59State {
+                    budget_cents: s.budget_cents,
+                    spent_cents: s.spent_cents,
+                    held_cents: next_held,
+                    status: .OutcomeUnknown,
+                    job_cost_cents: s.job_cost_cents,
+                })
+            },
+            .FailPreExecution => .Some(Q59State {
+                budget_cents: s.budget_cents,
+                spent_cents: s.spent_cents,
+                held_cents: s.held_cents - s.job_cost_cents,
+                status: .Failed,
+                job_cost_cents: s.job_cost_cents,
+            }),
+            .ReconcileSettled => .Some(Q59State {
+                budget_cents: s.budget_cents,
+                spent_cents: s.spent_cents + s.job_cost_cents,
+                held_cents: s.held_cents - s.job_cost_cents,
+                status: .Settled,
+                job_cost_cents: s.job_cost_cents,
+            }),
+            .ReconcileRefunded => .Some(Q59State {
+                budget_cents: s.budget_cents,
+                spent_cents: s.spent_cents,
+                held_cents: s.held_cents - s.job_cost_cents,
+                status: .Failed,
+                job_cost_cents: s.job_cost_cents,
+            }),
+            .ResetToIdle => .Some(Q59State {
+                budget_cents: s.budget_cents,
+                spent_cents: s.spent_cents,
+                held_cents: s.held_cents,
+                status: .Idle,
+                job_cost_cents: s.job_cost_cents,
+            }),
+        }
+    }
+
+    fn check(m: Q59Model, s: Q59State, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.spent_cents < 0 || s.held_cents < 0 {
+            broken.push(verify.FailureId.invariant("non_negative_accounting", .Custom("negative spent or held")))
+        }
+        if s.spent_cents + s.held_cents > s.budget_cents {
+            broken.push(verify.FailureId.invariant("budget_ceiling", .Custom("spent + held exceeded ceiling")))
+        }
+        if s.status is .OutcomeUnknown && s.held_cents < s.job_cost_cents {
+            broken.push(verify.FailureId.invariant("q59_outcome_unknown_hold", .Custom("hold dropped while outcome unknown")))
+        }
+    }
+}
+
+/// Keyring custody state machine: Active -> VerifyOnly -> Revoked (strictly monotonic, no resurrection).
+@derive(Copy, Eq, Hash, Show)
+pub enum KeyState {
+    Active,
+    VerifyOnly,
+    Revoked,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum KeyringAction {
+    RotateToVerifyOnly,
+    Revoke,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct KeyringState {
+    pub state: KeyState,
+    pub can_sign: bool,
+    pub can_verify: bool,
+    pub ever_revoked: bool,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct KeyringModel {}
+
+impl verify.Model<KeyringState, KeyringAction> for KeyringModel {
+    fn init(m: KeyringModel, mut out: Vec<KeyringState>) {
+        let _ = m
+        out.push(KeyringState { state: .Active, can_sign: true, can_verify: true, ever_revoked: false })
+    }
+
+    fn actions(m: KeyringModel, s: KeyringState, mut out: Vec<KeyringAction>) {
+        let _ = m
+        match s.state {
+            .Active => {
+                out.push(.RotateToVerifyOnly)
+                out.push(.Revoke)
+            },
+            .VerifyOnly => {
+                out.push(.Revoke)
+            },
+            .Revoked => (),
+        }
+    }
+
+    fn step(m: KeyringModel, s: KeyringState, a: KeyringAction) -> Option<KeyringState> {
+        let _ = m
+        match a {
+            .RotateToVerifyOnly => .Some(KeyringState {
+                state: .VerifyOnly,
+                can_sign: false,
+                can_verify: true,
+                ever_revoked: s.ever_revoked,
+            }),
+            .Revoke => .Some(KeyringState {
+                state: .Revoked,
+                can_sign: false,
+                can_verify: false,
+                ever_revoked: true,
+            }),
+        }
+    }
+
+    fn check(m: KeyringModel, s: KeyringState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.ever_revoked && (s.can_sign || s.can_verify) {
+            broken.push(verify.FailureId.invariant("no_resurrection_after_revocation", .Custom("revoked key active")))
+        }
+        if s.state is .VerifyOnly && s.can_sign {
+            broken.push(verify.FailureId.invariant("verify_only_cannot_sign", .Custom("verify-only key allowed signing")))
+        }
+    }
+}

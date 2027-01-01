@@ -1,0 +1,17 @@
+namespace kubona_verify
+
+test "pkg/verify exhaustively proves Q-59 budget ceiling & OUTCOME_UNKNOWN hold invariant" {
+    let safe = Q59Model { max_budget: 300, job_cost: 100, inject_release_bug: false }
+    let space = verify.spec<Q59Model, Q59State, Q59Action>(move safe).explore(verify.ExploreOptions {})
+    assert space.states_len() > 0 && space.is_exhausted()
+
+    // Negative proof: injected premature hold release MUST be caught as Violated
+    let buggy = Q59Model { max_budget: 300, job_cost: 100, inject_release_bug: true }
+    let res = verify.spec<Q59Model, Q59State, Q59Action>(move buggy).try_explore(verify.ExploreOptions {})
+    assert res.verdict is .Violated { .. }
+}
+
+test "pkg/verify exhaustively proves keyring custody irreversibility & verify-only safety" {
+    let space = verify.spec<KeyringModel, KeyringState, KeyringAction>(KeyringModel {}).explore(verify.ExploreOptions {})
+    assert space.states_len() == 3 && space.is_exhausted()
+}

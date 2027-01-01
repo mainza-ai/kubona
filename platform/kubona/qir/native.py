@@ -25,12 +25,20 @@ def _default_crate_target() -> Path:
     return Path(__file__).resolve().parent.parent.parent / "crates" / "qir-core" / "target"
 
 
+def _default_blood_bin() -> Path:
+    return Path(__file__).resolve().parent.parent.parent / "blood" / "bin"
+
+
 def _allowed_binary_dirs() -> list[Path]:
-    """Binary allowlist: the repo's own qir-core build outputs, plus operator-
-    configured dirs via KUBONA_QIR_ALLOWED_DIRS (colon-separated). Anything
-    else in KUBONA_QIR_CORE refuses — an env pointer at an arbitrary executable
-    is a code-execution primitive and must not be honored silently."""
-    dirs = [_default_crate_target() / "release", _default_crate_target() / "debug"]
+    """Binary allowlist: the repo's own qir-core build outputs (Rust and Blood),
+    plus operator-configured dirs via KUBONA_QIR_ALLOWED_DIRS (colon-separated).
+    Anything else in KUBONA_QIR_CORE refuses — an env pointer at an arbitrary
+    executable is a code-execution primitive and must not be honored silently."""
+    dirs = [
+        _default_crate_target() / "release",
+        _default_crate_target() / "debug",
+        _default_blood_bin(),
+    ]
     extra = os.environ.get("KUBONA_QIR_ALLOWED_DIRS", "")
     for chunk in extra.split(":"):
         chunk = chunk.strip()

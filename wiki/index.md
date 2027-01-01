@@ -1,14 +1,14 @@
 ---
 type: catalog
 date: 2026-08-16
-updated: 2026-12-24
+updated: 2026-12-31
 tags: [index]
 status: living
 ---
 
 # Index
 
-Catalog of every page in the wiki (214 pages), updated on every ingest. When answering a
+Catalog of every page in the wiki (215 pages), updated on every ingest. When answering a
 query, read this first to find relevant pages, then drill in.
 
 > **What this wiki is.** The **blueprint** for Kubona — the accumulated insight used to
@@ -28,7 +28,7 @@ arrives, place it here first and it will find its page.
 | Layer | What belongs | Pages | Decidedness |
 |---|---|---|---|
 | **L0 · Method** | How Kubona is allowed to *know* and *claim*: evidence classes, anchors, credibility, ontology | [[quantum-advantage-realism]], [[evaluation-and-benchmarks]], [[provenance-and-reproducibility]], [[claim-credibility-wavefunctions]], [[epistemic-curvature]], [[fidelity-accounting]], [[forensic-audit-2026]], [[mathematical-physics-anchors]], [[formal-proof-verification-lean-comparator]], [[epistemic-continuum-and-ontology]], [[quantum-triage-engine]] | mostly `adopted` with mathematical grounding |
-| **L1 · Control** | The governance rail that makes agent spend survivable | [[cost-governance]], [[spend-mandates-and-delegation]], [[run-scoped-allowance-threat-model]], [[security-and-pqc]], [[post-quantum-cryptography-guide]], [[secrets-and-workload-isolation]], [[cross-platform-sandbox-hosts]], [[secret-rotation-runbook]], [[user-identity-and-profiles]], [[provider-capability-schema]], [[quantum-cloud-pricing]] | `adopted`, with AP2 mandates anchoring the approval gate |
+| **L1 · Control** | The governance rail that makes agent spend survivable | [[cost-governance]], [[spend-mandates-and-delegation]], [[run-scoped-allowance-threat-model]], [[security-and-pqc]], [[post-quantum-cryptography-guide]], [[blood-native-control-plane]], [[secrets-and-workload-isolation]], [[cross-platform-sandbox-hosts]], [[secret-rotation-runbook]], [[user-identity-and-profiles]], [[provider-capability-schema]], [[quantum-cloud-pricing]] | `adopted`, with AP2 mandates anchoring the approval gate |
 | **L2 · Compute** | Compilation, providers, mitigation, the machine itself | [[qir-mlir-compilation]], [[agentic-qir-compilation]], [[protocol-strategy]], [[mcp-and-context-flooding]], [[nisq-and-hybrid-orchestration]], [[error-mitigation]], [[hardware-validation-r2-2026-11-25]], [[ibm-heron-hardware-readiness-2026-12-14]], [[circuit-cutting]], [[vqa-vqe]], [[barren-plateau]] + provider entities, [[qiskit-mcp-servers]], [[early-fault-tolerant-quantum-and-subspace-methods]], [[divstep-packing]], [[circuit-codesign-production-readiness]], [[circuit-codesign-followups]], [[circuit-codesign-implementation-plan]], [[bioalign-structural-alignment]] | `adopted` mechanisms, `tracked` vendors, dual-model register allocation |
 | **L3 · Research** | Autonomy that compounds: search, meta-search, packs, the discovery loop, memory | [[science-discovery]], [[autonomous-qec-discovery-and-lab-infrastructure]], [[karpathy-autoresearch]], [[meta-search-and-self-evolution]], [[five-ring-research-loop]], [[multi-agent-research-collective]], [[quantum-domain-packs]], [[agentic-memory-and-observability]], [[autonomous-ansatz-optimization]], [[differentiable-quantum-stack]], [[autonomous-mathematical-discovery]], [[frontier-benchmark-saturation]], [[epistemic-information-lifecycle-and-memory]], [[autonomous-manuscript-synthesis-and-peer-review]], [[publication-pipeline]], [[multimodal-mission-control-and-custom-agents]] | `adopted` core research mechanisms |
 | **L4 · Surface** | Where a human sees and limits the agent | [[ui-ux-vision]], [[copilot-drawer-layout-audit-2026-11-17]], [[agent-ux-control-plane]], [[workflows-and-agent-authoring]], [[confidentiality-lattice-provenance]], [[scientific-agentic-experience-triad]], [[frontend-backend-ui-ux-audit]], [[feedback-loops-and-notifications]], [[observatory-spatial-representation-layer]], [[runtime-honesty-and-commit-policy]] | `adopted` cognitive cockpit & AX triad |
@@ -76,8 +76,8 @@ Describes **how decided** something is — never how finished.
 | `source` | An ingested source record. Immutable once written. | the 18 pages under `sources/` |
 | `living` | Meta pages that never settle. | overview, roadmap, index, log, questions |
 
-**Census (214 pages = 49 entities · 142 concepts · 18 sources · 5 meta), 2026-12-24:**
-`settled` 6 · `adopted` 78 · `open-question` 0 pages · `candidate` 15 · `tracked` 75 ·
+**Census (215 pages = 49 entities · 143 concepts · 18 sources · 5 meta), 2026-12-31:**
+`settled` 6 · `adopted` 79 · `open-question` 0 pages · `candidate` 15 · `tracked` 75 ·
 `reference` 12 · `source` 18 · `living` 10 (lint-counted). All production-readiness decisions
 (Q-49..Q-57) were resolved 2026-10-27; implementation residuals are tracked in
 [[production-readiness-audit-2026-10-26]]. No page carries `status: open-question`, so the page
@@ -224,6 +224,7 @@ Revisit only with a concrete claim that fits nowhere.
 | [[design-evolution]] | Comparison: what the paper got right vs. what the plan expanded |
 | [[risks]] | Risk register (updated 2026-12-24): supply-chain `orjson`/`diskcache` closures & `Pillow` tracking, PQC, cross-platform sandbox host profile, lab-queue/copilot closures, export routing, calibration & anti-overclaim gates, scrubbed history |
 | [[bioalign-structural-alignment]] | BioAlign v2 governed protein C-alpha alignment/search/multimer/local-motif/MSTA (`bioalign-core` Rust accelerator + Python fallback), PAE/pLDDT masking, tenant CAS, opt-in fetch, typed bio conjectures, Table D manuscript gating (`adopted`) |
+| [[blood-native-control-plane]] | Blood (`anomalyco/blood` v0.0.29) native control-plane daemon (`kubonad-blood`), AWS-LC PQC `0x11EC` facade, bidirectional Go↔Blood schema-37 SQLite + `flock`, `pkg/verify` formal proofs, QIR/BioAlign/IFC drop-in cores, MCP/TUI/LLM rails, and hardened `compose.blood.yml` overlay (`adopted`) |
 | [[quantum-advantage-realism]] | The anti-quantum-washing policy: never claim advantage; backend, classical anchor and interval travel with every artefact |
 | [[agentic-science-frontier-2026]] | Frontier research synthesis: what agent-led science can do, Kubona gaps, AG-1…AG-9 plan (`tracked`) |
 | [[five-ring-research-loop]] | The outer discovery loop as five rings (Observe → Hypothesise → Compute → Audit → Communicate) plus Ring 0's watchdog discipline |

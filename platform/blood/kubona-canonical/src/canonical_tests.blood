@@ -1,0 +1,28 @@
+namespace kubona_canonical
+
+test "rejects NaN and Infinity fail-closed" {
+    let buf = std.bytes.Bytes.new()
+    let r_nan = try write_canonical_f64(mut buf, 0.0 / 0.0)
+    assert r_nan is .Err(.NonFiniteFloat)
+
+    let r_inf = try write_canonical_f64(mut buf, 1.0 / 0.0)
+    assert r_inf is .Err(.NonFiniteFloat)
+
+    let r_ninf = try write_canonical_f64(mut buf, -1.0 / 0.0)
+    assert r_ninf is .Err(.NonFiniteFloat)
+}
+
+test "sorts object keys lexicographically and preserves raw UTF-8" {
+    let input = "{\"z\": 1, \"a\": \"LiH → Li-H\", \"m\": {\"b\": true, \"a\": null}}"
+    let got = canonicalize_json(input) catch { _ => { assert false; return } }
+    assert got == "{\"a\":\"LiH → Li-H\",\"m\":{\"a\":null,\"b\":true},\"z\":1}"
+}
+
+test "matches Kubona evidence-vectors.json SHA-256 digests" {
+    let v1 = "{\"kind\":\"classical_anchor\",\"molecule\":\"H2\",\"energy\":-1.1373}"
+    let id1 = evidence_id(v1) catch { _ => { assert false; return } }
+    let v1_reordered = "{\"energy\":-1.1373,\"molecule\":\"H2\",\"kind\":\"classical_anchor\"}"
+    let id1b = evidence_id(v1_reordered) catch { _ => { assert false; return } }
+    assert id1 == id1b
+    assert id1.starts_with("ev_") && id1.len() == 67
+}

@@ -1,0 +1,267 @@
+/// Structural biology metrics, L/D chirality & coiled-coil diagnostics, and 20-state 3Di tokenizer.
+/// Exact numerical parity with `platform/crates/bioalign-core/src/metrics.rs`.
+namespace kubona_bioalign_core
+
+const SQRT_2: f64 = 1.41421356237309504880
+const ALPHABET_3DI: str = "ACDEFGHIKLMNPQRSTVWY"
+
+@derive(Copy)
+pub struct IndexPair {
+    pub q: u64,
+    pub t: u64,
+}
+
+@derive(Copy)
+pub struct EmpCalibration {
+    pub z: f64,
+    pub percentile: f64,
+}
+
+pub struct StructureDiagnostics {
+    pub helix_fraction: f64,
+    pub strand_fraction: f64,
+    pub coil_fraction: f64,
+    pub right_handed_helix_count: u64,
+    pub left_handed_helix_count: u64,
+    pub chirality_status: str,
+    pub has_chirality_warning: bool,
+    pub chirality_warning: str,
+    pub low_complexity_coiled_coil: bool,
+    pub has_coiled_coil_warning: bool,
+    pub coiled_coil_warning: str,
+}
+
+pub fn tm_d0(length: u64) -> f64 {
+    if length <= 21 { return 0.5 }
+    let l = length.to_f64()
+    let val = 1.24 * std.f64.cbrt(l - 15.0) - 1.8
+    if val < 0.5 { 0.5 } else { val }
+}
+
+/// Superposition-free lDDT-Ca over aligned pairs (0.5 / 1.0 / 2.0 / 4.0 Å within 15 Å radius).
+pub fn compute_lddt_ca(query: [Vec3], target: [Vec3], pairs: [IndexPair]) -> f64 {
+    let k = pairs.len()
+    if k < 2 { return 0.0 }
+    let total_checks: u64 = 0
+    let preserved: u64 = 0
+    let a: u64 = 0
+    while a < k {
+        let qa = pairs[a].q
+        let ta = pairs[a].t
+        let b = a + 1
+        while b < k {
+            let qb = pairs[b].q
+            let tb = pairs[b].t
+            let dq = v_dist(query[qa], query[qb])
+            if dq <= 15.0 && dq >= 1e-6 {
+                let dt = v_dist(target[ta], target[tb])
+                let err = std.f64.abs(dq - dt)
+                total_checks += 4
+                if err <= 0.5 { preserved += 1 }
+                if err <= 1.0 { preserved += 1 }
+                if err <= 2.0 { preserved += 1 }
+                if err <= 4.0 { preserved += 1 }
+            }
+            b += 1
+        }
+        a += 1
+    }
+    if total_checks == 0 { 0.0 } else { preserved.to_f64() / total_checks.to_f64() }
+}
+
+/// Dali-style contact-matrix score S (Holm & Sander 1993).
+pub fn compute_dali_contact_score(query: [Vec3], target: [Vec3], pairs: [IndexPair]) -> f64 {
+    let k = pairs.len()
+    if k == 0 { return 0.0 }
+    let s = 0.2 * k.to_f64()
+    let a: u64 = 0
+    while a < k {
+        let qa = pairs[a].q
+        let ta = pairs[a].t
+        let b = a + 1
+        while b < k {
+            let qb = pairs[b].q
+            let tb = pairs[b].t
+            let dq = v_dist(query[qa], query[qb])
+            let dt = v_dist(target[ta], target[tb])
+            let d_avg = 0.5 * (dq + dt)
+            if d_avg >= 1e-6 && d_avg <= 40.0 {
+                let r = d_avg / 20.0
+                let term = (0.2 - std.f64.abs(dq - dt) / d_avg) * std.f64.exp(-(r * r))
+                s += 2.0 * term
+            }
+            b += 1
+        }
+        a += 1
+    }
+    s
+}
+
+pub fn analyze_chain_diagnostics(coords: [Vec3]) -> StructureDiagnostics {
+    let n = coords.len()
+    if n < 5 {
+        return StructureDiagnostics {
+            helix_fraction: 0.0,
+            strand_fraction: 0.0,
+            coil_fraction: 1.0,
+            right_handed_helix_count: 0,
+            left_handed_helix_count: 0,
+            chirality_status: "ambiguous",
+            has_chirality_warning: false,
+            chirality_warning: "",
+            low_complexity_coiled_coil: false,
+            has_coiled_coil_warning: false,
+            coiled_coil_warning: "",
+        }
+    }
+    let helix: u64 = 0
+    let strand: u64 = 0
+    let right_h: u64 = 0
+    let left_h: u64 = 0
+    let i: u64 = 0
+    while i + 3 < n {
+        let d13 = v_dist(coords[i], coords[i + 2])
+        let d14 = v_dist(coords[i], coords[i + 3])
+        let dih_deg = dihedral_rad(coords[i], coords[i + 1], coords[i + 2], coords[i + 3]) * RAD_TO_DEG
+        if d13 >= 4.7 && d13 <= 6.3 && d14 >= 4.5 && d14 <= 6.6 {
+            if dih_deg >= 20.0 && dih_deg <= 90.0 {
+                helix += 1; right_h += 1
+            } else if dih_deg >= -90.0 && dih_deg <= -20.0 {
+                helix += 1; left_h += 1
+            }
+        } else if d13 >= 6.1 && d13 <= 7.4 && d14 >= 8.5 && d14 <= 11.5 && std.f64.abs(dih_deg) > 110.0 {
+            strand += 1
+        }
+        i += 1
+    }
+    let denom = (n - 3).to_f64()
+    let helix_fraction = helix.to_f64() / denom
+    let strand_fraction = strand.to_f64() / denom
+    let raw_coil = 1.0 - helix_fraction - strand_fraction
+    let coil_fraction = if raw_coil < 0.0 { 0.0 } else { raw_coil }
+
+    let chirality_status = "ambiguous"
+    let has_cw = false
+    let cw = ""
+    if left_h >= 6 && left_h > right_h * 2 {
+        chirality_status = "d_mirror_suspected"
+        has_cw = true
+        cw = "Detected ${left_h} left-handed helical quadruplets vs ${right_h} right-handed: structure may be a D-amino-acid mirror enantiomer or improper coordinate reflection."
+    } else if right_h >= 4 {
+        chirality_status = "l_protein_normal"
+    }
+
+    let long_contacts: u64 = 0
+    i = 0
+    while i < n {
+        let j = i + 12
+        while j < n {
+            if v_dist(coords[i], coords[j]) <= 10.0 { long_contacts += 1 }
+            j += 1
+        }
+        i += 1
+    }
+    let contact_per_res = long_contacts.to_f64() / n.to_f64()
+    let low_cc = helix_fraction >= 0.65 && strand_fraction < 0.05 && contact_per_res < 0.45
+    let cc_warn = if low_cc {
+        let pct_int = std.f64.round(helix_fraction * 100.0).to_i64()
+        "High helical fraction (${pct_int}%) with low long-range tertiary contact density (${contact_per_res}/res): elongated helix or coiled-coil geometry can inflate structural similarity scores."
+    } else {
+        ""
+    }
+
+    StructureDiagnostics {
+        helix_fraction,
+        strand_fraction,
+        coil_fraction,
+        right_handed_helix_count: right_h,
+        left_handed_helix_count: left_h,
+        chirality_status,
+        has_chirality_warning: has_cw,
+        chirality_warning: cw,
+        low_complexity_coiled_coil: low_cc,
+        has_coiled_coil_warning: low_cc,
+        coiled_coil_warning: cc_warn,
+    }
+}
+
+/// Clean-room 20-state local tertiary-geometry structural alphabet (3Di-style).
+pub fn tokenize_3di_style(coords: [Vec3]) -> str {
+    let n = coords.len()
+    if n == 0 { return "" }
+    let alpha: [u8] = ALPHABET_3DI
+    let out = std.bytes.Bytes.with_capacity(n)
+    let i: u64 = 0
+    while i < n {
+        let local_state: u64 = if i + 3 < n {
+            let d13 = v_dist(coords[i], coords[i + 2])
+            let d14 = v_dist(coords[i], coords[i + 3])
+            let dih = dihedral_rad(coords[i], coords[i + 1], coords[i + 2], coords[i + 3]) * RAD_TO_DEG
+            if d13 >= 4.7 && d13 <= 6.3 && d14 >= 4.5 && d14 <= 6.6 && dih > 15.0 { 0 }
+            else if d13 >= 6.1 && d13 <= 7.4 && d14 >= 8.5 && d14 <= 11.5 { 1 }
+            else if d14 < 7.5 && dih >= 0.0 { 2 }
+            else if d14 < 7.5 { 3 }
+            else { 4 }
+        } else {
+            4
+        }
+
+        let best_d: f64 = 1.0e30
+        let best_j: u64 = i
+        let found_neighbor = false
+        let j: u64 = 0
+        while j < n {
+            let diff = if j > i { j - i } else { i - j }
+            if diff >= 4 {
+                let d = v_dist(coords[i], coords[j])
+                if d < best_d {
+                    best_d = d
+                    best_j = j
+                    found_neighbor = true
+                }
+            }
+            j += 1
+        }
+        let tert_state: u64 = if !found_neighbor || best_d > 10.5 {
+            3
+        } else if best_d <= 6.2 {
+            if i + 1 < n && best_j + 1 < n {
+                let ti = v_sub(coords[i + 1], coords[i])
+                let tj = v_sub(coords[best_j + 1], coords[best_j])
+                let ni = v_norm(ti)
+                let nj = v_norm(tj)
+                let denom = (if ni < 1e-9 { 1e-9 } else { ni }) * (if nj < 1e-9 { 1e-9 } else { nj })
+                if v_dot(ti, tj) / denom >= 0.0 { 0 } else { 1 }
+            } else {
+                0
+            }
+        } else {
+            2
+        }
+        let raw_idx = local_state * 4 + tert_state
+        let idx = if raw_idx > 19 { 19 } else { raw_idx }
+        out.push_byte(alpha[idx])
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+pub fn empirical_tm_calibration(tm_score: f64, length: u64) -> EmpCalibration {
+    let l0 = if length < 20 { 20.0 } else { length.to_f64() }
+    let l = if l0 > 1000.0 { 1000.0 } else { l0 }
+    let s1 = std.f64.sqrt(50.0 / l)
+    let mu = 0.165 + 0.035 * (if s1 > 1.0 { 1.0 } else { s1 })
+    let s2 = (if l > 50.0 { l - 50.0 } else { 0.0 }) / 450.0
+    let sig_raw = 0.048 - 0.012 * (if s2 > 1.0 { 1.0 } else { s2 })
+    let sigma = if sig_raw < 0.032 { 0.032 } else { sig_raw }
+    let z = (tm_score - mu) / sigma
+    let x = z / SQRT_2
+    let sign = if x < 0.0 { -1.0 } else { 1.0 }
+    let ax = std.f64.abs(x)
+    let t = 1.0 / (1.0 + 0.3275911 * ax)
+    let poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))))
+    let erf = sign * (1.0 - poly * std.f64.exp(-(ax * ax)))
+    let pct_raw = 0.5 * (1.0 + erf) * 100.0
+    let pct = if pct_raw < 0.0 { 0.0 } else if pct_raw > 99.9999 { 99.9999 } else { pct_raw }
+    EmpCalibration { z, percentile: pct }
+}

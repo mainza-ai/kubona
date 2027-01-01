@@ -1,0 +1,12 @@
+/// Kubona Cloud & Hybrid LLM Gateway Client Library (`pkg/http` + `tls.awslc` + `pkg/decimal`).
+/// Standalone CLI wrapper lives in `kubona-llm-cli`.
+Package {
+    name: "kubona_llm"
+    src: "src"
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "decimal", source: .Blood },
+    ]
+}

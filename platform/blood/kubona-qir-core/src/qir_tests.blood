@@ -1,0 +1,46 @@
+namespace kubona_qir_core
+
+test "Bell state parse, analyze, and BaseProfile QIR LLVM IR parity" {
+    let bell = "OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];"
+    let c = parse(bell) catch { _ => { assert false; return } }
+    assert c.num_qubits == 2 && c.gates.len() == 2
+    let n = transpile_to_native(c) catch { _ => { assert false; return } }
+    let a = analyze_circuit(n)
+    // 2 alloc + 2 release + 1 ret + 2 gates + 4 sweep = 11 instructions, depth 2
+    assert a.instruction_count == 11
+    assert a.gate_depth == 2
+    assert a.single_qubit_gates == 1 && a.two_qubit_gates == 1 && a.multi_qubit_gates == 0
+
+    let ir = emit_llvm_ir(n, false) catch { _ => { assert false; return } }
+    assert ir.contains("@__quantum__qis__h__body(%Qubit* %q0)")
+    assert ir.contains("@__quantum__qis__cnot__body(%Qubit* %q0, %Qubit* %q1)")
+
+    let ir_op = emit_llvm_ir(n, true) catch { _ => { assert false; return } }
+    assert !ir_op.contains("%Qubit*") && ir_op.contains("@__quantum__qis__cnot__body(ptr %q0, ptr %q1)")
+}
+
+test "Heron native gates (sx, sxdg, rzz) and Toffoli ccx decompose accurately" {
+    let qasm = "OPENQASM 3.0;\nqubit[3] q;\nbit[3] c;\nsx q[0];\nrzz(pi/2) q[0], q[1];\nccx q[0], q[1], q[2];\nmeasure q -> c;"
+    let c = parse(qasm) catch { _ => { assert false; return } }
+    assert c.num_qubits == 3 && c.gates.len() == 6
+    let n = transpile_to_native(c) catch { _ => { assert false; return } }
+    // sx (1) + rzz (3) + ccx (15) + 3 explicit measures (3) = 22 gates
+    assert n.gates.len() == 22
+    let a = analyze_circuit(n)
+    // 2*3 + 1 + (19 plain gates + 3*2 measure) + 0 sweep = 32
+    assert a.instruction_count == 32
+    let ir = emit_llvm_ir(n, false) catch { _ => { assert false; return } }
+    assert ir.contains("@__quantum__rt__record_output(i64 2, %Result*")
+}
+
+test "fail-closed parser rejects duplicate qubits, unknown gates, and MAX_QUBITS overflow" {
+    let dup = try parse("OPENQASM 2.0;\nqreg q[2];\ncx q[0], q[0];")
+    assert dup is .Err(_)
+
+    let over = try parse("OPENQASM 2.0;\nqreg q[2048];")
+    assert over is .Err(_)
+
+    let c_unk = parse("OPENQASM 2.0;\nqreg q[1];\nmagic q[0];") catch { _ => { assert false; return } }
+    let r_emit = try emit_llvm_ir(c_unk, false)
+    assert r_emit is .Err(_)
+}

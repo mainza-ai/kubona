@@ -1,0 +1,10 @@
+/// Standalone CLI binary drop-in for `KUBONA_QIR_CORE` wrapping pure `kubona_qir_core`.
+Package {
+    name: "kubona_qir_cli"
+    src: "src"
+    entry: "kubona_qir_cli.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "kubona_qir_core" },
+    ]
+}

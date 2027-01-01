@@ -1,0 +1,138 @@
+namespace kubona_crypto
+
+fn jstr(v: std.json.Value, key: str) -> str {
+    let field = v.get(key) catch { _ => return "" }
+    field.as_str() ?? ""
+}
+
+fn decrypt_kubona_envelope(env_v: std.json.Value, x_seed: [u8], ml_seed: [u8], want_ml_pk: [u8]) -> str needs { PqcSys } {
+    let id = jstr(env_v, "id")
+    let kid = jstr(env_v, "kid")
+    let eph_pk = std.enc.base64_decode_vec(jstr(env_v, "ephemeral_x25519_pk"), .Standard) catch { _ => return "" }
+    let nonce = std.enc.base64_decode_vec(jstr(env_v, "nonce"), .Standard) catch { _ => return "" }
+    let ct = std.enc.base64_decode_vec(jstr(env_v, "ciphertext"), .Standard) catch { _ => return "" }
+    let recs = env_v.get("recipients") catch { _ => return "" }
+    let rec = recs.at(0) catch { _ => return "" }
+    let ml_ct = std.enc.base64_decode_vec(jstr(rec, "ct"), .Standard) catch { _ => return "" }
+    let wrap_dek = std.enc.base64_decode_vec(jstr(rec, "wrapped_dek"), .Standard) catch { _ => return "" }
+    let wrap_nonce = std.enc.base64_decode_vec(jstr(rec, "wrap_nonce"), .Standard) catch { _ => return "" }
+
+    let ss_x: [u8; 32] = [0u8; 32]
+    let x_pk: [u8; 32] = [0u8; 32]
+    if PqcSys.x25519(x_seed, eph_pk.view_of(), mut ss_x, mut x_pk) != 0 { return "" }
+
+    let ml_pk: [u8; 1184] = [0u8; 1184]
+    let ss_ml: [u8; 32] = [0u8; 32]
+    if PqcSys.mlkem768_decaps_from_seed(ml_seed, ml_ct.view_of(), mut ml_pk, mut ss_ml) != 0 { return "" }
+    if !std.bytes.eq(ml_pk, want_ml_pk) { return "" }
+
+    let salt = std.crypto.sha256("kubona-envelope-v1|${id}")
+    let info = "kubona-envelope-v1|${id}|${kid}|${std.enc.hex_str(std.crypto.sha256(eph_pk.view_of()))}|${std.enc.hex_str(std.crypto.sha256(x_pk))}|${std.enc.hex_str(std.crypto.sha256(want_ml_pk))}|${std.enc.hex_str(std.crypto.sha256(ct.view_of()))}"
+    let secret = std.bytes.Bytes.new()
+    secret.push_bytes(ss_ml)
+    secret.push_bytes(ss_x)
+    let kek: [u8; 32] = [0u8; 32]
+    if PqcSys.hkdf_sha384(secret.view_of(), salt, info, mut kek) != 0 { return "" }
+
+    let wrap_aad = "kubona-envelope-wrap-v1|${id}|${kid}"
+    let dek_buf: [u8; 64] = [0u8; 64]
+    let dek_len: u64 = 0
+    if PqcSys.aes256_gcm_open(kek, wrap_nonce.view_of(), wrap_aad, wrap_dek.view_of(), mut dek_buf, mut dek_len) != 0 || dek_len != 32 {
+        return ""
+    }
+
+    let aad_json = "{\"v\":1,\"type\":\"kubona.envelope\",\"suite\":\"hybrid-x25519-mlkem768/hkdf-sha384/aes-256-gcm\",\"id\":\"${id}\",\"aad\":{\"bundle_id\":\"exp_1\",\"purpose\":\"experiment-bundle\",\"tenant\":\"lab-a\"}}"
+    let pt_buf: [u8; 256] = [0u8; 256]
+    let pt_len: u64 = 0
+    if PqcSys.aes256_gcm_open(dek_buf[0..32], nonce.view_of(), aad_json, ct.view_of(), mut pt_buf, mut pt_len) != 0 {
+        return ""
+    }
+    let out = std.bytes.Bytes.with_capacity(pt_len)
+    out.push_bytes(pt_buf[0..pt_len])
+    out.to_str() ?? ""
+}
+
+test "TLS 1.3 X25519MLKEM768 (0x11EC) hybrid key exchange self-test" {
+    provide { PqcSys } {
+        assert verify_tls13_hybrid_group()
+    }
+}
+
+test "AES-256-GCM seal and open roundtrip + tamper rejection" {
+    provide { PqcSys } {
+        let key: [u8; 32] = [7u8; 32]
+        let nonce: [u8; 12] = [3u8; 12]
+        let aad = "kubona-aad-v1"
+        let pt = "quantum-provenance-payload"
+        let ct: [u8; 128] = [0u8; 128]
+        let ct_len: u64 = 0
+        assert PqcSys.aes256_gcm_seal(key, nonce, aad, pt, mut ct, mut ct_len) == 0
+        assert ct_len == pt.len() + 16
+
+        let out: [u8; 128] = [0u8; 128]
+        let out_len: u64 = 0
+        assert PqcSys.aes256_gcm_open(key, nonce, aad, ct[0..ct_len], mut out, mut out_len) == 0
+        assert out_len == pt.len()
+
+        // Tamper 1 bit of ciphertext -> must fail closed
+        ct[0] = ct[0] ^ 0x01u8
+        assert PqcSys.aes256_gcm_open(key, nonce, aad, ct[0..ct_len], mut out, mut out_len) != 0
+    }
+}
+
+test "Kubona cross-language PQC crypto-vectors.json & RFC 9964 ML-DSA-65 JWS parity" {
+    provide { std.sys.Host, PqcSys } {
+        let vec_raw = std.sys.Fs.read_text("../contracts/crypto-vectors.json") catch {
+            _ => std.sys.Fs.read_text("../../contracts/crypto-vectors.json") catch { _ => { assert false; return } }
+        }
+        let doc = std.json.Value.parse(vec_raw) catch { _ => { assert false; return } }
+
+        let rec = doc.get("recipient") catch { _ => { assert false; return } }
+        let x_seed = std.enc.base64_decode_vec(jstr(rec, "x25519_seed"), .Standard) catch { _ => { assert false; return } }
+        let ml_seed = std.enc.base64_decode_vec(jstr(rec, "mlkem_seed"), .Standard) catch { _ => { assert false; return } }
+        let ml_pk = std.enc.base64_decode_vec(jstr(rec, "public_mlkem"), .Standard) catch { _ => { assert false; return } }
+
+        let envs = doc.get("envelope") catch { _ => { assert false; return } }
+        let pt_go = decrypt_kubona_envelope(envs.get("go") catch { _ => { assert false; return } }, x_seed.view_of(), ml_seed.view_of(), ml_pk.view_of())
+        let pt_py = decrypt_kubona_envelope(envs.get("python") catch { _ => { assert false; return } }, x_seed.view_of(), ml_seed.view_of(), ml_pk.view_of())
+        assert pt_go == "cross-language secret"
+        assert pt_py == "python secret"
+
+        let keys = doc.get("keys") catch { _ => { assert false; return } }
+        let mldsa_seed = std.enc.hex_decode_vec(jstr(keys, "mldsa_seed")) catch { _ => { assert false; return } }
+        let mldsa_pk_want = std.enc.base64_decode_vec(jstr(keys, "mldsa_public"), .Standard) catch { _ => { assert false; return } }
+
+        let sig_sec = doc.get("signature") catch { _ => { assert false; return } }
+        let msg = domain_sig_message(jstr(sig_sec, "domain"), jstr(sig_sec, "payload"))
+
+        let derived_pk: [u8; 1952] = [0u8; 1952]
+        let blood_sig: [u8; 3309] = [0u8; 3309]
+        assert PqcSys.mldsa65_sign(mldsa_seed.view_of(), msg.view_of(), mut derived_pk, mut blood_sig) == 0
+        assert std.bytes.eq(derived_pk, mldsa_pk_want.view_of())
+        assert mldsa65_verify_raw(mldsa_pk_want.view_of(), msg.view_of(), blood_sig)
+
+        let go_sig = std.enc.base64_decode_vec(jstr((sig_sec.get("envelope") catch { _ => { assert false; return } }).get("sigs") catch { _ => { assert false; return } }, "ML-DSA-65"), .Standard) catch { _ => { assert false; return } }
+        let py_sig = std.enc.base64_decode_vec(jstr((sig_sec.get("python_envelope") catch { _ => { assert false; return } }).get("sigs") catch { _ => { assert false; return } }, "ML-DSA-65"), .Standard) catch { _ => { assert false; return } }
+        assert mldsa65_verify_raw(mldsa_pk_want.view_of(), msg.view_of(), go_sig.view_of())
+        assert mldsa65_verify_raw(mldsa_pk_want.view_of(), msg.view_of(), py_sig.view_of())
+
+        // RFC 9964 Appendix A.1 ML-DSA-65 JWS vector
+        let rfc_raw = std.sys.Fs.read_text("../contracts/rfc9964-mldsa65-vector.json") catch {
+            _ => std.sys.Fs.read_text("../../contracts/rfc9964-mldsa65-vector.json") catch { _ => { assert false; return } }
+        }
+        let rfc = std.json.Value.parse(rfc_raw) catch { _ => { assert false; return } }
+        let rfc_pk = std.enc.hex_decode_vec(jstr(rfc, "raw_public_key_hex")) catch { _ => { assert false; return } }
+        let jws = jstr(rfc, "jws")
+        let jb: [u8] = jws
+        let last_dot: u64 = 0
+        let i: u64 = 0
+        while i < jb.len() {
+            if jb[i] == '.' { last_dot = i }
+            i += 1
+        }
+        let sig_b64u_buf = std.bytes.Bytes.new()
+        sig_b64u_buf.push_bytes(jb[last_dot + 1..jb.len()])
+        let rfc_sig = std.enc.base64_decode_vec(sig_b64u_buf.to_str() ?? "", .UrlNoPad) catch { _ => { assert false; return } }
+        assert mldsa65_verify_raw(rfc_pk.view_of(), jb[0..last_dot], rfc_sig.view_of())
+    }
+}

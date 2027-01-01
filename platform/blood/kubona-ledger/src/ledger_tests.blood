@@ -1,0 +1,77 @@
+namespace kubona_ledger
+
+test "Kubona Merkle transparency root matches platform/contracts/crypto-vectors.json byte-for-byte" {
+    provide { std.sys.Host } {
+        let raw = std.sys.Fs.read_text("../contracts/crypto-vectors.json") catch {
+            _ => std.sys.Fs.read_text("../../contracts/crypto-vectors.json") catch { _ => { assert false; return } }
+        }
+        let doc = std.json.Value.parse(raw) catch { _ => { assert false; return } }
+        let cp = doc.get("checkpoint") catch { _ => { assert false; return } }
+        let want_root = (cp.get("root") catch { _ => { assert false; return } }).as_str() ?? ""
+        let leaves_val = cp.get("leaves") catch { _ => { assert false; return } }
+
+        let leaves: Vec<[u8; 32]> = []
+        match leaves_val {
+            .List { items } => {
+                let i: u64 = 0
+                while i < items.len() {
+                    let hex_s = items[i].as_str() ?? ""
+                    let decoded = std.enc.hex_decode_vec(hex_s) catch { _ => { assert false; return } }
+                    assert decoded.len() == 32
+                    let arr: [u8; 32] = [0u8; 32]
+                    let k: u64 = 0
+                    while k < 32 { arr[k] = decoded[k]; k += 1 }
+                    leaves.push(arr)
+                    i += 1
+                }
+            },
+            _ => { assert false; return },
+        }
+        let got_root = merkle_root_from_leaves(leaves.view_of())
+        assert got_root == want_root
+    }
+}
+
+test "Ledger append_event, schema-36/37 nullable qec_runs (NULL never 0), flock, and VACUUM INTO" {
+    provide { std.sys.Host, kubona_sqlite.SqlSys } {
+        let dir = "/tmp/kubona_ledger_unit_test"
+        let _ = std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        let db_path = "${dir}/ledger.db"
+        let bak_path = "${dir}/ledger_backup.db"
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+        let _ = std.sys.Fs.remove(bak_path) catch { _ => () }
+
+        let l = Ledger.open(db_path) catch { _ => { assert false; return } }
+        // Second concurrent opener must be refused via flock
+        let second = try Ledger.open(db_path)
+        assert second is .Err(.Locked)
+
+        let r1 = l.append_event("sess-1", "lab-a", "classical_anchor", "{\"molecule\":\"H2\",\"energy\":-1.1373}") catch {
+            _ => { l.close(); assert false; return }
+        }
+        let r2 = l.append_event("sess-1", "lab-a", "qec_proof", "{\"code\":\"surface_d3\"}") catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert r2.prev_hash == r1.entry_hash
+        assert r1.evidence_id.starts_with("ev_") && r1.merkle_leaf.len() == 64
+
+        // Schema-36/37 invariant: non-shot proof stores NULL for logical_error_rate/ci_low/ci_high (NEVER 0)
+        let _ = l.record_qec_run("qec-proof-1", "sess-1", "distance_proof", "surface", "3", .None, .None, .None, 0) catch {
+            _ => { l.close(); assert false; return }
+        }
+        let is_null = l.db.query_text("SELECT CASE WHEN logical_error_rate IS NULL AND ci_low IS NULL AND ci_high IS NULL THEN 'NULL_OK' ELSE 'BAD_ZERO' END FROM qec_runs WHERE run_id='qec-proof-1';") catch { _ => "" }
+        assert is_null == "NULL_OK"
+
+        let rep = l.verify_integrity() catch { _ => { l.close(); assert false; return } }
+        assert rep.sqlite_ok && rep.foreign_keys_ok && rep.event_count == 2 && rep.latest_hash == r2.entry_hash
+
+        let _ = l.backup_vacuum_into(bak_path) catch { _ => { l.close(); assert false; return } }
+        l.close()
+
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-wal") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-shm") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}.lock") catch { _ => () }
+        let _ = std.sys.Fs.remove(bak_path) catch { _ => () }
+    }
+}

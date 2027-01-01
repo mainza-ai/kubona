@@ -1,0 +1,120 @@
+/// OpenCode Go & OpenAI-compatible cloud LLM client with reasoning-field separation
+/// and exact 96-bit fixed-point USD cost estimation (`pkg/decimal`).
+namespace kubona_llm
+
+pub struct CloudConfig {
+    pub base_url: str,
+    pub model: str,
+    pub api_key: str,
+    pub session_id: str,
+}
+
+pub struct ChatResult {
+    pub content: str,
+    pub reasoning_content: str,
+    pub served_model: str,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub latency_ms: u64,
+}
+
+pub enum LlmError {
+    MissingApiKey,
+    InvalidHeader,
+    TransportFailed,
+    HttpStatus { status: u16, body: str },
+    ParseFailed,
+}
+
+/// Extract the outermost JSON object from an LLM completion (stripping optional markdown fences).
+pub fn extract_json_object(s: str) -> str {
+    let trimmed = s.trim()
+    let b: [u8] = trimmed
+    let start: u64 = 0
+    let found_start = false
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '{' { start = i; found_start = true; break }
+        i += 1
+    }
+    if !found_start { return trimmed }
+    let end: u64 = b.len()
+    let j: u64 = b.len()
+    while j > start {
+        j -= 1
+        if b[j] == '}' { end = j + 1; break }
+    }
+    let out = std.bytes.Bytes.new()
+    if start < end { out.push_bytes(b[start..end]) }
+    out.to_str() ?? trimmed
+}
+
+/// Penny-exact 96-bit decimal USD cost calculation for OpenCode Go DeepSeek V4.1 Flash 1214
+/// (list price: $0.15 / 1M input tokens, $0.60 / 1M output tokens; OpenCode Go allowance cost = $0.00).
+pub fn estimate_list_cost_usd(prompt_tokens: u64, completion_tokens: u64) -> str {
+    // 0.15 / 1_000_000 = 15e-8 per prompt token; 0.60 / 1_000_000 = 60e-8 per completion token
+    let in_rate = decimal.Decimal.parse("0.00000015") catch { _ => return "0.00000000" }
+    let out_rate = decimal.Decimal.parse("0.00000060") catch { _ => return "0.00000000" }
+    let pt = decimal.Decimal.from_i64(prompt_tokens.to_i64())
+    let ct = decimal.Decimal.from_i64(completion_tokens.to_i64())
+    let in_cost = in_rate.checked_mul(pt) catch { _ => return "0.00000000" }
+    let out_cost = out_rate.checked_mul(ct) catch { _ => return "0.00000000" }
+    let total = in_cost.checked_add(out_cost) catch { _ => return "0.00000000" }
+    total.to_str()
+}
+
+pub fn chat_complete(cfg: CloudConfig, system_prompt: str, user_prompt: str, max_tokens: u64) -> ChatResult
+    needs { http.Client, std.sys.Clock }
+    fails { LlmError } {
+    if cfg.api_key.len() == 0 { fail LlmError.MissingApiKey }
+    let url = "${cfg.base_url}/chat/completions"
+    let body = "{\"model\":\"${cfg.model}\",\"temperature\":0,\"max_tokens\":${max_tokens},\"messages\":[{\"role\":\"system\",\"content\":\"${system_prompt}\"},{\"role\":\"user\",\"content\":\"${user_prompt}\"}]}"
+
+    let req = (((http.ClientRequest.post(url)
+        .with_bearer(cfg.api_key) catch { _ => fail LlmError.InvalidHeader })
+        .with_header("x-opencode-session", cfg.session_id) catch { _ => fail LlmError.InvalidHeader })
+        .with_header("x-opencode-request", "req_${std.sys.Clock.now()}") catch { _ => fail LlmError.InvalidHeader })
+        .with_json_body(body)
+
+    let t0 = std.sys.Clock.now()
+    let resp = http.Client.execute(req) catch { _ => fail LlmError.TransportFailed }
+    let latency_ms = (std.sys.Clock.now() - t0) / 1_000_000
+    let raw = resp.text() catch { _ => "" }
+    if resp.status != 200 {
+        fail LlmError.HttpStatus { status: resp.status, body: raw }
+    }
+
+    let doc = std.json.Value.parse(raw) catch { _ => fail LlmError.ParseFailed }
+    let served_model = (doc.get("model") catch { _ => return ChatResult { content: "", reasoning_content: "", served_model: "", prompt_tokens: 0, completion_tokens: 0, latency_ms } }).as_str() ?? ""
+    let choices = doc.get("choices") catch { _ => fail LlmError.ParseFailed }
+    let c0 = choices.at(0) catch { _ => fail LlmError.ParseFailed }
+    let msg = c0.get("message") catch { _ => fail LlmError.ParseFailed }
+    let content = (msg.get("content") catch { _ => fail LlmError.ParseFailed }).as_str() ?? ""
+    let reasoning = match try msg.get("reasoning_content") {
+        .Ok(v) => v.as_str() ?? "",
+        .Err(_) => "",
+    }
+    let prompt_tokens: u64 = match try doc.get("usage") {
+        .Ok(u) => match try u.get("prompt_tokens") {
+            .Ok(v) => v.as_u64() ?? 0,
+            .Err(_) => 0,
+        },
+        .Err(_) => 0,
+    }
+    let completion_tokens: u64 = match try doc.get("usage") {
+        .Ok(u) => match try u.get("completion_tokens") {
+            .Ok(v) => v.as_u64() ?? 0,
+            .Err(_) => 0,
+        },
+        .Err(_) => 0,
+    }
+
+    ChatResult {
+        content,
+        reasoning_content: reasoning,
+        served_model,
+        prompt_tokens,
+        completion_tokens,
+        latency_ms,
+    }
+}

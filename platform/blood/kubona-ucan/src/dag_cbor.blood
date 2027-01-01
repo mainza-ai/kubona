@@ -1,0 +1,135 @@
+/// IPFS DAG-CBOR encoder/decoder and UCAN 1.0 envelope helpers.
+///
+/// Important: Blood's `cbor.encode` uses RFC 8949 preferred shortest-float encoding
+/// (shrinking e.g. `25.5` to 2-byte float16 `0xf9`), which violates IPLD DAG-CBOR
+/// and changes CIDv1 SHA-256 digests. `encode_dag_cbor` always emits 64-bit IEEE-754
+/// floats (`0xfb`) and fails closed on NaN/Infinity.
+namespace kubona_ucan
+
+pub enum DagCborError {
+    DecodeFailed,
+    NonFiniteFloat,
+    InvalidUcanShape,
+}
+
+fn push_head(mut out: std.bytes.Bytes, major: u8, n: u64) {
+    let m: u8 = major << 5
+    if n < 24 {
+        out.push_byte(m | n.to_u8())
+    } else if n <= 0xff {
+        out.push_byte(m | 24u8)
+        out.push_byte(n.to_u8())
+    } else if n <= 0xffff {
+        out.push_byte(m | 25u8)
+        out.push_byte(((n >> 8) & 0xff).to_u8())
+        out.push_byte((n & 0xff).to_u8())
+    } else if n <= 0xffff_ffff {
+        out.push_byte(m | 26u8)
+        out.push_byte(((n >> 24) & 0xff).to_u8())
+        out.push_byte(((n >> 16) & 0xff).to_u8())
+        out.push_byte(((n >> 8) & 0xff).to_u8())
+        out.push_byte((n & 0xff).to_u8())
+    } else {
+        out.push_byte(m | 27u8)
+        out.push_byte(((n >> 56) & 0xff).to_u8())
+        out.push_byte(((n >> 48) & 0xff).to_u8())
+        out.push_byte(((n >> 40) & 0xff).to_u8())
+        out.push_byte(((n >> 32) & 0xff).to_u8())
+        out.push_byte(((n >> 24) & 0xff).to_u8())
+        out.push_byte(((n >> 16) & 0xff).to_u8())
+        out.push_byte(((n >> 8) & 0xff).to_u8())
+        out.push_byte((n & 0xff).to_u8())
+    }
+}
+
+/// Write a `cbor.Value` in strict IPLD DAG-CBOR wire format.
+pub fn write_dag_cbor(mut out: std.bytes.Bytes, v: cbor.Value) fails { DagCborError } {
+    match v {
+        .Unsigned { v } => push_head(mut out, 0u8, v),
+        .Negative { v } => push_head(mut out, 1u8, v),
+        .Bytes { v } => { push_head(mut out, 2u8, v.len()); out.push_bytes(v.view_of()) },
+        .Text { v } => { push_head(mut out, 3u8, v.len()); out.push_str(v) },
+        .Array { items } => {
+            push_head(mut out, 4u8, items.len())
+            let i: u64 = 0
+            while i < items.len() { write_dag_cbor(mut out, items[i])?; i += 1 }
+        },
+        .Map { entries } => {
+            push_head(mut out, 5u8, entries.len())
+            let i: u64 = 0
+            while i < entries.len() {
+                write_dag_cbor(mut out, entries[i].key)?
+                write_dag_cbor(mut out, entries[i].value)?
+                i += 1
+            }
+        },
+        .Tag { tag, value } => {
+            push_head(mut out, 6u8, tag)
+            write_dag_cbor(mut out, value.view())?
+        },
+        .Bool { v } => out.push_byte(if v { 0xf5u8 } else { 0xf4u8 }),
+        .Null => out.push_byte(0xf6u8),
+        .Undefined => out.push_byte(0xf7u8),
+        .Simple { v } => out.push_byte(0xe0u8 | (v & 0x1fu8)),
+        .Float { v } => {
+            if v.is_nan() || v.is_infinite() {
+                fail DagCborError.NonFiniteFloat
+            }
+            let norm = if v == 0.0 { 0.0 } else { v }
+            let bits = std.f64.to_bits(norm)
+            out.push_byte(0xfbu8)
+            out.push_byte(((bits >> 56) & 0xff).to_u8())
+            out.push_byte(((bits >> 48) & 0xff).to_u8())
+            out.push_byte(((bits >> 40) & 0xff).to_u8())
+            out.push_byte(((bits >> 32) & 0xff).to_u8())
+            out.push_byte(((bits >> 24) & 0xff).to_u8())
+            out.push_byte(((bits >> 16) & 0xff).to_u8())
+            out.push_byte(((bits >> 8) & 0xff).to_u8())
+            out.push_byte((bits & 0xff).to_u8())
+        },
+    }
+}
+
+pub fn decode_dag_cbor(raw: [u8]) -> cbor.Value fails { DagCborError } {
+    cbor.decode(raw) catch { _ => fail DagCborError.DecodeFailed }
+}
+
+pub fn encode_dag_cbor(v: cbor.Value) -> Vec<u8> fails { DagCborError } {
+    let out = std.bytes.Bytes.new()
+    write_dag_cbor(mut out, v)?
+    out.into_vec()
+}
+
+/// Summary extracted from a UCAN 1.0 sealed envelope `[signature_bytes, payload_map]`.
+pub struct UcanEnvelopeMeta {
+    pub sig_len: u64,
+    pub payload_entries: u64,
+    pub sha256_hex: str,
+}
+
+/// Decode and structurally validate a UCAN 1.0 DAG-CBOR envelope and verify byte-exact roundtrip.
+pub fn inspect_ucan_envelope(raw: [u8]) -> UcanEnvelopeMeta fails { DagCborError } {
+    let val = decode_dag_cbor(raw)?
+    let sig_len: u64 = 0
+    let payload_entries: u64 = 0
+    if val is .Array { items } && items.len() == 2 {
+        if items[0] is .Bytes { v } {
+            sig_len = v.len()
+        } else {
+            fail DagCborError.InvalidUcanShape
+        }
+        if items[1] is .Map { entries } {
+            payload_entries = entries.len()
+        } else {
+            fail DagCborError.InvalidUcanShape
+        }
+    } else {
+        fail DagCborError.InvalidUcanShape
+    }
+    let digest = std.crypto.sha256(raw)
+    UcanEnvelopeMeta {
+        sig_len,
+        payload_entries,
+        sha256_hex: std.enc.hex_str(digest),
+    }
+}

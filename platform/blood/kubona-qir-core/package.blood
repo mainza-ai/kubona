@@ -1,0 +1,9 @@
+/// Kubona QIR Quantum Intermediate Representation Compiler Core (Phase 1).
+/// Pure safe Blood library (`caps: []`, zero FFI, zero I/O).
+/// Standalone CLI wrapper lives in `kubona-qir-cli`.
+Package {
+    name: "kubona_qir_core"
+    src: "src"
+    caps: []
+    deps: []
+}

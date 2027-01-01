@@ -1,0 +1,10 @@
+/// Standalone CLI JSON IPC drop-in for `KUBONA_BIOALIGN_BIN` wrapping pure `kubona_bioalign_core`.
+Package {
+    name: "kubona_bioalign_cli"
+    src: "src"
+    entry: "kubona_bioalign_cli.main"
+    caps: [.Env, .Stdio]
+    deps: [
+        Dep { name: "kubona_bioalign_core" },
+    ]
+}
