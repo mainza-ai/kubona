@@ -8,6 +8,7 @@ import {
   probeBloodVisualCapability,
   renderBloodPublicationChart,
   renderBloodShaderPng,
+  subscribeBloodVisualScene,
 } from './blood-visual';
 
 describe('blood-visual client (VIS-05)', () => {
@@ -151,5 +152,54 @@ describe('blood-visual client (VIS-05)', () => {
     expect(await probeBloodVisualCapability('http://go-test.local')).toBe(false);
     expect(await probeBloodVisualCapability('http://err-test.local')).toBe(false);
     expect(await probeBloodVisualCapability('http://offline-test.local')).toBe(false);
+  });
+
+  it('throws on non-200 responses across render, cinema, controls, chart, and scene endpoints', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('fail', { status: 500 }))
+      .mockResolvedValueOnce(new Response('fail', { status: 401 }))
+      .mockResolvedValueOnce(new Response('fail', { status: 404 }))
+      .mockResolvedValueOnce(new Response('fail', { status: 422 }))
+      .mockResolvedValueOnce(new Response('fail', { status: 503 }));
+
+    await expect(renderBloodShaderPng('orbital_density')).rejects.toThrow('HTTP 500');
+    await expect(exportBloodCinemaReel({ shaderId: 'orbital_density', format: 'png' })).rejects.toThrow('HTTP 401');
+    await expect(fetchBloodShaderControls('orbital_density')).rejects.toThrow('HTTP 404');
+    await expect(renderBloodPublicationChart('energy_benchmark')).rejects.toThrow('HTTP 422');
+    await expect(fetchBloodVisualScene()).rejects.toThrow('HTTP 503');
+  });
+
+  it('subscribes to bleed-style MCP SSE scene events and ignores malformed payloads', () => {
+    const origEs = globalThis.EventSource;
+    const handlers = new Map<string, (ev: MessageEvent) => void>();
+    const close = vi.fn();
+    class FakeEventSource {
+      url: string;
+      constructor(url: string) {
+        this.url = url;
+      }
+      addEventListener(type: string, fn: (ev: MessageEvent) => void) {
+        handlers.set(type, fn);
+      }
+      removeEventListener(type: string) {
+        handlers.delete(type);
+      }
+      close = close;
+    }
+    Object.defineProperty(globalThis, 'EventSource', { value: FakeEventSource, configurable: true });
+    try {
+      const seen: number[] = [];
+      const unsub = subscribeBloodVisualScene((s) => seen.push(s.revision), 'http://127.0.0.1:18080');
+      const cb = handlers.get('scene');
+      expect(cb).toBeDefined();
+      cb?.({ data: JSON.stringify({ revision: 7, molecule: 'N2' }) } as MessageEvent);
+      cb?.({ data: 'not-json' } as MessageEvent);
+      cb?.({ data: JSON.stringify({ no_rev: true }) } as MessageEvent);
+      expect(seen).toEqual([7]);
+      unsub();
+      expect(close).toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(globalThis, 'EventSource', { value: origEs, configurable: true });
+    }
   });
 });

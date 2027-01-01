@@ -192,4 +192,44 @@ describe('webgpu-engine (VIS2-01 / VIS3-01)', () => {
     Object.defineProperty(globalThis, 'navigator', { value: { gpu: noAdp }, configurable: true });
     expect(await startBloodWebGpuCanvas(canvas, 'fn shader_vs() {}', SAMPLE_MANIFEST)).toBeNull();
   });
+
+  it('invokes requestAnimationFrame tick, updates FPS callback, and handles missing webgpu context or exceptions', async () => {
+    const { gpu } = makeFakeGpu({ bright: true });
+    Object.defineProperty(globalThis, 'navigator', { value: { gpu }, configurable: true });
+    const rafQueue: FrameRequestCallback[] = [];
+    globalThis.requestAnimationFrame = vi.fn((cb: FrameRequestCallback) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    globalThis.cancelAnimationFrame = vi.fn();
+
+    const onFps = vi.fn();
+    const { canvas } = makeFakeCanvas();
+    const session = await startBloodWebGpuCanvas(
+      canvas,
+      'fn shader_vs() {} fn shader_fs_pm() {}',
+      SAMPLE_MANIFEST,
+      { pan: [1.0, 2.0], tint: [0.5, 0.25, 0.75], rgba: [0.1, 0.2, 0.3, 0.9] },
+      onFps,
+    );
+    expect(session).not.toBeNull();
+    // Trigger tick past 500ms window to exercise FPS computation branch
+    const now = performance.now();
+    rafQueue[0]?.(now + 650);
+    expect(onFps).toHaveBeenCalled();
+    expect(session!.getFps()).toBeGreaterThanOrEqual(1);
+    session!.destroy();
+
+    // Missing webgpu context returns null
+    const badCanvas = {
+      width: 100,
+      height: 100,
+      getContext: vi.fn(() => null),
+    } as unknown as HTMLCanvasElement;
+    expect(await startBloodWebGpuCanvas(badCanvas, 'fn shader_vs() {}', SAMPLE_MANIFEST)).toBeNull();
+
+    // No navigator.gpu returns null
+    Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+    expect(await startBloodWebGpuCanvas(canvas, 'fn shader_vs() {}', SAMPLE_MANIFEST)).toBeNull();
+  });
 });
