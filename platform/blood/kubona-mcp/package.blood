@@ -1,11 +1,13 @@
 /// Kubona Native Blood MCP Gateway (Phase 2–5).
-/// Exposes 10 capability-scoped, JSON-Schema-validated scientific and governance tools
-/// over MCP stdio (`pkg/mcp` + `pkg/mcp.stdio`) powered directly by Kubona's Blood cores.
+/// Exposes 10 native Blood scientific/governance tools PLUS all 96 reviewed Python
+/// scientific MCP tools dynamically loaded from `platform/contracts/mcp-catalog.json`
+/// (106 total tools across 9 domain servers), proxying Python tools over `0600` UDS
+/// gRPC (`kubona_bridge_client`) with optional schema-37 ledger audit logging.
 Package {
     name: "kubona_mcp"
     src: "src"
     entry: "kubona_mcp.main"
-    caps: [.Env, .Fs, .Random, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [
         Dep { name: "mcp", source: .Blood },
         Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] },
@@ -16,5 +18,8 @@ Package {
         Dep { name: "kubona_analytics" },
         Dep { name: "kubona_jobs", allow_ffi: true, caps: [.Fs, .Random] },
         Dep { name: "kubona_crypto", allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_sqlite", allow_ffi: true, caps: [.Fs] },
+        Dep { name: "kubona_ledger", allow_ffi: true, caps: [.Fs, .Random] },
+        Dep { name: "kubona_bridge_client", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
     ]
 }

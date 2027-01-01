@@ -6,18 +6,31 @@ fn say(s: str) needs { std.sys.Stdio } {
 
 pub fn main() -> u8 {
     provide { std.sys.Host, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, http.ClientFetch(http.ClientFetchConfig.default()) } {
+        let stream_mode = std.sys.Env.arg(0) is .Some(a) && a == "--stream"
+        let provider = kubona_llm.resolve_provider(std.sys.Env.var("KUBONA_LLM_PROVIDER") ?? "opencode")
         let cfg = kubona_llm.CloudConfig {
-            base_url: std.sys.Env.var("OPENCODE_BASE_URL") ?? "https://opencode.ai/inference/go/openai/v1",
+            base_url: std.sys.Env.var("OPENCODE_BASE_URL") ?? kubona_llm.default_base_url(provider),
             model: std.sys.Env.var("OPENCODE_MODEL") ?? "deepseek-v4.1-flash",
             api_key: std.sys.Env.var("OPENCODE_API_KEY") ?? "",
             session_id: "ses_kubona_blood_cli",
         }
-        let res = kubona_llm.chat_complete(
-            cfg,
-            "Respond with ONLY a single compact valid JSON object matching kubona.chemistry.problem/v1, no markdown fences, no commentary.",
-            "Emit a kubona.chemistry.problem/v1 JSON with exact keys: schema='kubona.chemistry.problem/v1', system={formula:'H2', charge:0, spin:0, geometry:{format:'named', data:'H2', units:'angstrom', bond_distance_angstrom:0.735}}, method={driver:'fci', basis:'sto-3g'}.",
-            320
-        ) catch {
+        let sys_p = "Respond with ONLY a single compact valid JSON object matching kubona.chemistry.problem/v1, no markdown fences, no commentary."
+        let usr_p = "Emit a kubona.chemistry.problem/v1 JSON with exact keys: schema='kubona.chemistry.problem/v1', system={formula:'H2', charge:0, spin:0, geometry:{format:'named', data:'H2', units:'angstrom', bond_distance_angstrom:0.735}}, method={driver:'fci', basis:'sto-3g'}."
+
+        if stream_mode {
+            let sr = kubona_llm.chat_stream_sse(cfg, sys_p, usr_p, 320) catch {
+                kubona_llm.LlmError.MissingApiKey => { say("FAIL OPENCODE_API_KEY missing"); return 1u8 },
+                kubona_llm.LlmError.HttpStatus { status, body } => { say("FAIL HTTP ${status}: ${body}"); return 2u8 },
+                _ => { say("FAIL cloud LLM SSE stream"); return 3u8 },
+            }
+            let clean = kubona_llm.extract_json_object(sr.content)
+            let vprob = kubona_grammar.validate_chemistry_problem_v1(clean) catch { _ => return 4u8 }
+            say("stream=ok model=${sr.served_model} chunks=${sr.chunk_count} done=${sr.done_received} latency=${sr.latency_ms}ms")
+            say("json=${vprob.canonical_json}")
+            return 0u8
+        }
+
+        let res = kubona_llm.chat_complete_provider(provider, cfg, sys_p, usr_p, 320) catch {
             kubona_llm.LlmError.MissingApiKey => { say("FAIL OPENCODE_API_KEY missing"); return 1u8 },
             kubona_llm.LlmError.HttpStatus { status, body } => { say("FAIL HTTP ${status}: ${body}"); return 2u8 },
             _ => { say("FAIL cloud LLM request"); return 3u8 },

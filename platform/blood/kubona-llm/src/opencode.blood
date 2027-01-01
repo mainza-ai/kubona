@@ -1,6 +1,17 @@
-/// OpenCode Go & OpenAI-compatible cloud LLM client with reasoning-field separation
-/// and exact 96-bit fixed-point USD cost estimation (`pkg/decimal`).
+/// Multi-provider Cloud & Hybrid LLM Gateway Client (`OpenCode Go`, `OpenAI`, `Anthropic`,
+/// `Gemini`, `OpenRouter`, `LocalOpenAICompat`) with live `text/event-stream` SSE streaming,
+/// reasoning-field separation, and exact 96-bit fixed-point USD cost estimation (`pkg/decimal`).
 namespace kubona_llm
+
+@derive(Copy, Eq)
+pub enum Provider {
+    OpenCodeGo,
+    OpenAI,
+    Anthropic,
+    Gemini,
+    OpenRouter,
+    LocalOpenAICompat,
+}
 
 pub struct CloudConfig {
     pub base_url: str,
@@ -18,12 +29,62 @@ pub struct ChatResult {
     pub latency_ms: u64,
 }
 
+pub struct StreamResult {
+    pub content: str,
+    pub reasoning_content: str,
+    pub served_model: str,
+    pub chunk_count: u64,
+    pub done_received: bool,
+    pub latency_ms: u64,
+}
+
 pub enum LlmError {
     MissingApiKey,
     InvalidHeader,
     TransportFailed,
     HttpStatus { status: u16, body: str },
     ParseFailed,
+}
+
+/// Resolve a provider name string to a typed `Provider` enum (defaults to `OpenCodeGo`).
+pub fn resolve_provider(name: str) -> Provider {
+    let low = name.lower()
+    if low == "openai" { return .OpenAI }
+    if low == "anthropic" || low == "claude" { return .Anthropic }
+    if low == "gemini" || low == "google" { return .Gemini }
+    if low == "openrouter" { return .OpenRouter }
+    if low == "local" || low == "ollama" || low == "omlx" || low == "strata" { return .LocalOpenAICompat }
+    .OpenCodeGo
+}
+
+/// Return the canonical default base URL for a given `Provider`.
+pub fn default_base_url(p: Provider) -> str {
+    match p {
+        .OpenCodeGo => "https://opencode.ai/inference/go/openai/v1",
+        .OpenAI => "https://api.openai.com/v1",
+        .Anthropic => "https://api.anthropic.com",
+        .Gemini => "https://generativelanguage.googleapis.com/v1beta",
+        .OpenRouter => "https://openrouter.ai/api/v1",
+        .LocalOpenAICompat => "http://127.0.0.1:11434/v1",
+    }
+}
+
+/// Escape a string for safe embedding inside a JSON string literal.
+fn json_escape(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len() + 16)
+    let i: u64 = 0
+    while i < b.len() {
+        let ch = b[i]
+        if ch == '"' { out.push_str("\\\"") }
+        else if ch == '\\' { out.push_str("\\\\") }
+        else if ch == '\n' { out.push_str("\\n") }
+        else if ch == '\r' { out.push_str("\\r") }
+        else if ch == '\t' { out.push_str("\\t") }
+        else { out.push_byte(ch) }
+        i += 1
+    }
+    out.to_str() ?? ""
 }
 
 /// Extract the outermost JSON object from an LLM completion (stripping optional markdown fences).
@@ -52,7 +113,6 @@ pub fn extract_json_object(s: str) -> str {
 /// Penny-exact 96-bit decimal USD cost calculation for OpenCode Go DeepSeek V4.1 Flash 1214
 /// (list price: $0.15 / 1M input tokens, $0.60 / 1M output tokens; OpenCode Go allowance cost = $0.00).
 pub fn estimate_list_cost_usd(prompt_tokens: u64, completion_tokens: u64) -> str {
-    // 0.15 / 1_000_000 = 15e-8 per prompt token; 0.60 / 1_000_000 = 60e-8 per completion token
     let in_rate = decimal.Decimal.parse("0.00000015") catch { _ => return "0.00000000" }
     let out_rate = decimal.Decimal.parse("0.00000060") catch { _ => return "0.00000000" }
     let pt = decimal.Decimal.from_i64(prompt_tokens.to_i64())
@@ -63,18 +123,195 @@ pub fn estimate_list_cost_usd(prompt_tokens: u64, completion_tokens: u64) -> str
     total.to_str()
 }
 
-pub fn chat_complete(cfg: CloudConfig, system_prompt: str, user_prompt: str, max_tokens: u64) -> ChatResult
+/// Parse an OpenAI/OpenCode Go `text/event-stream` SSE transcript into accumulated `content`,
+/// separated `reasoning_content`, `served_model`, chunk count, and `[DONE]` sentinel flag.
+pub fn parse_sse_transcript(raw_sse: str, latency_ms: u64) -> StreamResult {
+    let content_buf = std.bytes.Bytes.new()
+    let reason_buf = std.bytes.Bytes.new()
+    let served_model = ""
+    let chunk_count: u64 = 0
+    let done_received = false
+
+    let b: [u8] = raw_sse
+    let pos: u64 = 0
+    while pos < b.len() {
+        let end = pos
+        while end < b.len() && b[end] != '\n' {
+            end += 1
+        }
+        let line_b = std.bytes.Bytes.with_capacity(end - pos)
+        line_b.push_bytes(b[pos..end])
+        let line = (line_b.to_str() ?? "").trim()
+        pos = if end < b.len() { end + 1 } else { b.len() }
+
+        if line.starts_with("data:") {
+            let lb: [u8] = line
+            let rest_b = std.bytes.Bytes.with_capacity(lb.len() - 5)
+            rest_b.push_bytes(lb[5..lb.len()])
+            let payload = (rest_b.to_str() ?? "").trim()
+            if payload == "[DONE]" {
+                done_received = true
+                continue
+            }
+            if payload.len() == 0 { continue }
+            let doc = std.json.Value.parse(payload) catch { _ => continue }
+            if served_model.len() == 0 {
+                let m = match try doc.get("model") {
+                    .Ok(v) => v.as_str() ?? "",
+                    .Err(_) => "",
+                }
+                if m.len() > 0 { served_model = m }
+            }
+            let choices = doc.get("choices") catch { _ => continue }
+            let c0 = choices.at(0) catch { _ => continue }
+            let delta = c0.get("delta") catch { _ => continue }
+            let c_part = match try delta.get("content") {
+                .Ok(v) => v.as_str() ?? "",
+                .Err(_) => "",
+            }
+            if c_part.len() > 0 {
+                content_buf.push_str(c_part)
+                chunk_count += 1
+            }
+            let r_part = match try delta.get("reasoning_content") {
+                .Ok(v) => v.as_str() ?? "",
+                .Err(_) => "",
+            }
+            if r_part.len() > 0 {
+                reason_buf.push_str(r_part)
+            }
+        }
+    }
+
+    StreamResult {
+        content: content_buf.to_str() ?? "",
+        reasoning_content: reason_buf.to_str() ?? "",
+        served_model,
+        chunk_count,
+        done_received,
+        latency_ms,
+    }
+}
+
+/// Live OpenAI-compatible / OpenCode Go streaming chat completion (`"stream":true`).
+pub fn chat_stream_sse(cfg: CloudConfig, system_prompt: str, user_prompt: str, max_tokens: u64) -> StreamResult
     needs { http.Client, std.sys.Clock }
     fails { LlmError } {
     if cfg.api_key.len() == 0 { fail LlmError.MissingApiKey }
     let url = "${cfg.base_url}/chat/completions"
-    let body = "{\"model\":\"${cfg.model}\",\"temperature\":0,\"max_tokens\":${max_tokens},\"messages\":[{\"role\":\"system\",\"content\":\"${system_prompt}\"},{\"role\":\"user\",\"content\":\"${user_prompt}\"}]}"
+    let sys_esc = json_escape(system_prompt)
+    let usr_esc = json_escape(user_prompt)
+    let body = "{\"model\":\"${cfg.model}\",\"temperature\":0,\"max_tokens\":${max_tokens},\"stream\":true,\"messages\":[{\"role\":\"system\",\"content\":\"${sys_esc}\"},{\"role\":\"user\",\"content\":\"${usr_esc}\"}]}"
 
-    let req = (((http.ClientRequest.post(url)
+    let req = ((((http.ClientRequest.post(url)
         .with_bearer(cfg.api_key) catch { _ => fail LlmError.InvalidHeader })
+        .with_header("accept", "text/event-stream") catch { _ => fail LlmError.InvalidHeader })
         .with_header("x-opencode-session", cfg.session_id) catch { _ => fail LlmError.InvalidHeader })
-        .with_header("x-opencode-request", "req_${std.sys.Clock.now()}") catch { _ => fail LlmError.InvalidHeader })
+        .with_header("x-opencode-request", "req_sse_${std.sys.Clock.now()}") catch { _ => fail LlmError.InvalidHeader })
         .with_json_body(body)
+
+    let t0 = std.sys.Clock.now()
+    let resp = http.Client.execute(req) catch { _ => fail LlmError.TransportFailed }
+    let latency_ms = (std.sys.Clock.now() - t0) / 1_000_000
+    let raw = resp.text() catch { _ => "" }
+    if resp.status != 200 {
+        fail LlmError.HttpStatus { status: resp.status, body: raw }
+    }
+    let parsed = parse_sse_transcript(raw, latency_ms)
+    if parsed.content.len() == 0 {
+        fail LlmError.ParseFailed
+    }
+    parsed
+}
+
+/// Multi-provider BYOK chat completion (`OpenCodeGo`, `OpenAI`, `Anthropic`, `Gemini`, `OpenRouter`, `LocalOpenAICompat`).
+pub fn chat_complete_provider(
+    provider: Provider,
+    cfg: CloudConfig,
+    system_prompt: str,
+    user_prompt: str,
+    max_tokens: u64
+) -> ChatResult
+    needs { http.Client, std.sys.Clock }
+    fails { LlmError } {
+    if provider != .LocalOpenAICompat && cfg.api_key.len() == 0 {
+        fail LlmError.MissingApiKey
+    }
+    let base = if cfg.base_url.len() > 0 { cfg.base_url.clone() } else { default_base_url(provider) }
+    let sys_esc = json_escape(system_prompt)
+    let usr_esc = json_escape(user_prompt)
+
+    if provider == .Anthropic {
+        let url = "${base}/v1/messages"
+        let body = "{\"model\":\"${cfg.model}\",\"max_tokens\":${max_tokens},\"system\":\"${sys_esc}\",\"messages\":[{\"role\":\"user\",\"content\":\"${usr_esc}\"}]}"
+        let req = ((http.ClientRequest.post(url)
+            .with_header("x-api-key", cfg.api_key) catch { _ => fail LlmError.InvalidHeader })
+            .with_header("anthropic-version", "2023-06-01") catch { _ => fail LlmError.InvalidHeader })
+            .with_json_body(body)
+        let t0 = std.sys.Clock.now()
+        let resp = http.Client.execute(req) catch { _ => fail LlmError.TransportFailed }
+        let latency_ms = (std.sys.Clock.now() - t0) / 1_000_000
+        let raw = resp.text() catch { _ => "" }
+        if resp.status != 200 { fail LlmError.HttpStatus { status: resp.status, body: raw } }
+        let doc = std.json.Value.parse(raw) catch { _ => fail LlmError.ParseFailed }
+        let served_model = (doc.get("model") catch { _ => fail LlmError.ParseFailed }).as_str() ?? cfg.model.clone()
+        let arr = doc.get("content") catch { _ => fail LlmError.ParseFailed }
+        let b0 = arr.at(0) catch { _ => fail LlmError.ParseFailed }
+        let content = (b0.get("text") catch { _ => fail LlmError.ParseFailed }).as_str() ?? ""
+        let pt: u64 = match try doc.get("usage") {
+            .Ok(u) => match try u.get("input_tokens") { .Ok(v) => v.as_u64() ?? 0, .Err(_) => 0 },
+            .Err(_) => 0,
+        }
+        let ct: u64 = match try doc.get("usage") {
+            .Ok(u) => match try u.get("output_tokens") { .Ok(v) => v.as_u64() ?? 0, .Err(_) => 0 },
+            .Err(_) => 0,
+        }
+        return ChatResult { content, reasoning_content: "", served_model, prompt_tokens: pt, completion_tokens: ct, latency_ms }
+    }
+
+    if provider == .Gemini {
+        let url = "${base}/models/${cfg.model}:generateContent?key=${cfg.api_key}"
+        let body = "{\"systemInstruction\":{\"parts\":[{\"text\":\"${sys_esc}\"}]},\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"${usr_esc}\"}]}],\"generationConfig\":{\"temperature\":0,\"maxOutputTokens\":${max_tokens}}}"
+        let req = http.ClientRequest.post(url).with_json_body(body)
+        let t0 = std.sys.Clock.now()
+        let resp = http.Client.execute(req) catch { _ => fail LlmError.TransportFailed }
+        let latency_ms = (std.sys.Clock.now() - t0) / 1_000_000
+        let raw = resp.text() catch { _ => "" }
+        if resp.status != 200 { fail LlmError.HttpStatus { status: resp.status, body: raw } }
+        let doc = std.json.Value.parse(raw) catch { _ => fail LlmError.ParseFailed }
+        let cands = doc.get("candidates") catch { _ => fail LlmError.ParseFailed }
+        let c0 = cands.at(0) catch { _ => fail LlmError.ParseFailed }
+        let cont = c0.get("content") catch { _ => fail LlmError.ParseFailed }
+        let parts = cont.get("parts") catch { _ => fail LlmError.ParseFailed }
+        let p0 = parts.at(0) catch { _ => fail LlmError.ParseFailed }
+        let content = (p0.get("text") catch { _ => fail LlmError.ParseFailed }).as_str() ?? ""
+        let pt: u64 = match try doc.get("usageMetadata") {
+            .Ok(u) => match try u.get("promptTokenCount") { .Ok(v) => v.as_u64() ?? 0, .Err(_) => 0 },
+            .Err(_) => 0,
+        }
+        let ct: u64 = match try doc.get("usageMetadata") {
+            .Ok(u) => match try u.get("candidatesTokenCount") { .Ok(v) => v.as_u64() ?? 0, .Err(_) => 0 },
+            .Err(_) => 0,
+        }
+        return ChatResult { content, reasoning_content: "", served_model: cfg.model.clone(), prompt_tokens: pt, completion_tokens: ct, latency_ms }
+    }
+
+    // OpenCodeGo, OpenAI, OpenRouter, LocalOpenAICompat
+    let url = "${base}/chat/completions"
+    let body = "{\"model\":\"${cfg.model}\",\"temperature\":0,\"max_tokens\":${max_tokens},\"messages\":[{\"role\":\"system\",\"content\":\"${sys_esc}\"},{\"role\":\"user\",\"content\":\"${usr_esc}\"}]}"
+    let base_req = if cfg.api_key.len() > 0 {
+        http.ClientRequest.post(url).with_bearer(cfg.api_key) catch { _ => fail LlmError.InvalidHeader }
+    } else {
+        http.ClientRequest.post(url)
+    }
+    let req = if provider == .OpenCodeGo {
+        ((base_req
+            .with_header("x-opencode-session", cfg.session_id) catch { _ => fail LlmError.InvalidHeader })
+            .with_header("x-opencode-request", "req_${std.sys.Clock.now()}") catch { _ => fail LlmError.InvalidHeader })
+            .with_json_body(body)
+    } else {
+        base_req.with_json_body(body)
+    }
 
     let t0 = std.sys.Clock.now()
     let resp = http.Client.execute(req) catch { _ => fail LlmError.TransportFailed }
@@ -117,4 +354,11 @@ pub fn chat_complete(cfg: CloudConfig, system_prompt: str, user_prompt: str, max
         completion_tokens,
         latency_ms,
     }
+}
+
+/// Convenience wrapper for OpenCode Go / OpenAI-compatible non-streaming chat completion.
+pub fn chat_complete(cfg: CloudConfig, system_prompt: str, user_prompt: str, max_tokens: u64) -> ChatResult
+    needs { http.Client, std.sys.Clock }
+    fails { LlmError } {
+    chat_complete_provider(.OpenCodeGo, cfg, system_prompt, user_prompt, max_tokens)?
 }

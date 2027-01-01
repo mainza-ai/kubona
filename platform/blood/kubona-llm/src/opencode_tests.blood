@@ -6,10 +6,30 @@ test "extract_json_object strips markdown fences cleanly" {
 }
 
 test "penny-exact 96-bit decimal cost estimation for DeepSeek V4.1 Flash 1214" {
-    // 1,000,000 prompt ($0.15) + 1,000,000 completion ($0.60) = $0.75000000
     let c1 = estimate_list_cost_usd(1_000_000, 1_000_000)
     assert c1 == "0.75000000"
-    // 1,000 prompt ($0.00015) + 500 completion ($0.00030) = $0.00045000
     let c2 = estimate_list_cost_usd(1_000, 500)
     assert c2 == "0.00045000"
+}
+
+test "provider resolver and default base URLs cover all 6 BYOK + local providers" {
+    assert resolve_provider("opencode") == .OpenCodeGo
+    assert resolve_provider("OpenAI") == .OpenAI
+    assert resolve_provider("anthropic") == .Anthropic
+    assert resolve_provider("gemini") == .Gemini
+    assert resolve_provider("openrouter") == .OpenRouter
+    assert resolve_provider("omlx") == .LocalOpenAICompat
+    assert default_base_url(.Anthropic) == "https://api.anthropic.com"
+    assert default_base_url(.Gemini) == "https://generativelanguage.googleapis.com/v1beta"
+}
+
+test "parse_sse_transcript separates delta.reasoning_content from delta.content and detects [DONE]" {
+    let sse = "data: {\"model\":\"deepseek-v4.1-flash\",\"choices\":[{\"delta\":{\"reasoning_content\":\"think \"}}]}\n\ndata: {\"model\":\"deepseek-v4.1-flash\",\"choices\":[{\"delta\":{\"content\":\"{\\\"schema\\\":\"}}]}\n\ndata: {\"model\":\"deepseek-v4.1-flash\",\"choices\":[{\"delta\":{\"content\":\"\\\"kubona.chemistry.problem/v1\\\"}\"}}]}\n\ndata: [DONE]\n\n"
+    let r = parse_sse_transcript(sse, 42)
+    assert r.served_model == "deepseek-v4.1-flash"
+    assert r.reasoning_content == "think "
+    assert r.content == "{\"schema\":\"kubona.chemistry.problem/v1\"}"
+    assert r.chunk_count == 2
+    assert r.done_received
+    assert r.latency_ms == 42
 }

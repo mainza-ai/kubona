@@ -1,15 +1,11 @@
-/// Kubona Native Blood MCP Gateway (stdio JSON-RPC 2.0, 10 native tools).
-/// Tools:
-///   1. kubona_evidence_id          - Canonical Kubona evidence_id (SHA-256 over strict canonical JSON)
-///   2. kubona_ifc_can_flow         - Reader-set confidentiality flow lattice
-///   3. kubona_qir_analyze          - QASM 2/3 -> QIR BaseProfile LLVM IR + gate/depth metrics
-///   4. kubona_pqc_tls_status       - Live AWS-LC TLS 1.3 X25519MLKEM768 (0x11EC) self-test
-///   5. kubona_bioalign_tokenize    - 3Di structural alphabet & L/D chirality/coiled-coil diagnostics
-///   6. kubona_bioalign_align       - BioAlign v2 rigid/flexible/2M CP structural alignment
-///   7. kubona_lua_eval             - Step- & memory-bounded Lua 5.1 scientific post-processing
-///   8. kubona_provenance_diagram   - Deterministic Mermaid SVG 1.1 or HPC monospace provenance DAG
-///   9. kubona_parquet_qec_check    - Pure-Blood Apache Parquet PAR1 export & NULL-metric check
-///  10. kubona_job_transition_check - Fail-closed schema-37 job state machine validator
+/// Kubona Native Blood MCP Gateway (stdio JSON-RPC 2.0):
+/// - 10 native Blood in-process tools (canonical evidence, IFC, QIR, AWS-LC PQC 0x11EC,
+///   BioAlign 3Di/align, bounded Lua 5.1, Mermaid provenance DAG, Apache Parquet QEC,
+///   and schema-37 job state machine)
+/// - + up to 96 reviewed Python scientific MCP tools dynamically loaded from
+///   `platform/contracts/mcp-catalog.json` (across all 9 domain servers), dispatched
+///   over Kubona's `0600` UDS gRPC bridge (`kubona_bridge_client`) and audited to
+///   schema-37 SQLite (`kubona_ledger`) when `KUBONA_LEDGER_DB` is configured.
 namespace kubona_mcp
 
 @derive(std.Json)
@@ -92,7 +88,36 @@ fn to_vec3(raw: Vec<Vec<f64>>) -> Option<Vec<kubona_bioalign_core.Vec3>> {
     .Some(move out)
 }
 
-pub fn build_catalog() -> mcp.Catalog fails { mcp.Error } {
+fn vec_contains(xs: [str], needle: str) -> bool {
+    let i: u64 = 0
+    while i < xs.len() {
+        if xs[i] == needle { return true }
+        i += 1
+    }
+    false
+}
+
+fn load_catalog_text() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("KUBONA_MCP_CATALOG_PATH") is .Some(p) && p.len() > 0 {
+        let got: Option<str> = try std.sys.Fs.read_text(p)
+        if got is .Some(txt) { return .Some(txt) }
+    }
+    let candidates = [
+        "platform/contracts/mcp-catalog.json",
+        "../contracts/mcp-catalog.json",
+        "../../platform/contracts/mcp-catalog.json",
+        "/contracts/mcp-catalog.json",
+    ]
+    let i: u64 = 0
+    while i < candidates.len() {
+        let got: Option<str> = try std.sys.Fs.read_text(candidates[i])
+        if got is .Some(txt) { return .Some(txt) }
+        i += 1
+    }
+    .None
+}
+
+pub fn build_catalog_with_count() -> (mcp.Catalog, u64) needs { std.sys.Env, std.sys.Fs } fails { mcp.Error } {
     let s_ev = mcp.Schema.parse(
         r#"{"type":"object","properties":{"payload_json":{"type":"string"}},"required":["payload_json"],"additionalProperties":false}"#
     )?
@@ -123,27 +148,88 @@ pub fn build_catalog() -> mcp.Catalog fails { mcp.Error } {
     let s_job = mcp.Schema.parse(
         r#"{"type":"object","properties":{"from_status":{"type":"string"},"to_status":{"type":"string"}},"required":["from_status","to_status"],"additionalProperties":false}"#
     )?
-    mcp.Catalog.new(
-        tools: [
-            mcp.Tool.new("kubona_evidence_id", "Compute canonical Kubona evidence_id (ev_<sha256>) over strict canonical JSON.", move s_ev),
-            mcp.Tool.new("kubona_ifc_can_flow", "Check reader-set information-flow confidentiality lattice between source and destination labels.", move s_ifc),
-            mcp.Tool.new("kubona_qir_analyze", "Compile QASM 2/3 to native QIR BaseProfile LLVM IR and return circuit depth/gate metrics.", move s_qir),
-            mcp.Tool.new("kubona_pqc_tls_status", "Run live AWS-LC TLS 1.3 X25519MLKEM768 (0x11EC) hybrid key-exchange self-test.", move s_empty),
-            mcp.Tool.new("kubona_bioalign_tokenize", "Compute 3Di structural alphabet tokens and L/D chirality / coiled-coil diagnostics.", move s_biotok),
-            mcp.Tool.new("kubona_bioalign_align", "Run BioAlign v2 rigid, flexible hinge, or 2M circular-permutation structural alignment.", move s_bioaln),
-            mcp.Tool.new("kubona_lua_eval", "Evaluate a step- and memory-bounded Lua 5.1 scientific post-processing expression.", move s_lua),
-            mcp.Tool.new("kubona_provenance_diagram", "Render deterministic Mermaid SVG 1.1 or HPC monospace provenance DAG.", move s_diag),
-            mcp.Tool.new("kubona_parquet_qec_check", "Run Apache Parquet PAR1 roundtrip preserving schema-36/37 NULL QEC proof metrics.", move s_pq),
-            mcp.Tool.new("kubona_job_transition_check", "Validate a schema-37 job status transition against Kubona's fail-closed state machine.", move s_job),
-        ]
-    )?
+
+    let tools: Vec<mcp.Tool> = [
+        mcp.Tool.new("kubona_evidence_id", "Compute canonical Kubona evidence_id (ev_<sha256>) over strict canonical JSON.", move s_ev),
+        mcp.Tool.new("kubona_ifc_can_flow", "Check reader-set information-flow confidentiality lattice between source and destination labels.", move s_ifc),
+        mcp.Tool.new("kubona_qir_analyze", "Compile QASM 2/3 to native QIR BaseProfile LLVM IR and return circuit depth/gate metrics.", move s_qir),
+        mcp.Tool.new("kubona_pqc_tls_status", "Run live AWS-LC TLS 1.3 X25519MLKEM768 (0x11EC) hybrid key-exchange self-test.", move s_empty),
+        mcp.Tool.new("kubona_bioalign_tokenize", "Compute 3Di structural alphabet tokens and L/D chirality / coiled-coil diagnostics.", move s_biotok),
+        mcp.Tool.new("kubona_bioalign_align", "Run BioAlign v2 rigid, flexible hinge, or 2M circular-permutation structural alignment.", move s_bioaln),
+        mcp.Tool.new("kubona_lua_eval", "Evaluate a step- and memory-bounded Lua 5.1 scientific post-processing expression.", move s_lua),
+        mcp.Tool.new("kubona_provenance_diagram", "Render deterministic Mermaid SVG 1.1 or HPC monospace provenance DAG.", move s_diag),
+        mcp.Tool.new("kubona_parquet_qec_check", "Run Apache Parquet PAR1 roundtrip preserving schema-36/37 NULL QEC proof metrics.", move s_pq),
+        mcp.Tool.new("kubona_job_transition_check", "Validate a schema-37 job status transition against Kubona's fail-closed state machine.", move s_job),
+    ]
+    let seen: Vec<str> = [
+        "kubona_evidence_id",
+        "kubona_ifc_can_flow",
+        "kubona_qir_analyze",
+        "kubona_pqc_tls_status",
+        "kubona_bioalign_tokenize",
+        "kubona_bioalign_align",
+        "kubona_lua_eval",
+        "kubona_provenance_diagram",
+        "kubona_parquet_qec_check",
+        "kubona_job_transition_check",
+    ]
+
+    if load_catalog_text() is .Some(raw) {
+        match try std.json.Value.parse(raw) {
+            .Ok(doc) => {
+                match try doc.get("tools") {
+                    .Ok(arr) => {
+                        let n = arr.len()
+                        let i: u64 = 0
+                        while i < n {
+                            match try arr.at(i) {
+                                .Ok(item) => {
+                                    let tname = match try item.get("name") { .Ok(v) => v.as_str() ?? "", .Err(_) => "" }
+                                    if tname.len() > 0 && !vec_contains(seen.view_of(), tname) {
+                                        let srv = match try item.get("server") { .Ok(v) => v.as_str() ?? "python", .Err(_) => "python" }
+                                        let desc = match try item.get("description") { .Ok(v) => v.as_str() ?? "Kubona Python scientific MCP tool", .Err(_) => "Kubona Python scientific MCP tool" }
+                                        let s_any = mcp.Schema.parse(r#"{"type":"object","additionalProperties":true}"#)?
+                                        tools.push(mcp.Tool.new(tname.clone(), "[${srv}] ${desc}", move s_any))
+                                        seen.push(tname)
+                                    }
+                                },
+                                .Err(_) => (),
+                            }
+                            i += 1
+                        }
+                    },
+                    .Err(_) => (),
+                }
+            },
+            .Err(_) => (),
+        }
+    }
+
+    let total = tools.len()
+    let cat = mcp.Catalog.new(tools: move tools)?
+    (move cat, total)
+}
+
+pub fn build_catalog() -> mcp.Catalog needs { std.sys.Env, std.sys.Fs } fails { mcp.Error } {
+    let (cat, _) = build_catalog_with_count()?
+    cat
+}
+
+fn audit_mcp_call(tool_name: str, ok: bool) needs { std.sys.Env, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys } {
+    let db_path = std.sys.Env.var("KUBONA_LEDGER_DB") ?? ""
+    if db_path.len() == 0 { return }
+    let l = kubona_ledger.Ledger.open(db_path) catch { _ => return }
+    defer l.close()
+    let ok_s = if ok { "true" } else { "false" }
+    let payload = "{\"channel\":\"mcp_stdio\",\"ok\":${ok_s},\"tool\":\"${tool_name}\"}"
+    let _ = l.append_event("mcp_stdio", "default", "annotation", payload) catch { _ => return }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, kubona_crypto.PqcSys } {
+    provide { std.sys.Host, kubona_crypto.PqcSys, kubona_sqlite.SqlSys } {
         try {
             let catalog = build_catalog()?
-            let session = mcp.Session.new(mcp.Session.Config.new("kubona-mcp-blood", "0.5.0"), move catalog)?
+            let session = mcp.Session.new(mcp.Session.Config.new("kubona-mcp-blood", "0.6.0"), move catalog)?
             let runner = mcp.stdio.Runner.new()
             while runner.next(mut session)? is .Some(event) {
                 match move event {
@@ -280,7 +366,35 @@ pub fn main() -> u8 {
                                 .Err(bad) => mcp.Tool.Result.error(bad.format()),
                             }
                         } else {
-                            mcp.Tool.Result.error("unknown tool: ${name}")
+                            // Reviewed Python scientific MCP tool -> proxy over 0600 UDS bridge (fail-closed if unconfigured)
+                            let sock = std.sys.Env.var("KUBONA_BRIDGE_SOCKET") ?? ""
+                            let tok = std.sys.Env.var("KUBONA_BRIDGE_TOKEN") ?? ""
+                            if sock.len() == 0 {
+                                audit_mcp_call(name, false)
+                                mcp.Tool.Result.error("bridge_socket_not_configured: set KUBONA_BRIDGE_SOCKET to execute Python MCP tool '${name}'")
+                            } else {
+                                let args_json = match try call.decode<std.json.Value>() {
+                                    .Ok(v) => std.json.encode(v),
+                                    .Err(_) => "{}",
+                                }
+                                let spec = "{\"kind\":\"mcp_tool\",\"tool\":\"${name}\",\"arguments\":${args_json}}"
+                                match try kubona_bridge_client.run_experiment(sock, tok, "mcp_stdio", spec) {
+                                    .Ok(resp) => {
+                                        audit_mcp_call(name, resp.ok)
+                                        if resp.result_json.len() > 0 {
+                                            mcp.Tool.Result.text(resp.result_json)
+                                        } else if resp.error_message.len() > 0 {
+                                            mcp.Tool.Result.error(resp.error_message)
+                                        } else {
+                                            mcp.Tool.Result.error("empty bridge response for tool '${name}'")
+                                        }
+                                    },
+                                    .Err(_) => {
+                                        audit_mcp_call(name, false)
+                                        mcp.Tool.Result.error("bridge_dispatch_failed for Python MCP tool '${name}'")
+                                    },
+                                }
+                            }
                         }
                         let _ = session.reply_tool(call.id, move out)
                     }
@@ -295,10 +409,13 @@ pub fn main() -> u8 {
     }
 }
 
-test "kubona_mcp catalog and session initialize cleanly with 10 native scientific/governance tools" {
-    let cat = build_catalog() catch { _ => { assert false; return } }
-    let sess = mcp.Session.new(mcp.Session.Config.new("kubona-mcp-blood", "0.5.0"), move cat) catch {
-        _ => { assert false; return }
+test "kubona_mcp dynamically loads all 10 native Blood + 96 reviewed Python catalog tools (106 total)" {
+    provide { std.sys.Host } {
+        let (cat, count) = build_catalog_with_count() catch { _ => { assert false; return } }
+        assert count >= 106
+        let sess = mcp.Session.new(mcp.Session.Config.new("kubona-mcp-blood", "0.6.0"), move cat) catch {
+            _ => { assert false; return }
+        }
+        let _ = sess
     }
-    let _ = sess
 }

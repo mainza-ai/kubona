@@ -1,4 +1,6 @@
-/// Kubona HPC SSH Flight Recorder — < 3 MB native terminal dashboard (`pkg/tui`).
+/// Kubona HPC SSH Flight Recorder — native terminal dashboard (`pkg/tui`) with
+/// live HTTP telemetry attachment (`--url <base_url>` or `KUBONA_API_URL`) and
+/// live AWS-LC TLS 1.3 X25519MLKEM768 (0x11EC) verification.
 namespace kubona_tui
 
 @derive(Copy, Eq)
@@ -12,14 +14,116 @@ enum Tab {
 @derive(Copy)
 enum Msg {
     SelectTab(Tab),
-    RunPqcCheck,
+    RefreshTelemetry,
 }
 
-@derive(Copy)
+struct LiveTelemetry {
+    attached_url: str,
+    connected: bool,
+    engine: str,
+    schema_version: u64,
+    event_count: u64,
+    integrity_ok: bool,
+    jobs_total: u64,
+    jobs_queued: u64,
+    jobs_completed: u64,
+    qec_total: u64,
+    qec_null_proofs: u64,
+    cbom_assets: u64,
+    ibm_state: str,
+}
+
 struct FlightState {
     tab: Tab,
     pqc_ok: bool,
     pqc_checks: u64,
+    telemetry: LiveTelemetry,
+}
+
+fn empty_telemetry(url: str) -> LiveTelemetry {
+    LiveTelemetry {
+        attached_url: url.clone(),
+        connected: false,
+        engine: "offline (pass --url http://127.0.0.1:8080)",
+        schema_version: 37,
+        event_count: 0,
+        integrity_ok: false,
+        jobs_total: 0,
+        jobs_queued: 0,
+        jobs_completed: 0,
+        qec_total: 0,
+        qec_null_proofs: 0,
+        cbom_assets: 0,
+        ibm_state: "unprobed",
+    }
+}
+
+fn http_get_json(url: str) -> Option<std.json.Value> needs { http.Client } {
+    let req = http.ClientRequest.get(url)
+    let resp = http.Client.execute(req) catch { _ => return .None }
+    if resp.status < 200 || resp.status >= 300 { return .None }
+    let txt = resp.text() catch { _ => return .None }
+    match try std.json.Value.parse(txt) {
+        .Ok(v) => .Some(v),
+        .Err(_) => .None,
+    }
+}
+
+fn json_u64(doc: std.json.Value, key: str, fallback: u64) -> u64 {
+    match try doc.get(key) {
+        .Ok(v) => v.as_u64() ?? fallback,
+        .Err(_) => fallback,
+    }
+}
+
+fn json_bool(doc: std.json.Value, key: str, fallback: bool) -> bool {
+    match try doc.get(key) {
+        .Ok(.Bool { value }) => value,
+        _ => fallback,
+    }
+}
+
+fn json_str(doc: std.json.Value, key: str, fallback: str) -> str {
+    match try doc.get(key) {
+        .Ok(v) => v.as_str() ?? fallback,
+        .Err(_) => fallback,
+    }
+}
+
+/// Poll live read-only endpoints from a running `kubonad-blood` or `kubonad` daemon.
+pub fn fetch_live_telemetry(base_url: str) -> LiveTelemetry needs { http.Client } {
+    let t = empty_telemetry(base_url.clone())
+    if base_url.len() == 0 { return t }
+    if http_get_json("${base_url}/api/health") is .Some(h) {
+        t.connected = true
+        t.engine = json_str(h, "engine", "kubonad")
+        t.schema_version = json_u64(h, "schema_version", 37)
+    } else {
+        return t
+    }
+    if http_get_json("${base_url}/api/integrity") is .Some(ig) {
+        t.integrity_ok = json_bool(ig, "sqlite_ok", false) && json_bool(ig, "foreign_keys_ok", false)
+        t.event_count = json_u64(ig, "event_count", 0)
+    }
+    if http_get_json("${base_url}/api/jobs") is .Some(jb) {
+        t.jobs_total = json_u64(jb, "total", 0)
+        t.jobs_queued = json_u64(jb, "queued", 0)
+        t.jobs_completed = json_u64(jb, "completed", 0)
+    }
+    if http_get_json("${base_url}/api/qec/runs") is .Some(qec) {
+        t.qec_total = json_u64(qec, "total", 0)
+        t.qec_null_proofs = json_u64(qec, "null_metric_runs", 0)
+    }
+    if http_get_json("${base_url}/api/crypto/policy") is .Some(cp) {
+        match try cp.get("cbom") {
+            .Ok(cbom) => { t.cbom_assets = json_u64(cbom, "asset_count", 0) },
+            .Err(_) => (),
+        }
+    }
+    if http_get_json("${base_url}/api/quantum/ibm/status") is .Some(ibm) {
+        t.ibm_state = json_str(ibm, "credential_state", "queried")
+    }
+    t
 }
 
 fn tab_label(t: Tab) -> str {
@@ -33,55 +137,57 @@ fn tab_label(t: Tab) -> str {
 
 fn draw(s: FlightState, mut v: tui.View<Msg>) {
     v.col(tui.Box { padding: .all(1) }) { mut v =>
-        v.text("KUBONA BLOOD FLIGHT RECORDER (v0.2.0) — World's First Blood Scientific Platform", .{ bold: true })
+        v.text("KUBONA BLOOD FLIGHT RECORDER (v0.3.0) — Live SSH & HPC Telemetry", .{ bold: true })
         v.row(tui.Box { gap: 2 }) { mut v =>
             v.button("tab_ov", tab_label(.Overview), .SelectTab(.Overview))
             v.button("tab_qir", tab_label(.QuantumQir), .SelectTab(.QuantumQir))
             v.button("tab_bio", tab_label(.BioAlign), .SelectTab(.BioAlign))
             v.button("tab_pqc", tab_label(.PqcSecurity), .SelectTab(.PqcSecurity))
-            v.button("btn_pqc", "Verify PQC 0x11EC", .RunPqcCheck)
+            v.button("btn_ref", "Refresh + PQC", .RefreshTelemetry)
         }
         v.text("------------------------------------------------------------------------", .{ dim: true })
         match s.tab {
             .Overview => {
-                v.text("Kernel:        Blood v0.0.29 native (13 workspace packages, zero unaudited TLS)", .{})
-                v.text("Science Rail:  Python PySCF / Qiskit 2.6.2 / IBM Heron / Stim / BioAlign v2 (0600 UDS)", .{})
-                v.text("Cloud LLM:     OpenCode Go (deepseek-v4.1-flash / DeepSeek V4.1 Flash 1214)", .{})
+                v.text("Daemon:        ${s.telemetry.engine} (connected=${s.telemetry.connected}, schema=${s.telemetry.schema_version})", .{})
+                v.text("Ledger:        events=${s.telemetry.event_count} integrity_ok=${s.telemetry.integrity_ok}", .{})
+                v.text("Jobs:          total=${s.telemetry.jobs_total} queued=${s.telemetry.jobs_queued} completed=${s.telemetry.jobs_completed}", .{})
                 v.text("PQC TLS 1.3:   X25519MLKEM768 (0x11EC) verified=${s.pqc_ok} (checks=${s.pqc_checks})", .{})
             },
             .QuantumQir => {
-                v.text("QIR Core:      kubona-qir-core (294 KB Blood release, 9.6ms/10k gates, 6/6 test_qir.py)", .{})
-                v.text("Heron Posture: IBM-01..IBM-20 zero-spend preflight + Q-59 hold formally proved (pkg/verify)", .{})
-                v.text("Anchor Proof:  H2 STO-3G 0.735A -> FCI -1.1373060357534008 Ha over UDS gRPC", .{})
+                v.text("QIR Core:      kubona-qir-core (Blood native, 1.2x Rust on 10k-gate circuit)", .{})
+                v.text("IBM Heron:     status=${s.telemetry.ibm_state} (zero-spend preflight + Q-59 proved)", .{})
+                v.text("QEC Runs:      total=${s.telemetry.qec_total} non_shot_null_proofs=${s.telemetry.qec_null_proofs}", .{})
             },
             .BioAlign => {
-                v.text("BioAlign Core: kubona-bioalign-core (343 KB Blood release, 25/25 test_bioalign.py in 0.48s)", .{})
+                v.text("BioAlign Core: kubona-bioalign-core (Blood native, 1.00x Rust on 1mbo vs 1ash)", .{})
                 v.text("Modes:         rigid | flexible hinge | 2M circular permutation | local 3D motif | 3Di", .{})
                 v.text("Safety Gates:  L/D mirror chirality check + coiled-coil low-complexity advisory", .{})
             },
             .PqcSecurity => {
-                v.text("Crypto Facade: 100% public OPENSSL_EXPORT AWS-LC v5.19.0-1 (ML-KEM-768 + ML-DSA-65)", .{})
-                v.text("Archival Rail: OpenSSL 3.5+ SLH-DSA-SHA2-128s + schema-33 Merkle transparency", .{})
-                v.text("Storage:       SQLite3 C FFI + POSIX flock(<db>.lock) schema-37 + SimFs crash-tested", .{})
-                v.text("PQC 0x11EC:    live_verified=${s.pqc_ok} (runs=${s.pqc_checks})", .{})
+                v.text("Crypto Facade: AWS-LC v5.19.0-1 (X25519+ML-KEM-768, dual Ed25519+ML-DSA-65)", .{})
+                v.text("Archival Rail: OpenSSL 3.5+ FIPS 205 SLH-DSA-SHA2-128s + schema-33 Merkle", .{})
+                v.text("CBOM Assets:   ${s.telemetry.cbom_assets} CycloneDX 1.7 assets | PQC 0x11EC=${s.pqc_ok}", .{})
             },
         }
-        v.text("Keys: Tab/Enter select | 1-4 switch tabs | r verify PQC | q quit", .{ dim: true })
+        v.text("Keys: Tab/Enter select | 1-4 switch tabs | r refresh live telemetry | q quit", .{ dim: true })
     }
 }
 
-fn update(mut s: FlightState, msg: Msg) -> tui.Action needs { kubona_crypto.PqcSys } {
+fn update(mut s: FlightState, msg: Msg) -> tui.Action needs { kubona_crypto.PqcSys, http.Client } {
     match msg {
         .SelectTab(t) => { s.tab = t; .Redraw },
-        .RunPqcCheck => {
+        .RefreshTelemetry => {
             s.pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
             s.pqc_checks += 1
+            if s.telemetry.attached_url.len() > 0 {
+                s.telemetry = fetch_live_telemetry(s.telemetry.attached_url)
+            }
             .Redraw
         },
     }
 }
 
-fn on_key(mut s: FlightState, ev: terminal.Event) -> tui.Action needs { kubona_crypto.PqcSys } {
+fn on_key(mut s: FlightState, ev: terminal.Event) -> tui.Action needs { kubona_crypto.PqcSys, http.Client } {
     if tui.matches_chord(tui.chord('q', 0), ev) { return .Quit }
     if tui.matches_chord(tui.chord('1', 0), ev) { s.tab = .Overview; return .Redraw }
     if tui.matches_chord(tui.chord('2', 0), ev) { s.tab = .QuantumQir; return .Redraw }
@@ -90,45 +196,86 @@ fn on_key(mut s: FlightState, ev: terminal.Event) -> tui.Action needs { kubona_c
     if tui.matches_chord(tui.chord('r', 0), ev) {
         s.pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
         s.pqc_checks += 1
+        if s.telemetry.attached_url.len() > 0 {
+            s.telemetry = fetch_live_telemetry(s.telemetry.attached_url)
+        }
         return .Redraw
     }
     .None
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, kubona_crypto.PqcSys } {
-        let ok_init = kubona_crypto.verify_tls13_hybrid_group()
-        let state = FlightState { tab: .Overview, pqc_ok: ok_init, pqc_checks: 1 }
-
-        // Headless --snapshot mode for non-TTY SSH pipelines and CI smoke verification
-        if std.sys.Env.arg(0) is .Some(a) && a == "--snapshot" {
-            let app = tui.TestApp.new<Msg>(96, 18)
-            app.draw { mut v => draw(state, mut v) }
-            let _ = std.sys.Stdio.write_out("KUBONA_TUI_SNAPSHOT_OK pqc_0x11ec=${state.pqc_ok}\n") catch { _ => () }
-            return if state.pqc_ok { 0u8 } else { 1u8 }
+fn parse_cli_args() -> (bool, str) needs { std.sys.Env } {
+    let snapshot = false
+    let url = std.sys.Env.var("KUBONA_API_URL") ?? ""
+    let i: u64 = 0
+    while i < 8 {
+        match std.sys.Env.arg(i) {
+            .Some(a) => {
+                if a == "--snapshot" {
+                    snapshot = true
+                } else if a == "--url" {
+                    if std.sys.Env.arg(i + 1) is .Some(u) {
+                        url = u
+                        i += 1
+                    }
+                }
+            },
+            .None => break,
         }
+        i += 1
+    }
+    (snapshot, url)
+}
 
-        let config = tui.RunConfig { title: "Kubona Blood Flight Recorder" }
-        let rt = tui.Runtime.new<Msg>(96, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
-        let wake = terminal.WakeChannel.open()
-        defer terminal.WakeChannel.close(move wake)
-        let inbox = std.sync.Channel.new<Msg>(16)
-        defer std.sync.Channel.release(inbox)
+fn is_loopback_http(url: str) -> bool {
+    url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost")
+}
 
-        let status = tui.run(
-            mut rt, mut state, config, wake, inbox,
-            { mut s, mut v => draw(s, mut v) },
-            { mut s, move msg => update(mut s, msg) },
-            { mut s, ev, _ => on_key(mut s, ev) },
-        )
-        if status == 0 { 0u8 } else { 1u8 }
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, terminal.HostSys, terminal.TermWakeCtlSys, kubona_crypto.PqcSys, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live } {
+        let (snapshot, url) = parse_cli_args()
+        let fetch_cfg = if is_loopback_http(url) {
+            http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+        } else {
+            http.ClientFetchConfig.default()
+        }
+        provide { http.ClientFetch(fetch_cfg) } {
+            let ok_init = kubona_crypto.verify_tls13_hybrid_group()
+            let tele = if url.len() > 0 { fetch_live_telemetry(url) } else { empty_telemetry("") }
+            let state = FlightState { tab: .Overview, pqc_ok: ok_init, pqc_checks: 1, telemetry: tele }
+
+            if snapshot {
+                let app = tui.TestApp.new<Msg>(96, 18)
+                app.draw { mut v => draw(state, mut v) }
+                let _ = std.sys.Stdio.write_out("KUBONA_TUI_SNAPSHOT_OK pqc_0x11ec=${state.pqc_ok} connected=${state.telemetry.connected} engine=${state.telemetry.engine} events=${state.telemetry.event_count} jobs=${state.telemetry.jobs_total} cbom=${state.telemetry.cbom_assets}\n") catch { _ => () }
+                if url.len() > 0 && !state.telemetry.connected {
+                    return 2u8
+                }
+                return if state.pqc_ok { 0u8 } else { 1u8 }
+            }
+
+            let config = tui.RunConfig { title: "Kubona Blood Flight Recorder" }
+            let rt = tui.Runtime.new<Msg>(96, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
+            let wake = terminal.WakeChannel.open()
+            defer terminal.WakeChannel.close(move wake)
+            let inbox = std.sync.Channel.new<Msg>(16)
+            defer std.sync.Channel.release(inbox)
+
+            let status = tui.run(
+                mut rt, mut state, config, wake, inbox,
+                { mut s, mut v => draw(s, mut v) },
+                { mut s, move msg => update(mut s, msg) },
+                { mut s, ev, _ => on_key(mut s, ev) },
+            )
+            if status == 0 { 0u8 } else { 1u8 }
+        }
     }
 }
 
 test "kubona_tui renders headless Flight Recorder frames and verifies live PQC 0x11EC" {
     provide { kubona_crypto.PqcSys } {
         let ok = kubona_crypto.verify_tls13_hybrid_group()
-        let state = FlightState { tab: .Overview, pqc_ok: ok, pqc_checks: 1 }
+        let state = FlightState { tab: .Overview, pqc_ok: ok, pqc_checks: 1, telemetry: empty_telemetry("") }
         let app = tui.TestApp.new<Msg>(96, 18)
         app.draw { mut v => draw(state, mut v) }
         assert app.contains("KUBONA BLOOD FLIGHT RECORDER")
