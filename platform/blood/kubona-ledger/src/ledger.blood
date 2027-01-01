@@ -100,7 +100,7 @@ pub fn Ledger.open(db_path: str) -> Ledger needs { kubona_sqlite.SqlSys } fails 
     let _ = db.exec(pragmas) catch {
         _ => { db.close(); lock.release(); fail LedgerError.SqlFailed { code: -3 } }
     }
-    let ddl = "CREATE TABLE IF NOT EXISTS ledger_events (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP, session_id TEXT, tenant_id TEXT NOT NULL DEFAULT 'default', conf_label TEXT NOT NULL DEFAULT '', event_type TEXT, payload TEXT, prev_hash TEXT NOT NULL DEFAULT '', entry_hash TEXT NOT NULL DEFAULT '', signer_pubkey_hex TEXT NOT NULL DEFAULT '', signature_hex TEXT NOT NULL DEFAULT '', hash_version INTEGER NOT NULL DEFAULT 1, signature_domain TEXT NOT NULL DEFAULT 'chain'); CREATE TABLE IF NOT EXISTS ledger_event_signatures (event_id INTEGER PRIMARY KEY, alg TEXT NOT NULL, kid TEXT NOT NULL, mldsa_pubkey_hex TEXT NOT NULL, mldsa_signature_hex TEXT NOT NULL, ed25519_dual_signature_hex TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (event_id) REFERENCES ledger_events(id)); CREATE TABLE IF NOT EXISTS transparency_leaves (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL UNIQUE, leaf_hash TEXT NOT NULL, data_hex TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (event_id) REFERENCES ledger_events(id)); CREATE TABLE IF NOT EXISTS transparency_checkpoints (id INTEGER PRIMARY KEY AUTOINCREMENT, size INTEGER NOT NULL, root TEXT NOT NULL, timestamp TEXT NOT NULL, signer_pubkey_hex TEXT NOT NULL, ml_dsa_pubkey_hex TEXT NOT NULL, alg TEXT NOT NULL, kid TEXT NOT NULL, sig_json TEXT NOT NULL, slhdsa_cosig_json TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS manuscript_artifacts (manuscript_id TEXT NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL, content BLOB NOT NULL, created_at TEXT NOT NULL, encoding TEXT NOT NULL DEFAULT '', kid TEXT NOT NULL DEFAULT '', plain_size INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (manuscript_id, name)); CREATE TABLE IF NOT EXISTS qec_runs (run_id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'qec_run', code_name TEXT NOT NULL DEFAULT '', d_kind TEXT NOT NULL DEFAULT '', shots INTEGER NOT NULL DEFAULT 0, logical_error_rate REAL, ci_low REAL, ci_high REAL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);"
+    let ddl = "CREATE TABLE IF NOT EXISTS ledger_events (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP, session_id TEXT, tenant_id TEXT NOT NULL DEFAULT 'default', conf_label TEXT NOT NULL DEFAULT '', event_type TEXT, payload TEXT, prev_hash TEXT NOT NULL DEFAULT '', entry_hash TEXT NOT NULL DEFAULT '', signer_pubkey_hex TEXT NOT NULL DEFAULT '', signature_hex TEXT NOT NULL DEFAULT '', hash_version INTEGER NOT NULL DEFAULT 1, signature_domain TEXT NOT NULL DEFAULT 'chain'); CREATE TABLE IF NOT EXISTS ledger_event_signatures (event_id INTEGER PRIMARY KEY, alg TEXT NOT NULL, kid TEXT NOT NULL, mldsa_pubkey_hex TEXT NOT NULL, mldsa_signature_hex TEXT NOT NULL, ed25519_dual_signature_hex TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (event_id) REFERENCES ledger_events(id)); CREATE TABLE IF NOT EXISTS transparency_leaves (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL UNIQUE, leaf_hash TEXT NOT NULL, data_hex TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (event_id) REFERENCES ledger_events(id)); CREATE TABLE IF NOT EXISTS transparency_checkpoints (id INTEGER PRIMARY KEY AUTOINCREMENT, size INTEGER NOT NULL, root TEXT NOT NULL, timestamp TEXT NOT NULL, signer_pubkey_hex TEXT NOT NULL, ml_dsa_pubkey_hex TEXT NOT NULL, alg TEXT NOT NULL, kid TEXT NOT NULL, sig_json TEXT NOT NULL, slhdsa_cosig_json TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS manuscript_artifacts (manuscript_id TEXT NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL, content BLOB NOT NULL, created_at TEXT NOT NULL, encoding TEXT NOT NULL DEFAULT '', kid TEXT NOT NULL DEFAULT '', plain_size INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (manuscript_id, name)); CREATE TABLE IF NOT EXISTS qec_runs (run_id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'qec_run', code_name TEXT NOT NULL DEFAULT '', d_kind TEXT NOT NULL DEFAULT '', shots INTEGER NOT NULL DEFAULT 0, logical_error_rate REAL, ci_low REAL, ci_high REAL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP); CREATE TABLE IF NOT EXISTS loop_steers (id TEXT PRIMARY KEY, loop_id TEXT NOT NULL, session_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at DATETIME NOT NULL, applied_at DATETIME); CREATE TABLE IF NOT EXISTS hindsight_memory (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'default', bank TEXT NOT NULL, content TEXT NOT NULL, retracted INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);"
     let _ = db.exec(ddl) catch {
         _ => { db.close(); lock.release(); fail LedgerError.SqlFailed { code: -4 } }
     }
@@ -343,4 +343,56 @@ pub fn Ledger.backup_vacuum_into(l: Ledger, dst_path: str) needs { kubona_sqlite
         kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
         _ => fail LedgerError.SqlFailed { code: -9 },
     }
+}
+
+/// Retain a tripartite Hindsight memory entry (`world`, `experience`, or `opinion`).
+pub fn Ledger.retain_memory(
+    l: Ledger,
+    id: str,
+    session_id: str,
+    tenant_id: str,
+    bank: str,
+    content: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let sql = "INSERT OR REPLACE INTO hindsight_memory(id, session_id, tenant_id, bank, content, retracted, created_at) VALUES('${sql_escape(id)}','${sql_escape(session_id)}','${sql_escape(tenant_id)}','${sql_escape(bank)}','${sql_escape(content)}',0,strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -13 },
+    }
+}
+
+/// Recall active (non-retracted) Hindsight memory entries as a JSON array.
+pub fn Ledger.recall_memory_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":\"' || REPLACE(id,'\"','\\\"') || '\",\"session_id\":\"' || REPLACE(session_id,'\"','\\\"') || '\",\"tenant_id\":\"' || REPLACE(tenant_id,'\"','\\\"') || '\",\"bank\":\"' || REPLACE(bank,'\"','\\\"') || '\",\"content\":\"' || REPLACE(content,'\"','\\\"') || '\"}' AS row_json FROM hindsight_memory WHERE retracted = 0 ORDER BY created_at DESC LIMIT ${limit});"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+/// Retract a Hindsight memory entry by ID.
+pub fn Ledger.retract_memory(l: Ledger, id: str) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let sql = "UPDATE hindsight_memory SET retracted = 1 WHERE id = '${sql_escape(id)}';"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -14 },
+    }
+}
+
+/// Record an operator loop steering instruction into schema-37 `loop_steers`.
+pub fn Ledger.record_loop_steer(
+    l: Ledger,
+    steer_id: str,
+    loop_id: str,
+    session_id: str,
+    text: str
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let sql = "INSERT OR REPLACE INTO loop_steers(id, loop_id, session_id, text, status, created_at) VALUES('${sql_escape(steer_id)}','${sql_escape(loop_id)}','${sql_escape(session_id)}','${sql_escape(text)}','pending',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -15 },
+    }
+}
+
+/// List recent events filtered by `event_type` (e.g. `bio_conjecture`) as a JSON array.
+pub fn Ledger.list_events_by_type_json(l: Ledger, event_type: str, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":' || id || ',\"session_id\":\"' || REPLACE(COALESCE(session_id,''),'\"','\\\"') || '\",\"entry_hash\":\"' || COALESCE(entry_hash,'') || '\",\"payload\":' || COALESCE(NULLIF(payload,''),'{}') || '}' AS row_json FROM ledger_events WHERE event_type = '${sql_escape(event_type)}' ORDER BY id DESC LIMIT ${limit});"
+    l.db.query_text(q) catch { _ => "[]" }
 }

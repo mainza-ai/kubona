@@ -1,0 +1,129 @@
+/// Kubona Multi-Agent Collective Tribunal, Tripartite Credibility Wavefunction,
+/// Epistemic Curvature (kappa) Watchdog & Skills Registry (`REM-04`, `caps: []`).
+namespace kubona_research
+
+pub struct CredibilityWavefunction {
+    pub p_corroborated: f64,
+    pub p_contested: f64,
+    pub p_unverified: f64,
+    pub curvature_kappa: f64,
+    pub stagnation_alarm: bool,
+}
+
+pub struct TribunalVerdict {
+    pub action: str,
+    pub variational_valid: bool,
+    pub classical_simulable: bool,
+    pub budget_ok: bool,
+    pub correlation_ha: f64,
+    pub wavefunction: CredibilityWavefunction,
+    pub scout_note: str,
+    pub disconfirmation_note: str,
+    pub auditor_note: str,
+    pub scribe_summary: str,
+}
+
+/// Normalize tripartite credibility amplitudes so `p_corroborated + p_contested + p_unverified == 1.0`
+/// and compute epistemic curvature `kappa` (stagnation alarm fires at `kappa >= 0.85`).
+pub fn compute_credibility_wavefunction(
+    corroborated: f64,
+    contested: f64,
+    unverified: f64,
+    curvature_kappa: f64
+) -> CredibilityWavefunction {
+    let c0 = if corroborated < 0.0 || corroborated.is_nan() { 0.0 } else { corroborated }
+    let d0 = if contested < 0.0 || contested.is_nan() { 0.0 } else { contested }
+    let u0 = if unverified < 0.0 || unverified.is_nan() { 0.0 } else { unverified }
+    let total = c0 + d0 + u0
+    let (pc, pd, pu): (f64, f64, f64) = if total <= 1e-12 {
+        (0.0, 0.0, 1.0)
+    } else {
+        (c0 / total, d0 / total, u0 / total)
+    }
+    let kap = if curvature_kappa.is_nan() || curvature_kappa < 0.0 {
+        0.0
+    } else if curvature_kappa > 1.0 {
+        1.0
+    } else {
+        curvature_kappa
+    }
+    CredibilityWavefunction {
+        p_corroborated: pc,
+        p_contested: pd,
+        p_unverified: pu,
+        curvature_kappa: kap,
+        stagnation_alarm: kap >= 0.85,
+    }
+}
+
+/// Deterministic 4-turn Kubona Collective Tribunal consensus evaluation:
+///   Turn 1 (Ansatz Scout): proposes parameterized ansatz & classical anchor target
+///   Turn 2 (Disconfirmation Officer): checks variational bound `E_FCI <= E_RHF` & classical simulability (`N <= 40`)
+///   Turn 3 (Device Auditor): checks session spend ceiling (`estimated_cost_usd <= budget_usd`)
+///   Turn 4 (Epistemic Scribe): collapses tripartite credibility wavefunction & recommends action
+pub fn evaluate_tribunal_consensus(
+    molecule: str,
+    rhf_ha: f64,
+    fci_ha: f64,
+    budget_usd: f64,
+    estimated_cost_usd: f64,
+    num_qubits: u64
+) -> TribunalVerdict {
+    let corr_ha = fci_ha - rhf_ha
+    let var_ok = !fci_ha.is_nan() && !rhf_ha.is_nan() && corr_ha <= 1e-9 && fci_ha < 0.0
+    let classical_sim = num_qubits <= 40
+    let budget_ok = estimated_cost_usd <= budget_usd && budget_usd >= 0.0 && estimated_cost_usd >= 0.0
+
+    let action = if !var_ok {
+        "re_scope"
+    } else if !budget_ok {
+        "abort"
+    } else if classical_sim && estimated_cost_usd > 0.0 {
+        "downgrade_aer"
+    } else {
+        "authorize"
+    }
+
+    let wf = if !var_ok {
+        compute_credibility_wavefunction(0.05, 0.85, 0.10, 0.90)
+    } else if !budget_ok {
+        compute_credibility_wavefunction(0.20, 0.60, 0.20, 0.70)
+    } else if classical_sim {
+        compute_credibility_wavefunction(0.82, 0.08, 0.10, 0.22)
+    } else {
+        compute_credibility_wavefunction(0.75, 0.10, 0.15, 0.30)
+    }
+
+    TribunalVerdict {
+        action,
+        variational_valid: var_ok,
+        classical_simulable: classical_sim,
+        budget_ok,
+        correlation_ha: corr_ha,
+        wavefunction: wf,
+        scout_note: "Proposed 1-CZ Givens / UCCSD ansatz for ${molecule} (${num_qubits}q) anchored against PySCF FCI.",
+        disconfirmation_note: if !var_ok {
+            "REFUTED: variational bound E_FCI <= E_RHF violated (corr=${corr_ha} Ha)."
+        } else if classical_sim {
+            "PASS anchor (corr=${corr_ha} Ha); ${num_qubits}q <= 40q is classically simulable — no quantum advantage claim permitted."
+        } else {
+            "PASS anchor (corr=${corr_ha} Ha); ${num_qubits}q exceeds classical statevector threshold."
+        },
+        auditor_note: if budget_ok {
+            "Budget ceiling OK (est=${estimated_cost_usd} <= cap=${budget_usd} USD)."
+        } else {
+            "BLOCKED: estimated spend ${estimated_cost_usd} exceeds ceiling ${budget_usd} USD."
+        },
+        scribe_summary: "Tribunal action=${action}; P_corr=${wf.p_corroborated}, kappa=${wf.curvature_kappa}, stagnation=${wf.stagnation_alarm}.",
+    }
+}
+
+/// Canonical 5-persona Kubona Collective Agent Registry JSON (`/api/agents`).
+pub fn agent_registry_json() -> str {
+    "{\"ok\":true,\"engine\":\"kubonad-blood\",\"count\":5,\"agents\":[{\"id\":\"ansatz-scout\",\"role\":\"proposer\",\"domain\":\"quantum_chemistry\",\"capabilities\":[\"ansatz_design\",\"active_space\"]},{\"id\":\"disconfirmation-officer\",\"role\":\"adversarial_critic\",\"domain\":\"epistemics\",\"capabilities\":[\"classical_anchor\",\"barren_plateau_guard\",\"advantage_realism\"]},{\"id\":\"device-auditor\",\"role\":\"hardware_safety\",\"domain\":\"hardware_governance\",\"capabilities\":[\"coherence_t2_2t1\",\"quota_guard\",\"spend_ceiling\"]},{\"id\":\"epistemic-scribe\",\"role\":\"provenance_sealer\",\"domain\":\"provenance\",\"capabilities\":[\"wavefunction_collapse\",\"dual_sign_ledger\",\"manuscript_lint\"]},{\"id\":\"human-reviewer\",\"role\":\"final_authority\",\"domain\":\"governance\",\"capabilities\":[\"ap2_mandate_signoff\",\"qpu_spend_approval\",\"meta_search_gate\"]}]}"
+}
+
+/// Canonical Kubona Skills Catalog JSON (`/api/skills`).
+pub fn skills_catalog_json() -> str {
+    "{\"ok\":true,\"engine\":\"kubonad-blood\",\"count\":7,\"skills\":[{\"id\":\"chemistry-anchor\",\"version\":\"1.0\",\"domain\":\"chemistry\",\"description\":\"PySCF ab-initio RHF/FCI classical reference anchor over 0600 UDS\"},{\"id\":\"qir-transpile\",\"version\":\"1.0\",\"domain\":\"quantum\",\"description\":\"Native Blood QASM 2/3 to QIR BaseProfile LLVM IR lowering\"},{\"id\":\"bioalign-v2\",\"version\":\"2.0\",\"domain\":\"bioalign\",\"description\":\"Native Blood rigid/flexible/2M circular permutation structural alignment & chirality gate\"},{\"id\":\"qec-stim\",\"version\":\"1.0\",\"domain\":\"qec\",\"description\":\"Stim/PyMatching surface-code threshold simulation with schema-36/37 nullable proof metrics\"},{\"id\":\"pqc-audit\",\"version\":\"1.0\",\"domain\":\"security\",\"description\":\"AWS-LC X25519+ML-KEM-768, dual Ed25519+ML-DSA-65, OpenSSL 3.5+ SLH-DSA & CBOM audit\"},{\"id\":\"pra-verify\",\"version\":\"1.0\",\"domain\":\"research\",\"description\":\"PRA-01..PRA-24 double-computed replay-verified receipt sealing\"},{\"id\":\"manuscript-lint\",\"version\":\"1.0\",\"domain\":\"publication\",\"description\":\"BioAlign Table D wet-lab overclaim linter & epistemic guard\"}]}"
+}

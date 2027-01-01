@@ -1,0 +1,33 @@
+namespace kubona_research
+
+test "tripartite credibility wavefunction normalizes to 1.0 and triggers kappa stagnation alarm" {
+    let wf = compute_credibility_wavefunction(3.0, 1.0, 1.0, 0.91)
+    let sum = wf.p_corroborated + wf.p_contested + wf.p_unverified
+    assert sum > 0.999999 && sum < 1.000001
+    assert wf.stagnation_alarm
+
+    let wf_ok = compute_credibility_wavefunction(8.0, 1.0, 1.0, 0.30)
+    assert !wf_ok.stagnation_alarm
+}
+
+test "Collective Tribunal enforces variational bound, classical simulability downgrade, and budget abort" {
+    // 1. Valid H2 anchor (4 qubits <= 40) with positive spend -> downgrade_aer
+    let v1 = evaluate_tribunal_consensus("H2", -1.116999, -1.137306, 5.0, 1.0, 4)
+    assert v1.variational_valid && v1.classical_simulable && v1.budget_ok && v1.action == "downgrade_aer"
+
+    // 2. Valid H2 anchor with $0 spend -> authorize
+    let v2 = evaluate_tribunal_consensus("H2", -1.116999, -1.137306, 5.0, 0.0, 4)
+    assert v2.action == "authorize"
+
+    // 3. Budget exceeded -> abort
+    let v3 = evaluate_tribunal_consensus("FeMoCo", -100.0, -100.5, 10.0, 25.0, 64)
+    assert !v3.budget_ok && v3.action == "abort"
+
+    // 4. Variational violation (FCI > RHF) -> re_scope + stagnation alarm
+    let v4 = evaluate_tribunal_consensus("BadMol", -1.13, -1.10, 5.0, 0.0, 4)
+    assert !v4.variational_valid && v4.action == "re_scope" && v4.wavefunction.stagnation_alarm
+
+    // 5. Registries serialize cleanly
+    assert agent_registry_json().contains("disconfirmation-officer")
+    assert skills_catalog_json().contains("bioalign-v2")
+}

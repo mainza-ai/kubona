@@ -589,6 +589,57 @@ struct ManuscriptComposeReq {
     request_json: str,
 }
 
+@derive(std.Json)
+struct TribunalReq {
+    session_id: str,
+    tenant_id: str,
+    molecule: str,
+    bond_distance: f64,
+    basis_set: str,
+    rhf_ha: f64,
+    fci_ha: f64,
+    budget_usd: f64,
+    estimated_cost_usd: f64,
+    num_qubits: u64,
+    use_bridge_anchor: bool,
+}
+
+@derive(std.Json)
+struct MemoryRetainReq {
+    id: str,
+    session_id: str,
+    tenant_id: str,
+    bank: str,
+    content: str,
+}
+
+@derive(std.Json)
+struct MemoryRetractReq {
+    id: str,
+}
+
+@derive(std.Json)
+struct EpistemicsReq {
+    corroborated: f64,
+    contested: f64,
+    unverified: f64,
+    curvature_kappa: f64,
+}
+
+@derive(std.Json)
+struct LoopSteerReq {
+    id: str,
+    loop_id: str,
+    session_id: str,
+    tenant_id: str,
+    text: str,
+}
+
+@derive(std.Json)
+struct EvalLlmReq {
+    formula: str,
+}
+
 service ApiCtx {
     fn db_path() -> str
     fn token_sha256() -> str
@@ -744,6 +795,26 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
         b.add(.Post, "/api/workflows/plan", 46)?
         b.add(.Post, "/api/manuscripts/compose", 47)?
         b.add(.Get, "/api/wasm/kubona_compute.wasm", 48)?
+        b.add(.Get, "/api/agents", 49)?
+        b.add(.Get, "/api/skills", 50)?
+        b.add(.Get, "/api/research/capabilities", 51)?
+        b.add(.Post, "/api/chat/tribunal", 52)?
+        b.add(.Post, "/api/memory/retain", 53)?
+        b.add(.Get, "/api/memory/recall", 54)?
+        b.add(.Post, "/api/memory/retract", 55)?
+        b.add(.Post, "/api/epistemics", 56)?
+        b.add(.Get, "/api/experiments/kinds", 57)?
+        b.add(.Get, "/api/ledger/verify", 58)?
+        b.add(.Get, "/api/provenance/records", 59)?
+        b.add(.Get, "/api/ops/science", 60)?
+        b.add(.Get, "/metrics", 61)?
+        b.add(.Get, "/api/access", 62)?
+        b.add(.Get, "/api/onboarding/checklist", 63)?
+        b.add(.Get, "/api/fleet", 64)?
+        b.add(.Get, "/api/fidelity", 65)?
+        b.add(.Get, "/api/bio/conjectures", 66)?
+        b.add(.Post, "/api/loops/steer", 67)?
+        b.add(.Post, "/api/evals/llm", 68)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -1896,6 +1967,222 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                     .with_content_type("application/wasm")
                     .with_header("cache-control", "public, max-age=3600")
             },
+            49 => {
+                http.Response.text(200, kubona_research.agent_registry_json()).with_content_type("application/json")
+            },
+            50 => {
+                http.Response.text(200, kubona_research.skills_catalog_json()).with_content_type("application/json")
+            },
+            51 => {
+                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"pra_rules\":24,\"tribunal_agents\":5,\"skills\":7,\"hindsight_banks\":[\"world\",\"experience\",\"opinion\"],\"bridge_configured\":${ApiCtx.bridge_socket().len() > 0},\"cloud_llm_configured\":${ApiCtx.llm_api_key().len() > 0}}").with_content_type("application/json")
+            },
+            52 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: TribunalReq = try { req.json<TribunalReq>()? } catch { http.Answered { answer } => return answer }
+                let rhf = input.rhf_ha
+                let fci = input.fci_ha
+                if input.use_bridge_anchor && ApiCtx.bridge_socket().len() > 0 {
+                    match try kubona_bridge_client.compute_classical_anchor(
+                        ApiCtx.bridge_socket(), ApiCtx.bridge_token(), input.molecule, input.bond_distance, input.basis_set
+                    ) {
+                        .Ok(ar) => {
+                            if ar.success {
+                                rhf = ar.rhf_energy
+                                fci = ar.fci_exact_energy
+                            }
+                        },
+                        .Err(_) => (),
+                    }
+                }
+                let v = kubona_research.evaluate_tribunal_consensus(
+                    input.molecule, rhf, fci, input.budget_usd, input.estimated_cost_usd, input.num_qubits
+                )
+                let pay = "{\"action\":\"${v.action}\",\"budget_ok\":${v.budget_ok},\"classical_simulable\":${v.classical_simulable},\"correlation_ha\":${v.correlation_ha},\"fci_ha\":${fci},\"kappa\":${v.wavefunction.curvature_kappa},\"molecule\":\"${input.molecule}\",\"p_corroborated\":${v.wavefunction.p_corroborated},\"rhf_ha\":${rhf},\"stagnation_alarm\":${v.wavefunction.stagnation_alarm},\"variational_valid\":${v.variational_valid}}"
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let rec = l.append_event(input.session_id, input.tenant_id, "tribunal_verdict", pay) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "ledger_append_failed" }),
+                }
+                http.Response.text(200, "{\"ok\":true,\"action\":\"${v.action}\",\"variational_valid\":${v.variational_valid},\"classical_simulable\":${v.classical_simulable},\"budget_ok\":${v.budget_ok},\"correlation_ha\":${v.correlation_ha},\"p_corroborated\":${v.wavefunction.p_corroborated},\"p_contested\":${v.wavefunction.p_contested},\"p_unverified\":${v.wavefunction.p_unverified},\"curvature_kappa\":${v.wavefunction.curvature_kappa},\"stagnation_alarm\":${v.wavefunction.stagnation_alarm},\"evidence_id\":\"${rec.evidence_id}\",\"entry_hash\":\"${rec.entry_hash}\"}").with_content_type("application/json")
+            },
+            53 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: MemoryRetainReq = try { req.json<MemoryRetainReq>()? } catch { http.Answered { answer } => return answer }
+                if input.bank != "world" && input.bank != "experience" && input.bank != "opinion" {
+                    return http.Response.json(422, ErrorResp { ok: false, error: "invalid_memory_bank" })
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let _ = l.retain_memory(input.id, input.session_id, input.tenant_id, input.bank, input.content) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "memory_retain_failed" }),
+                }
+                http.Response.text(201, "{\"ok\":true,\"id\":\"${input.id}\",\"bank\":\"${input.bank}\"}").with_content_type("application/json")
+            },
+            54 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let items = l.recall_memory_json(100)
+                http.Response.text(200, "{\"ok\":true,\"memories\":${items}}").with_content_type("application/json")
+            },
+            55 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: MemoryRetractReq = try { req.json<MemoryRetractReq>()? } catch { http.Answered { answer } => return answer }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let _ = l.retract_memory(input.id) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "memory_retract_failed" }),
+                }
+                http.Response.text(200, "{\"ok\":true,\"retracted_id\":\"${input.id}\"}").with_content_type("application/json")
+            },
+            56 => {
+                let input: EpistemicsReq = try { req.json<EpistemicsReq>()? } catch { http.Answered { answer } => return answer }
+                let wf = kubona_research.compute_credibility_wavefunction(
+                    input.corroborated, input.contested, input.unverified, input.curvature_kappa
+                )
+                http.Response.text(200, "{\"ok\":true,\"p_corroborated\":${wf.p_corroborated},\"p_contested\":${wf.p_contested},\"p_unverified\":${wf.p_unverified},\"curvature_kappa\":${wf.curvature_kappa},\"stagnation_alarm\":${wf.stagnation_alarm}}").with_content_type("application/json")
+            },
+            57 => {
+                http.Response.text(200, "{\"ok\":true,\"kinds\":[\"vqe\",\"pes\",\"geometry_optimization\",\"classical_challenger\",\"chemistry_active_space\",\"chemistry_qpe\",\"chemistry_qse\",\"chemistry_qec\",\"qec_hardware\",\"krylov\",\"mitigate\",\"qaoa\",\"ibm_status\",\"hardware_preflight\",\"bio_align\",\"mcp_tool\"]}").with_content_type("application/json")
+            },
+            58 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let rep = l.verify_integrity() catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "verify_failed" }),
+                }
+                let cps = l.list_checkpoints_json(1) catch { _ => "[]" }
+                http.Response.text(200, "{\"ok\":${rep.sqlite_ok && rep.foreign_keys_ok},\"sqlite_ok\":${rep.sqlite_ok},\"foreign_keys_ok\":${rep.foreign_keys_ok},\"event_count\":${rep.event_count},\"latest_hash\":\"${rep.latest_hash}\",\"latest_checkpoints\":${cps}}").with_content_type("application/json")
+            },
+            59 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let evs = l.list_events_json(100) catch { _ => "[]" }
+                http.Response.text(200, "{\"ok\":true,\"records\":${evs}}").with_content_type("application/json")
+            },
+            60 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let rep = l.verify_integrity() catch { _ => return http.Response.json(500, ErrorResp { ok: false, error: "ops_query_failed" }) }
+                let jb = kubona_jobs.job_summary_counts(l) catch { _ => return http.Response.json(500, ErrorResp { ok: false, error: "jobs_query_failed" }) }
+                let qec = kubona_jobs.qec_summary_counts(l)
+                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"events\":${rep.event_count},\"jobs_total\":${jb.total},\"jobs_completed\":${jb.completed},\"qec_total\":${qec.total},\"qec_null_proofs\":${qec.null_metric_runs},\"pqc_tls13_0x11ec\":${kubona_crypto.verify_tls13_hybrid_group()}}").with_content_type("application/json")
+            },
+            61 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let rep = l.verify_integrity() catch { _ => return http.Response.json(500, ErrorResp { ok: false, error: "metrics_failed" }) }
+                let jb = kubona_jobs.job_summary_counts(l) catch { _ => return http.Response.json(500, ErrorResp { ok: false, error: "metrics_failed" }) }
+                let pqc_n: u64 = if kubona_crypto.verify_tls13_hybrid_group() { 1 } else { 0 }
+                let prom = "# HELP kubonad_blood_events_total Total schema-37 ledger events\n# TYPE kubonad_blood_events_total counter\nkubonad_blood_events_total ${rep.event_count}\n# HELP kubonad_blood_jobs_total Total durable jobs\n# TYPE kubonad_blood_jobs_total gauge\nkubonad_blood_jobs_total ${jb.total}\n# HELP kubonad_blood_pqc_0x11ec_ready AWS-LC TLS 1.3 X25519MLKEM768 readiness\n# TYPE kubonad_blood_pqc_0x11ec_ready gauge\nkubonad_blood_pqc_0x11ec_ready ${pqc_n}\n"
+                http.Response.text(200, prom).with_content_type("text/plain; version=0.0.4; charset=utf-8")
+            },
+            62 => {
+                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"reads\":\"public_rate_limited\",\"writes\":\"edge_bearer_required\",\"oauth_jwt_algs\":[\"ML-DSA-65\",\"EdDSA\"],\"opaque_agent_tokens\":\"kbt_\",\"ucan\":\"1.0-dag-cbor\"}").with_content_type("application/json")
+            },
+            63 => {
+                let pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
+                let cbom = read_cbom_summary(ApiCtx.contracts_dir())
+                http.Response.text(200, "{\"ok\":true,\"checks\":[{\"id\":\"pqc_0x11ec\",\"ok\":${pqc_ok}},{\"id\":\"cbom_cdx_1_7\",\"ok\":${cbom.available}},{\"id\":\"bridge_uds\",\"ok\":${ApiCtx.bridge_socket().len() > 0}},{\"id\":\"cloud_llm\",\"ok\":${ApiCtx.llm_api_key().len() > 0}},{\"id\":\"go_strangler_proxy\",\"ok\":${ApiCtx.go_upstream_url().len() > 0}}]}").with_content_type("application/json")
+            },
+            64 => {
+                http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"modalities\":[\"superconducting_ibm_heron\",\"trapped_ion\",\"neutral_atom\",\"local_aer_simulator\",\"pyscf_ab_initio\"],\"zero_spend_preflight\":true,\"r2_status\":\"open_0.193_mHa_honest\"}").with_content_type("application/json")
+            },
+            65 => {
+                http.Response.text(200, "{\"ok\":true,\"physical_bound\":\"T2 <= 2*T1\",\"qem_rails\":[\"1cz_givens\",\"isa_rz_cdr\",\"vd_m3\",\"ev_m3\",\"spl_pea_pec\",\"sqd\",\"qse\"],\"zne_status\":\"invalid_on_r2\"}").with_content_type("application/json")
+            },
+            66 => {
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let items = l.list_events_by_type_json("bio_conjecture", 50)
+                http.Response.text(200, "{\"ok\":true,\"conjectures\":${items}}").with_content_type("application/json")
+            },
+            67 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: LoopSteerReq = try { req.json<LoopSteerReq>()? } catch { http.Answered { answer } => return answer }
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                }
+                defer l.close()
+                let _ = l.record_loop_steer(input.id, input.loop_id, input.session_id, input.text) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "loop_steer_failed" }),
+                }
+                let rec = l.append_event(input.session_id, input.tenant_id, "loop_steered", "{\"loop_id\":\"${input.loop_id}\",\"steer_id\":\"${input.id}\"}") catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "ledger_append_failed" }),
+                }
+                http.Response.text(201, "{\"ok\":true,\"id\":\"${input.id}\",\"status\":\"pending\",\"evidence_id\":\"${rec.evidence_id}\"}").with_content_type("application/json")
+            },
+            68 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let api_key = ApiCtx.llm_api_key()
+                if api_key.len() == 0 {
+                    return http.Response.json(503, ErrorResp { ok: false, error: "cloud_llm_not_configured" })
+                }
+                let input: EvalLlmReq = try { req.json<EvalLlmReq>()? } catch { http.Answered { answer } => return answer }
+                let cfg = kubona_llm.CloudConfig {
+                    base_url: ApiCtx.llm_base_url(),
+                    model: ApiCtx.llm_model(),
+                    api_key,
+                    session_id: "ses_eval_llm_blood",
+                }
+                let prompt = "Emit a kubona.chemistry.problem/v1 JSON with exact keys: schema='kubona.chemistry.problem/v1', system={formula:'${input.formula}', charge:0, spin:0, geometry:{format:'named', data:'${input.formula}', units:'angstrom', bond_distance_angstrom:0.735}}, method={driver:'fci', basis:'sto-3g'}."
+                let res = kubona_llm.chat_complete(
+                    cfg,
+                    "Respond with ONLY a single compact valid JSON object matching kubona.chemistry.problem/v1, no markdown fences, no commentary.",
+                    prompt,
+                    320
+                ) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "eval_llm_failed" }),
+                }
+                let clean = kubona_llm.extract_json_object(res.content)
+                let valid = match try kubona_grammar.validate_chemistry_problem_v1(clean) {
+                    .Ok(_) => true,
+                    .Err(_) => false,
+                }
+                http.Response.text(200, "{\"ok\":${valid},\"served_model\":\"${res.served_model}\",\"latency_ms\":${res.latency_ms},\"schema_valid\":${valid}}").with_content_type("application/json")
+            },
             _ => {
                 // Opt-in Strangler Reverse-Proxy Fallback to Go kubonad for non-migrated Console routes
                 let upstream = ApiCtx.go_upstream_url()
@@ -2080,7 +2367,7 @@ pub fn main() -> u8 {
         let _ = kubona_jobs.ensure_job_schema(init_l) catch { _ => () }
         init_l.close()
 
-        let _ = std.sys.Stdio.write_out("kubonad-blood v0.5.0 listening on ${bind_s}:${port} db=${db} routes=49 rpm=${rl_rpm} go_proxy=${go_up.len() > 0}\n") catch { _ => () }
+        let _ = std.sys.Stdio.write_out("kubonad-blood v0.6.0 listening on ${bind_s}:${port} db=${db} routes=69 rpm=${rl_rpm} go_proxy=${go_up.len() > 0}\n") catch { _ => () }
         provide { http.ClientFetch(fetch_cfg), StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key, go_up, rl_rpm, move rl_win, move rl_cnt), KubonaApi } {
             let _ = http.serve_with(port, http.ServeOptions { addr: bind_addr }, |_ms: u64| -> http.TickAction {
                 http.TickAction.Continue
