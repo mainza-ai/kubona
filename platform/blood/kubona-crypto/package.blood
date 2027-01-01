@@ -18,6 +18,7 @@ Package {
             "kubona_pqc_mldsa65_sign",
             "kubona_pqc_mldsa65_verify",
             "kubona_pqc_tls13_hybrid_self_test",
+            "kubona_pqc_chmod_0600",
         ]
         archives: [
             Archive {

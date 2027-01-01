@@ -17,14 +17,20 @@ from typing import Any
 
 
 def find_bioalign_rust_binary() -> str | None:
-    """Locate the compiled Rust ``bioalign-core`` executable, if present."""
+    """Locate the compiled Rust or Blood ``bioalign-core`` executable, if present."""
     if os.environ.get("KUBONA_BIOALIGN_FORCE_PYTHON", "").strip().lower() in {"1", "true", "yes"}:
+        return None
+    engine = os.environ.get("KUBONA_CORE_ENGINE", "").strip().lower()
+    if engine == "python":
         return None
     env_bin = os.environ.get("KUBONA_BIOALIGN_BIN", "").strip()
     if env_bin and os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
         return env_bin
-    # Walk from platform/kubona/bioalign/rust_bridge.py -> platform/crates/bioalign-core/target/
     platform_dir = Path(__file__).resolve().parents[2]
+    if engine == "blood":
+        blood_cand = platform_dir / "blood" / "bin" / "kubona-bioalign-core"
+        return str(blood_cand) if blood_cand.is_file() and os.access(blood_cand, os.X_OK) else None
+    # Walk from platform/kubona/bioalign/rust_bridge.py -> platform/crates/bioalign-core/target/
     for profile in ("release", "debug"):
         cand = platform_dir / "crates" / "bioalign-core" / "target" / profile / "bioalign-core"
         if cand.is_file() and os.access(cand, os.X_OK):

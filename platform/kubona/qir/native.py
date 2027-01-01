@@ -48,6 +48,9 @@ def _allowed_binary_dirs() -> list[Path]:
 
 
 def _candidate_paths() -> list[Path]:
+    engine = os.environ.get("KUBONA_CORE_ENGINE", "").strip().lower()
+    if engine == "python":
+        return []
     env = os.environ.get("KUBONA_QIR_CORE")
     if env:
         cand = Path(env).expanduser()
@@ -70,6 +73,8 @@ def _candidate_paths() -> list[Path]:
                 "KUBONA_QIR_ALLOWED_DIRS to extend it explicitly)"
             )
         return [resolved]
+    if engine == "blood":
+        return [_default_blood_bin() / "kubona-qir-core"]
     crate = _default_crate_target()
     return [crate / "release" / "qir-core", crate / "debug" / "qir-core"]
 

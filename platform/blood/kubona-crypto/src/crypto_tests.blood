@@ -136,3 +136,39 @@ test "Kubona cross-language PQC crypto-vectors.json & RFC 9964 ML-DSA-65 JWS par
         assert mldsa65_verify_raw(rfc_pk.view_of(), jb[0..last_dot], rfc_sig.view_of())
     }
 }
+
+test "Sealed enc:v2 keyring (0600) and .kbenv backup roundtrip & tamper/AAD refusal" {
+    provide { std.sys.Host, PqcSys } {
+        let key: [u8; 32] = [0x42u8; 32]
+        let aad: [u8] = "tenant:lab-a"
+        let pt: [u8] = "{\"kid\":\"k1\",\"alg\":\"ML-DSA-65\"}"
+        let sealed = seal_enc_v2(key, aad, pt) catch { _ => { assert false; return } }
+        assert sealed.starts_with("enc:v2:")
+
+        let opened = open_enc_v2(key, aad, sealed) catch { _ => { assert false; return } }
+        assert opened.len() == pt.len()
+
+        // Wrong AAD must fail closed
+        let bad_aad: [u8] = "tenant:lab-b"
+        let refused = try open_enc_v2(key, bad_aad, sealed)
+        assert refused is .Err(.AeadFailed)
+
+        // Write 0600 sealed keyring file and verify open
+        let dir = "/tmp/kubona_crypto_encv2_test"
+        let _ = std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        let kpath = "${dir}/keyring.enc"
+        let _ = write_sealed_keyring_0600(kpath, key, aad, pt) catch { _ => { assert false; return } }
+        let disk_txt = std.sys.Fs.read_text(kpath) catch { _ => { assert false; return } }
+        let disk_pt = open_enc_v2(key, aad, disk_txt) catch { _ => { assert false; return } }
+        assert disk_pt.len() == pt.len()
+        let _ = std.sys.Fs.remove(kpath) catch { _ => () }
+
+        // .kbenv backup roundtrip & wrong-label refusal
+        let payload: [u8] = "SQLite schema-37 snapshot bytes"
+        let kb = seal_kbenv_backup(key, "nightly-2027", payload) catch { _ => { assert false; return } }
+        let dec = open_kbenv_backup(key, "nightly-2027", kb.view_of()) catch { _ => { assert false; return } }
+        assert dec.len() == payload.len()
+        let wrong_lbl = try open_kbenv_backup(key, "other-label", kb.view_of())
+        assert wrong_lbl is .Err(.AeadFailed)
+    }
+}

@@ -952,17 +952,11 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libsqlite3-dev clang lld
       - name: Install pinned Blood v0.0.29 toolchain (SHA-256 verified)
         run: ./scripts/install-blood.sh
-      - name: Blood crypto-policy lint, workspace check, and test suite
+      - name: Blood crypto-policy lint, 20/20 proto drift check, workspace check, and test suite
         run: |
           BLOOD="$(./scripts/install-blood.sh --print-bin)"
-          if grep -rn "tls\.Unaudited" platform/blood/ --include="*.blood" >/dev/null 2>&1; then
-            echo "FAIL: tls.Unaudited is forbidden under docs/crypto/CRYPTO_POLICY.md" >&2
-            exit 1
-          fi
-          if grep -rn "SignedCookie\|signed_cookie" platform/blood/ --include="*.blood" >/dev/null 2>&1; then
-            echo "FAIL: pkg/http keyed-BLAKE3 signed cookies are forbidden" >&2
-            exit 1
-          fi
+          python3 scripts/crypto-import-lint.py
+          python3 -c 'import re; from pathlib import Path; rpcs=re.findall(r"^\s*rpc\s+(\w+)\s*\(", Path("platform/bridge/proto/kubona.proto").read_text(), re.M); c=Path("platform/blood/kubona-bridge-client/src/client.blood").read_text(); m=[r for r in rpcs if f"/kubona.QuantumBridgeService/{r}" not in c]; assert len(rpcs)==20 and not m, f"drift: {m}"; print(f"20/20 proto RPC parity OK")'
           (cd platform/blood && "$BLOOD" check && "$BLOOD" test)
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:

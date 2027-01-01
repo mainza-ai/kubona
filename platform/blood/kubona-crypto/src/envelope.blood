@@ -1,0 +1,143 @@
+/// Sealed `enc:v2` keyring custody (`0600`) and `.kbenv` backup envelopes over AWS-LC
+/// HKDF-SHA384 + AES-256-GCM (all public OPENSSL_EXPORT symbols).
+namespace kubona_crypto
+
+const ENC_V2_PREFIX: str = "enc:v2:"
+const KBENV_MAGIC: str = "KBENV2\n"
+
+/// Seal sensitive keyring material using fresh 96-bit OS entropy + AWS-LC HKDF-SHA384 + AES-256-GCM.
+/// Returns `"enc:v2:<hex(nonce12 || ciphertext || tag16)>"`.
+pub fn seal_enc_v2(master_key32: [u8], aad: [u8], plaintext: [u8]) -> str
+    needs { PqcSys, std.sys.Random }
+    fails { CryptoError } {
+    if master_key32.len() != 32 { fail CryptoError.InvalidVector }
+    let nonce = std.sys.Random.bytes(12) catch { _ => fail CryptoError.KeyExchangeFailed }
+    if nonce.len() != 12 { fail CryptoError.KeyExchangeFailed }
+
+    let subkey: [u8; 32] = [0u8; 32]
+    let info: [u8] = "kubona-keyring-enc-v2"
+    if PqcSys.hkdf_sha384(master_key32, nonce.view_of(), info, mut subkey) != 0 {
+        fail CryptoError.KdfFailed
+    }
+    let ct_cap = plaintext.len() + 32
+    let ct: Vec<u8> = []
+    let z: u64 = 0
+    while z < ct_cap { ct.push(0u8); z += 1 }
+    let ct_len: u64 = 0
+    if PqcSys.aes256_gcm_seal(subkey, nonce.view_of(), aad, plaintext, mut ct, mut ct_len) != 0 {
+        fail CryptoError.AeadFailed
+    }
+    let blob = std.bytes.Bytes.with_capacity(12 + ct_len)
+    blob.push_bytes(nonce.view_of())
+    blob.push_bytes(ct.view_of()[0..ct_len])
+    let hex_s = std.enc.hex_str(blob.view_of())
+    "${ENC_V2_PREFIX}${hex_s}"
+}
+
+/// Open and authenticate an `enc:v2` sealed keyring record; fails closed on any tamper or wrong AAD.
+pub fn open_enc_v2(master_key32: [u8], aad: [u8], sealed: str) -> Vec<u8>
+    needs { PqcSys }
+    fails { CryptoError } {
+    if master_key32.len() != 32 { fail CryptoError.InvalidVector }
+    if !sealed.starts_with(ENC_V2_PREFIX) { fail CryptoError.InvalidVector }
+    let raw_b: [u8] = sealed
+    let hex_part = std.bytes.Bytes.new()
+    hex_part.push_bytes(raw_b[7..raw_b.len()])
+    let hex_s = hex_part.to_str() catch { _ => fail CryptoError.InvalidVector }
+    let blob = std.enc.hex_decode_vec(hex_s) catch { _ => fail CryptoError.InvalidVector }
+    if blob.len() < 28 { fail CryptoError.InvalidVector }
+
+    let nonce = blob.view_of()[0..12]
+    let ct = blob.view_of()[12..blob.len()]
+    let subkey: [u8; 32] = [0u8; 32]
+    let info: [u8] = "kubona-keyring-enc-v2"
+    if PqcSys.hkdf_sha384(master_key32, nonce, info, mut subkey) != 0 {
+        fail CryptoError.KdfFailed
+    }
+    let pt_cap = ct.len() + 16
+    let pt: Vec<u8> = []
+    let z: u64 = 0
+    while z < pt_cap { pt.push(0u8); z += 1 }
+    let pt_len: u64 = 0
+    if PqcSys.aes256_gcm_open(subkey, nonce, aad, ct, mut pt, mut pt_len) != 0 {
+        fail CryptoError.AeadFailed
+    }
+    let out = std.bytes.Bytes.with_capacity(pt_len)
+    out.push_bytes(pt.view_of()[0..pt_len])
+    out.into_vec()
+}
+
+/// Write an `enc:v2` sealed keyring file to disk and enforce POSIX `0600` permissions.
+pub fn write_sealed_keyring_0600(
+    path: str,
+    master_key32: [u8],
+    aad: [u8],
+    plaintext: [u8]
+) needs { PqcSys, std.sys.Fs, std.sys.Random } fails { CryptoError } {
+    let sealed = seal_enc_v2(master_key32, aad, plaintext)?
+    std.sys.write_text(path, sealed) catch { _ => fail CryptoError.AeadFailed }
+    if PqcSys.chmod_0600(path) != 0 {
+        fail CryptoError.AeadFailed
+    }
+}
+
+/// Seal a `.kbenv` backup archive (`KBENV2\n` + nonce12 + AWS-LC HKDF-SHA384 + AES-256-GCM).
+pub fn seal_kbenv_backup(master_key32: [u8], label: str, payload: [u8]) -> Vec<u8>
+    needs { PqcSys, std.sys.Random }
+    fails { CryptoError } {
+    if master_key32.len() != 32 { fail CryptoError.InvalidVector }
+    let nonce = std.sys.Random.bytes(12) catch { _ => fail CryptoError.KeyExchangeFailed }
+    if nonce.len() != 12 { fail CryptoError.KeyExchangeFailed }
+
+    let info_s = "kubona-kbenv-v2:${label}"
+    let aad_s = "KBENV2:${label}"
+    let subkey: [u8; 32] = [0u8; 32]
+    if PqcSys.hkdf_sha384(master_key32, nonce.view_of(), info_s, mut subkey) != 0 {
+        fail CryptoError.KdfFailed
+    }
+    let ct_cap = payload.len() + 32
+    let ct: Vec<u8> = []
+    let z: u64 = 0
+    while z < ct_cap { ct.push(0u8); z += 1 }
+    let ct_len: u64 = 0
+    if PqcSys.aes256_gcm_seal(subkey, nonce.view_of(), aad_s, payload, mut ct, mut ct_len) != 0 {
+        fail CryptoError.AeadFailed
+    }
+    let out = std.bytes.Bytes.with_capacity(7 + 12 + ct_len)
+    out.push_str(KBENV_MAGIC)
+    out.push_bytes(nonce.view_of())
+    out.push_bytes(ct.view_of()[0..ct_len])
+    out.into_vec()
+}
+
+/// Open and authenticate a `.kbenv` backup archive; fails closed on bad magic, wrong label, or tamper.
+pub fn open_kbenv_backup(master_key32: [u8], label: str, data: [u8]) -> Vec<u8>
+    needs { PqcSys }
+    fails { CryptoError } {
+    if master_key32.len() != 32 || data.len() < 7 + 12 + 16 { fail CryptoError.InvalidVector }
+    let magic: [u8] = KBENV_MAGIC
+    let i: u64 = 0
+    while i < 7 {
+        if data[i] != magic[i] { fail CryptoError.InvalidVector }
+        i += 1
+    }
+    let nonce = data[7..19]
+    let ct = data[19..data.len()]
+    let info_s = "kubona-kbenv-v2:${label}"
+    let aad_s = "KBENV2:${label}"
+    let subkey: [u8; 32] = [0u8; 32]
+    if PqcSys.hkdf_sha384(master_key32, nonce, info_s, mut subkey) != 0 {
+        fail CryptoError.KdfFailed
+    }
+    let pt_cap = ct.len() + 16
+    let pt: Vec<u8> = []
+    let z: u64 = 0
+    while z < pt_cap { pt.push(0u8); z += 1 }
+    let pt_len: u64 = 0
+    if PqcSys.aes256_gcm_open(subkey, nonce, aad_s, ct, mut pt, mut pt_len) != 0 {
+        fail CryptoError.AeadFailed
+    }
+    let out = std.bytes.Bytes.with_capacity(pt_len)
+    out.push_bytes(pt.view_of()[0..pt_len])
+    out.into_vec()
+}

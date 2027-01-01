@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include <openssl/aead.h>
 #include <openssl/bio.h>
@@ -281,4 +282,12 @@ int32_t kubona_pqc_tls13_hybrid_self_test(void) {
     X509_free(scert);
     EVP_PKEY_free(skey);
     return ret;
+}
+
+int32_t kubona_pqc_chmod_0600(const uint8_t *path, size_t path_len) {
+    if (!path || path_len == 0 || path_len >= 4096) return -1;
+    char buf[4096];
+    memcpy(buf, path, path_len);
+    buf[path_len] = '\0';
+    return chmod(buf, 0600) == 0 ? 0 : -2;
 }

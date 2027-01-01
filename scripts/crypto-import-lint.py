@@ -27,23 +27,29 @@ GO_ALLOWED = (
 GO_PRIMITIVE_RE = re.compile(r'"(crypto/(?:aes|cipher|ed25519|ecdsa|rsa|hmac|sha256|sha512|mlkem|mldsa|hkdf)|golang\.org/x/crypto/[^"]+)"')
 PY_PRIMITIVE_ROOTS = {"cryptography", "nacl", "hmac", "hashlib", "secrets"}
 TS_PRIMITIVE_RE = re.compile(r'''(?:from\s+|require\()\s*['"](@noble/[^'"]+|node:crypto|crypto)['"]''')
+BLOOD_FORBIDDEN_RULES = (
+    ("blood:tls.Unaudited", re.compile(r"\btls\.Unaudited\b")),
+    ("blood:signed_cookie", re.compile(r"\b(?:SignedCookie|signed_cookie)\b")),
+    ("blood:raw_pqc_ffi", re.compile(r"\bkubona_pqc_(?:x25519|hkdf|aes256|mlkem|mldsa|tls13|chmod)")),
+)
 FACADE_PREFIXES = (
     "platform/core/pkg/crypto/",
     "platform/kubona/crypto/",
     "platform/console/src/lib/crypto/",
+    "platform/blood/kubona-crypto/",
 )
 
 
 def tracked_files() -> list[Path]:
     try:
         out = subprocess.check_output(
-            ["git", "-C", str(ROOT), "ls-files", "platform/core", "platform/kubona", "platform/console/src"],
+            ["git", "-C", str(ROOT), "ls-files", "platform/core", "platform/kubona", "platform/console/src", "platform/blood"],
             text=True,
         )
         return [ROOT / line for line in out.splitlines() if line]
     except Exception:
         files: list[Path] = []
-        for base in ("platform/core", "platform/kubona", "platform/console/src"):
+        for base in ("platform/core", "platform/kubona", "platform/console/src", "platform/blood"):
             for p in (ROOT / base).rglob("*"):
                 if p.is_file() and not any(part in ("node_modules", ".venv", "target", "dist", ".next") for part in p.parts):
                     files.append(p)
@@ -81,6 +87,10 @@ def scan() -> dict[str, set[str]]:
         elif path.suffix in (".ts", ".tsx", ".js", ".mjs"):
             for m in TS_PRIMITIVE_RE.finditer(text):
                 hits.setdefault("ts:" + m.group(1), set()).add(rel)
+        elif path.suffix == ".blood":
+            for rule, rx in BLOOD_FORBIDDEN_RULES:
+                if rx.search(text):
+                    hits.setdefault(rule, set()).add(rel)
     return hits
 
 

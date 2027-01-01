@@ -439,3 +439,133 @@ pub fn compose_manuscript(
         _ => fail BridgeError.DecodeFailed
     }
 }
+
+/// Perform LOCC wire/gate circuit cutting (`CutCircuit`).
+pub fn cut_circuit(
+    socket_path: str,
+    token: str,
+    req: kubona.CircuitCutRequest
+) -> kubona.CircuitCutResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.CircuitCutRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/CutCircuit", req_pb.view_of())?
+    kubona.CircuitCutResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Execute Quantum Krylov Subspace Diagonalization (`ExecuteQuantumKrylov`).
+pub fn execute_quantum_krylov(
+    socket_path: str,
+    token: str,
+    req: kubona.QuantumKrylovRequest
+) -> kubona.QuantumKrylovResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.QuantumKrylovRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/ExecuteQuantumKrylov", req_pb.view_of())?
+    kubona.QuantumKrylovResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Execute multi-stage molecular discovery pipeline (`EvaluateDiscoveryPipeline`).
+pub fn evaluate_discovery_pipeline(
+    socket_path: str,
+    token: str,
+    req: kubona.DiscoveryPipelineRequest
+) -> kubona.DiscoveryPipelineResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.DiscoveryPipelineRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/EvaluateDiscoveryPipeline", req_pb.view_of())?
+    kubona.DiscoveryPipelineResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Evaluate hardware-circuit co-design candidate (`EvaluateCodesign`).
+pub fn evaluate_codesign(
+    socket_path: str,
+    token: str,
+    req: kubona.CodesignRequest
+) -> kubona.CodesignResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.CodesignRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/EvaluateCodesign", req_pb.view_of())?
+    kubona.CodesignResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Submit non-blocking quantum hardware/simulator job (`QuantumSubmit`).
+pub fn quantum_submit(
+    socket_path: str,
+    token: str,
+    req: kubona.QuantumSubmitRequest
+) -> kubona.QuantumSubmitResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.QuantumSubmitRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/QuantumSubmit", req_pb.view_of())?
+    kubona.QuantumSubmitResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Poll status of an async quantum job (`QuantumJobStatus`).
+pub fn quantum_job_status(
+    socket_path: str,
+    token: str,
+    req: kubona.QuantumJobStatusRequest
+) -> kubona.QuantumJobStatusResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.QuantumJobStatusRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/QuantumJobStatus", req_pb.view_of())?
+    kubona.QuantumJobStatusResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Cancel an in-flight async quantum job (`QuantumCancel`).
+pub fn quantum_cancel(
+    socket_path: str,
+    token: str,
+    req: kubona.QuantumCancelRequest
+) -> kubona.QuantumCancelResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.QuantumCancelRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/QuantumCancel", req_pb.view_of())?
+    kubona.QuantumCancelResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Plan a declarative scientific workflow (`WorkflowPlan`).
+pub fn workflow_plan(
+    socket_path: str,
+    token: str,
+    req: kubona.WorkflowPlanRequest
+) -> kubona.WorkflowPlanResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.WorkflowPlanRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/WorkflowPlan", req_pb.view_of())?
+    kubona.WorkflowPlanResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Execute a planned scientific workflow (`WorkflowRun`).
+pub fn workflow_run(
+    socket_path: str,
+    token: str,
+    req: kubona.WorkflowRunRequest
+) -> kubona.WorkflowRunResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.WorkflowRunRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/WorkflowRun", req_pb.view_of())?
+    kubona.WorkflowRunResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}
+
+/// Execute a single governed workflow step (`RunWorkflowStep`).
+pub fn run_workflow_step(
+    socket_path: str,
+    token: str,
+    req: kubona.WorkflowStepRequest
+) -> kubona.WorkflowStepResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.WorkflowStepRequest.encode(req)
+    let resp_pb = unary_uds_call(socket_path, token, "/kubona.QuantumBridgeService/RunWorkflowStep", req_pb.view_of())?
+    kubona.WorkflowStepResponse.decode(resp_pb.view_of(), proto.Options {}) catch { _ => fail BridgeError.DecodeFailed }
+}

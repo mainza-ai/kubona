@@ -13,6 +13,7 @@ pub extern service PqcSys {
     fn mldsa65_sign(seed32: [u8], msg: [u8], mut pk_out: [u8], mut sig_out: [u8]) -> i32 = "kubona_pqc_mldsa65_sign"
     fn mldsa65_verify(pk: [u8], msg: [u8], sig: [u8]) -> i32 = "kubona_pqc_mldsa65_verify"
     fn tls13_hybrid_self_test() -> i32 = "kubona_pqc_tls13_hybrid_self_test"
+    fn chmod_0600(path: [u8]) -> i32 = "kubona_pqc_chmod_0600"
 }
 
 pub enum CryptoError {

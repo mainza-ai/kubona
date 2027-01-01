@@ -49,16 +49,21 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== [1/7] Blood crypto-policy & safety lint ==="
-if grep -rn "tls\.Unaudited" "${ROOT}/platform/blood/" --include="*.blood" >/dev/null 2>&1; then
-  echo "FAIL: tls.Unaudited is forbidden under docs/crypto/CRYPTO_POLICY.md" >&2
-  exit 1
-fi
-if grep -rn "SignedCookie\|signed_cookie" "${ROOT}/platform/blood/" --include="*.blood" >/dev/null 2>&1; then
-  echo "FAIL: pkg/http keyed-BLAKE3 signed cookies are forbidden; route cookies through kubona_crypto" >&2
-  exit 1
-fi
-echo "OK: Blood crypto-policy lint clean (0 forbidden unaudited crypto/TLS imports)"
+echo "=== [1/7] Blood crypto-policy, import-lint & 20/20 kubona.proto RPC drift check ==="
+python3 "${ROOT}/scripts/crypto-import-lint.py"
+python3 - "${ROOT}" <<'PY'
+import re, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+proto = (root / "platform/bridge/proto/kubona.proto").read_text()
+client = (root / "platform/blood/kubona-bridge-client/src/client.blood").read_text()
+rpcs = re.findall(r"^\s*rpc\s+(\w+)\s*\(", proto, re.M)
+assert len(rpcs) == 20, f"expected 20 RPCs in kubona.proto, got {len(rpcs)}"
+missing = [r for r in rpcs if f"/kubona.QuantumBridgeService/{r}" not in client]
+assert not missing, f"kubona-bridge-client missing RPCs from kubona.proto: {missing}"
+print(f"OK: kubona-bridge-client covers all {len(rpcs)}/{len(rpcs)} kubona.proto RPCs (0 drift)")
+PY
+echo "OK: Blood crypto-policy & import lint clean (0 forbidden unaudited crypto/TLS imports)"
 
 echo "=== [2/7] Blood workspace check & unit/formal/PQC/SQLite/crash/ledger/auth test suite ==="
 (cd "${ROOT}/platform/blood" && "${BLOOD}" check && "${BLOOD}" test)
@@ -80,9 +85,9 @@ PY_BIN="${ROOT}/platform/.venv/bin/python"
 if [ ! -x "${PY_BIN}" ]; then
   PY_BIN="$(command -v python3)"
 fi
-(cd "${ROOT}/platform" && KUBONA_QIR_CORE="${QIR_BIN}" "${PY_BIN}" -m pytest -q tests/test_qir.py)
-(cd "${ROOT}/platform" && KUBONA_BIOALIGN_BIN="${BIO_BIN}" "${PY_BIN}" -m pytest -q tests/test_bioalign.py)
-echo "OK: Blood kubona-qir-core (6/6) & kubona-bioalign-core (25/25) passed Kubona's real suites"
+(cd "${ROOT}/platform" && KUBONA_CORE_ENGINE=blood "${PY_BIN}" -m pytest -q tests/test_qir.py)
+(cd "${ROOT}/platform" && KUBONA_CORE_ENGINE=blood "${PY_BIN}" -m pytest -q tests/test_bioalign.py)
+echo "OK: Unified KUBONA_CORE_ENGINE=blood passed QIR (6/6) & BioAlign (25/25) suites"
 
 echo "=== [4/7] Live Blood kubona-mcp stdio JSON-RPC & kubona-tui --snapshot ==="
 "${TUI_BIN}" --snapshot
