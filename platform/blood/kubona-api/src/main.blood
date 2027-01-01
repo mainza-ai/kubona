@@ -599,6 +599,7 @@ service ApiCtx {
     fn llm_model() -> str
     fn llm_api_key() -> str
     fn go_upstream_url() -> str
+    fn rate_limit_take(now_minute: u64) -> (bool, u64, u64)
 }
 
 fn check_write_auth(req: http.Request, expected_sha256: str) -> bool {
@@ -746,6 +747,16 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
     }
 
     fn handle(mut req: http.Request) -> http.Response {
+        // In-process sliding-window rate limiter (REM-05; KUBONA_RATE_LIMIT_RPM=0 disables)
+        let now_min = std.sys.Clock.now() / 60_000_000_000
+        let (rl_ok, rl_lim, rl_rem) = ApiCtx.rate_limit_take(now_min)
+        if !rl_ok {
+            return http.Response.json(429, ErrorResp { ok: false, error: "rate_limit_exceeded" })
+                .with_header("retry-after", "60")
+                .with_header("x-ratelimit-limit", "${rl_lim}")
+                .with_header("x-ratelimit-remaining", "0")
+                .with_header("x-kubona-engine", "blood")
+        }
         // Per-route request body cap: 32 MiB max on structure/analytics uploads, 2 MiB default
         let max_cap: u64 = if req.route_id == 30 || req.route_id == 23 { 33_554_432 } else { 2_097_152 }
         if req.body_span.len.to_u64() > max_cap {
@@ -1936,6 +1947,9 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
             },
         }
         resp.with_header("x-kubona-engine", "blood")
+            .with_header("x-kubona-pqc-group", "X25519MLKEM768")
+            .with_header("x-ratelimit-limit", "${rl_lim}")
+            .with_header("x-ratelimit-remaining", "${rl_rem}")
             .with_header("x-content-type-options", "nosniff")
             .with_header("referrer-policy", "no-referrer")
     }
@@ -1950,7 +1964,10 @@ layer StaticApiCtx(
     l_url: str,
     l_model: str,
     l_key: str,
-    go_up: str
+    go_up: str,
+    rl_rpm: u64,
+    move rl_win: std.sync.Atomic<u64>,
+    move rl_cnt: std.sync.Atomic<u64>
 ): ApiCtx {
     fn db_path() -> str { db.clone() }
     fn token_sha256() -> str { tok_sha.clone() }
@@ -1961,6 +1978,36 @@ layer StaticApiCtx(
     fn llm_model() -> str { l_model.clone() }
     fn llm_api_key() -> str { l_key.clone() }
     fn go_upstream_url() -> str { go_up.clone() }
+    fn rate_limit_take(now_minute: u64) -> (bool, u64, u64) {
+        if rl_rpm == 0 {
+            return (true, 0, 0)
+        }
+        let prev_win = rl_win.load(.Acquire)
+        if prev_win != now_minute {
+            rl_win.store(now_minute, .Release)
+            rl_cnt.store(0, .Release)
+        }
+        let used = rl_cnt.fetch_add(1, .AcqRel) + 1
+        if used > rl_rpm {
+            (false, rl_rpm, 0)
+        } else {
+            (true, rl_rpm, rl_rpm - used)
+        }
+    }
+}
+
+fn parse_u64_env(s: str, fallback: u64) -> u64 {
+    let b: [u8] = s.trim()
+    if b.len() == 0 { return fallback }
+    let acc: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c < '0' || c > '9' { return fallback }
+        acc = acc * 10 + (c - '0').to_u64()
+        i += 1
+    }
+    acc
 }
 
 fn parse_port(s: str) -> u16 {
@@ -1989,8 +2036,21 @@ pub fn main() -> u8 {
         let db = std.sys.Env.var("KUBONA_BLOOD_DB") ?? "/tmp/kubonad-blood.db"
         let port_s = std.sys.Env.var("KUBONA_BLOOD_PORT") ?? "18080"
         let bind_s = std.sys.Env.var("KUBONA_BLOOD_BIND") ?? "127.0.0.1"
+        let allow_plain = (std.sys.Env.var("KUBONA_ALLOW_PLAINTEXT") ?? "0") == "1"
+        if bind_s != "127.0.0.1" && !allow_plain {
+            let _ = std.sys.Stdio.write_err_bytes("kubonad-blood: refusing non-loopback plaintext bind without KUBONA_ALLOW_PLAINTEXT=1\n") catch { _ => () }
+            return 2u8
+        }
+        let tls_cert = std.sys.Env.var("KUBONA_TLS_CERT") ?? ""
+        if tls_cert.len() > 0 {
+            let _ = std.sys.Stdio.write_err_bytes("kubonad-blood: direct KUBONA_TLS_CERT not supported on plaintext pkg/http listener; terminate hybrid TLS 1.3 X25519MLKEM768 (0x11EC) via Caddy TLS proxy profile\n") catch { _ => () }
+            return 2u8
+        }
         let port = parse_port(port_s)
         let bind_addr = if bind_s == "0.0.0.0" { http.ANY_ADDR } else { http.LOOPBACK }
+        let rl_rpm = parse_u64_env(std.sys.Env.var("KUBONA_RATE_LIMIT_RPM") ?? "1200", 1200)
+        let rl_win = std.sync.Atomic.new<u64>(0)
+        let rl_cnt = std.sync.Atomic.new<u64>(0)
         let raw_tok = std.sys.Env.var("KUBONA_API_TOKEN") ?? ""
         if raw_tok.len() == 0 {
             let _ = std.sys.Stdio.write_err_bytes("kubonad-blood: refusing start without KUBONA_API_TOKEN\n") catch { _ => () }
@@ -2020,8 +2080,8 @@ pub fn main() -> u8 {
         let _ = kubona_jobs.ensure_job_schema(init_l) catch { _ => () }
         init_l.close()
 
-        let _ = std.sys.Stdio.write_out("kubonad-blood v0.5.0 listening on ${bind_s}:${port} db=${db} routes=48 go_proxy=${go_up.len() > 0}\n") catch { _ => () }
-        provide { http.ClientFetch(fetch_cfg), StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key, go_up), KubonaApi } {
+        let _ = std.sys.Stdio.write_out("kubonad-blood v0.5.0 listening on ${bind_s}:${port} db=${db} routes=49 rpm=${rl_rpm} go_proxy=${go_up.len() > 0}\n") catch { _ => () }
+        provide { http.ClientFetch(fetch_cfg), StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key, go_up, rl_rpm, move rl_win, move rl_cnt), KubonaApi } {
             let _ = http.serve_with(port, http.ServeOptions { addr: bind_addr }, |_ms: u64| -> http.TickAction {
                 http.TickAction.Continue
             }) catch {
