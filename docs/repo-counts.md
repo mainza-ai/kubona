@@ -12,11 +12,11 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | Go test functions | 1636 | top-level `func Test...` in `*_test.go` |
 | Python test files (tests/) | 317 | `test_*.py` under `platform/tests` |
 | Bridge test files | 11 | `test_*.py` under `platform/bridge` |
-| Console test files | 239 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
-| Console test cases | 1392 | `it(` / `test(` declarations in console test files |
+| Console test files | 240 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
+| Console test cases | 1395 | `it(` / `test(` declarations in console test files |
 | Rust tests | 42 | `#[test]` attributes under `platform/crates` |
 | Blood packages | 23 | `*/package.blood` manifests under `platform/blood` |
-| Blood tests | 45 | top-level `test "..."` declarations under `platform/blood` |
+| Blood tests | 47 | top-level `test "..."` declarations under `platform/blood` |
 | MCP servers | 9 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 96 | reviewed `platform/contracts/mcp-catalog.json` |
 | Wiki pages | 215 | markdown files under `wiki/` |

@@ -377,6 +377,65 @@ struct LuaEvalResp {
     stdout_lines: Vec<str>,
 }
 
+@derive(std.Json)
+struct AdmetReq {
+    smiles: str,
+}
+
+@derive(std.Json)
+struct QuantumExecuteReq {
+    job_id: str,
+    session_id: str,
+    qasm: str,
+    shots: i32,
+    requested_backend: str,
+}
+
+@derive(std.Json)
+struct QuantumExecuteResp {
+    ok: bool,
+    job_id: str,
+    resolved_backend: str,
+    execution_time_ms: f64,
+    num_bitstrings: u64,
+}
+
+@derive(std.Json)
+struct HardwarePreflightReq {
+    backend: str,
+    num_qubits: u64,
+    shots: u64,
+}
+
+@derive(std.Json)
+struct CanaryReq {
+    providers: Vec<str>,
+    max_seconds: i32,
+}
+
+@derive(std.Json)
+struct BioStructureUploadReq {
+    tenant_id: str,
+    name: str,
+    content: str,
+}
+
+@derive(std.Json)
+struct BioStructureUploadResp {
+    ok: bool,
+    sha256: str,
+    tenant_id: str,
+    name: str,
+    byte_len: u64,
+}
+
+@derive(std.Json)
+struct BioStructuresListResp {
+    ok: bool,
+    cas_dir: str,
+    stored_count: u64,
+}
+
 service ApiCtx {
     fn db_path() -> str
     fn token_sha256() -> str
@@ -466,6 +525,19 @@ fn read_mcp_counts(contracts_dir: str) -> (u64, u64) needs { std.sys.Fs } {
     }
 }
 
+fn is_safe_tenant(s: str) -> bool {
+    if s.len() == 0 || s.len() > 64 { return false }
+    let b: [u8] = s
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+        if !ok { return false }
+        i += 1
+    }
+    true
+}
+
 layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/api/health", 0)?
@@ -494,6 +566,12 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
         b.add(.Post, "/api/analytics/parquet", 23)?
         b.add(.Post, "/api/provenance/diagram", 24)?
         b.add(.Post, "/api/scripts/eval", 25)?
+        b.add(.Post, "/api/chemistry/admet", 26)?
+        b.add(.Post, "/api/quantum/execute", 27)?
+        b.add(.Post, "/api/experiments/hardware/preflight", 28)?
+        b.add(.Post, "/api/canary/run", 29)?
+        b.add(.Post, "/api/bio/structures", 30)?
+        b.add(.Get, "/api/bio/structures", 31)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -1205,6 +1283,143 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
                     is_number: res.is_number,
                     number_value: res.number_value,
                     stdout_lines: move res.stdout_lines,
+                })
+            },
+            26 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 {
+                    return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" })
+                }
+                let input: AdmetReq = try { req.json<AdmetReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let resp = kubona_bridge_client.evaluate_admet(sock, ApiCtx.bridge_token(), input.smiles) catch {
+                    kubona_bridge_client.BridgeError.Unauthenticated => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_unauthenticated" }),
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_admet_failed" }),
+                }
+                if !resp.success {
+                    return http.Response.json(422, ErrorResp { ok: false, error: resp.error_message })
+                }
+                http.Response.text(200, resp.result_json).with_content_type("application/json")
+            },
+            27 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 {
+                    return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" })
+                }
+                let input: QuantumExecuteReq = try { req.json<QuantumExecuteReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let pb_req = kubona.CircuitExecutionRequest {
+                    job_id: input.job_id,
+                    session_id: input.session_id,
+                    qasm: input.qasm,
+                    shots: input.shots,
+                    requested_backend: input.requested_backend,
+                    allow_classical_fallback: true,
+                }
+                let resp = kubona_bridge_client.execute_circuit(sock, ApiCtx.bridge_token(), pb_req) catch {
+                    kubona_bridge_client.BridgeError.Unauthenticated => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_unauthenticated" }),
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_execute_failed" }),
+                }
+                if !resp.success {
+                    return http.Response.json(422, ErrorResp { ok: false, error: resp.error_message })
+                }
+                http.Response.json(200, QuantumExecuteResp {
+                    ok: true,
+                    job_id: resp.job_id,
+                    resolved_backend: resp.resolved_backend,
+                    execution_time_ms: resp.execution_time_ms,
+                    num_bitstrings: resp.counts.len(),
+                })
+            },
+            28 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 {
+                    return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" })
+                }
+                let input: HardwarePreflightReq = try { req.json<HardwarePreflightReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let spec = "{\"backend\":\"${input.backend}\",\"kind\":\"hardware_preflight\",\"num_qubits\":${input.num_qubits},\"shots\":${input.shots}}"
+                let resp = kubona_bridge_client.run_experiment(sock, ApiCtx.bridge_token(), "", spec) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_preflight_failed" }),
+                }
+                if resp.result_json.len() > 0 {
+                    http.Response.text(200, resp.result_json).with_content_type("application/json")
+                } else {
+                    http.Response.json(502, ErrorResp { ok: false, error: resp.error_message })
+                }
+            },
+            29 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let sock = ApiCtx.bridge_socket()
+                if sock.len() == 0 {
+                    return http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" })
+                }
+                let input: CanaryReq = try { req.json<CanaryReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                let resp = kubona_bridge_client.run_canary(sock, ApiCtx.bridge_token(), move input.providers, input.max_seconds) catch {
+                    _ => return http.Response.json(502, ErrorResp { ok: false, error: "bridge_canary_failed" }),
+                }
+                if resp.results_json.len() > 0 {
+                    http.Response.text(200, resp.results_json).with_content_type("application/json")
+                } else {
+                    http.Response.json(502, ErrorResp { ok: false, error: resp.error_message })
+                }
+            },
+            30 => {
+                if !check_write_auth(req, ApiCtx.token_sha256()) {
+                    return http.Response.json(401, ErrorResp { ok: false, error: "unauthorized" })
+                }
+                let input: BioStructureUploadReq = try { req.json<BioStructureUploadReq>()? } catch {
+                    http.Answered { answer } => return answer,
+                }
+                if !is_safe_tenant(input.tenant_id) {
+                    return http.Response.json(422, ErrorResp { ok: false, error: "invalid_tenant_id" })
+                }
+                if input.content.len() == 0 || input.content.len() > 2_097_152 {
+                    return http.Response.json(422, ErrorResp { ok: false, error: "structure_size_out_of_bounds" })
+                }
+                let digest = std.enc.hex_str(std.crypto.sha256(input.content))
+                let cas_dir = "${ApiCtx.db_path()}.bio_cas/${input.tenant_id}"
+                let _ = std.sys.Fs.make_dir_all(cas_dir) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "cas_mkdir_failed" }),
+                }
+                let dst = "${cas_dir}/${digest}.cif"
+                let _ = std.sys.write_text(dst, input.content) catch {
+                    _ => return http.Response.json(500, ErrorResp { ok: false, error: "cas_write_failed" }),
+                }
+                http.Response.json(201, BioStructureUploadResp {
+                    ok: true,
+                    sha256: digest,
+                    tenant_id: input.tenant_id,
+                    name: input.name,
+                    byte_len: input.content.len(),
+                })
+            },
+            31 => {
+                let cas_root = "${ApiCtx.db_path()}.bio_cas/default"
+                let cnt: u64 = match try std.sys.Fs.list(cas_root) {
+                    .Ok(ents) => ents.len(),
+                    .Err(_) => 0,
+                }
+                http.Response.json(200, BioStructuresListResp {
+                    ok: true,
+                    cas_dir: cas_root,
+                    stored_count: cnt,
                 })
             },
             _ => http.Response.json(404, ErrorResp { ok: false, error: "not_found" }),

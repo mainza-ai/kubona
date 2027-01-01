@@ -173,3 +173,269 @@ pub fn run_experiment(
         _ => fail BridgeError.DecodeFailed
     }
 }
+
+/// Perform a server-streaming gRPC call over a `0600` Unix domain socket, returning every
+/// length-prefixed protobuf payload frame received before stream termination.
+pub fn server_stream_uds_call(socket_path: str, token: str, grpc_path: str, req_pb: [u8]) -> Vec<Vec<u8>>
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let fd: std.os.Fd = std.sys.Unix.connect(socket_path) catch { _ => fail BridgeError.ConnectFailed }
+    defer { std.sys.Net.close(move fd) ?? () }
+
+    let out = std.bytes.Bytes.new()
+    let cfg = http.H2Config {
+        max_body: 67_108_864,
+        max_buffered: 67_108_864,
+        initial_stream_window: 65_535,
+        connection_window: 65_535,
+    }
+    let conn = http.H2Conn.open(.Client, cfg, mut out)
+
+    let body = grpc_frame(req_pb)
+    let h2_req = http.H2Message {
+        headers: [
+            http.H2Field.new(":method", "POST"),
+            http.H2Field.new(":scheme", "http"),
+            http.H2Field.new(":authority", "localhost"),
+            http.H2Field.new(":path", grpc_path),
+            http.H2Field.new("content-type", "application/grpc"),
+            http.H2Field.new("te", "trailers"),
+            http.H2Field.new("authorization", "Bearer ${token}"),
+            http.H2Field.new("user-agent", "kubona-blood-bridge/0.2"),
+        ],
+        body: move body,
+    }
+    let _ = conn.request(move h2_req, mut out) catch {
+        e => fail BridgeError.ProtocolError { code: e.code.to_u32() }
+    }
+    std.sys.Net.send(fd, out.view_of()) catch { _ => fail BridgeError.TransportFailed }
+    out.clear()
+
+    let rx = std.bytes.Bytes.with_capacity(65_536)
+    let at: u64 = 0
+    let iters: u64 = 0
+    while iters < 512 {
+        iters += 1
+        let chunk = std.bytes.Bytes.with_capacity(16_384)
+        let n = std.sys.Net.recv(fd, mut chunk) catch { _ => fail BridgeError.TransportFailed }
+        if n == 0 { fail BridgeError.TransportFailed }
+        rx.push_bytes(chunk.view_of())
+
+        let drain_done = false
+        while !drain_done {
+            let ev = conn.receive(rx.view_of(), mut at, mut out) catch {
+                e => fail BridgeError.ProtocolError { code: e.code.to_u32() }
+            }
+            if out.len() > 0 {
+                std.sys.Net.send(fd, out.view_of()) catch { _ => () }
+                out.clear()
+            }
+            match ev {
+                .Some(.Message { message, .. }) => {
+                    let st = find_header(message.trailers.view_of(), "grpc-status")
+                        ?? find_header(message.headers.view_of(), "grpc-status")
+                        ?? "0"
+                    let gmsg = find_header(message.trailers.view_of(), "grpc-message")
+                        ?? find_header(message.headers.view_of(), "grpc-message")
+                        ?? ""
+                    if st == "16" { fail BridgeError.Unauthenticated }
+                    if st != "0" { fail BridgeError.GrpcStatusError { status: st, message: gmsg } }
+
+                    let b = message.body.view_of()
+                    let frames: Vec<Vec<u8>> = []
+                    let pos: u64 = 0
+                    while pos + 5 <= b.len() {
+                        let comp = b[pos]
+                        let plen: u64 = (b[pos + 1].to_u64() << 24)
+                            | (b[pos + 2].to_u64() << 16)
+                            | (b[pos + 3].to_u64() << 8)
+                            | b[pos + 4].to_u64()
+                        if comp != 0 || pos + 5 + plen > b.len() { fail BridgeError.MalformedFrame }
+                        let payload = std.bytes.Bytes.with_capacity(plen)
+                        payload.push_bytes(b[pos + 5..pos + 5 + plen])
+                        frames.push(payload.into_vec())
+                        pos += 5 + plen
+                    }
+                    return frames
+                },
+                .Some(.Reset { code, .. }) => fail BridgeError.ProtocolError { code },
+                .Some(.GoAway { code, .. }) => fail BridgeError.ProtocolError { code },
+                .Some(.Informational { .. }) => (),
+                .None => drain_done = true,
+            }
+        }
+    }
+    fail BridgeError.Timeout
+}
+
+/// Stream governed experiment events (`StreamExperiment`, server-streaming RPC) over `0600` UDS.
+pub fn stream_experiment(
+    socket_path: str,
+    token: str,
+    session_id: str,
+    spec_json: str
+) -> Vec<kubona.ExperimentEvent>
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req = kubona.ExperimentRequest { spec_json: spec_json.clone(), session_id: session_id.clone() }
+    let req_pb = kubona.ExperimentRequest.encode(req)
+    let frames = server_stream_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/StreamExperiment",
+        req_pb.view_of()
+    )?
+    let out: Vec<kubona.ExperimentEvent> = []
+    let i: u64 = 0
+    while i < frames.len() {
+        let ev = kubona.ExperimentEvent.decode(frames[i].view_of(), proto.Options {}) catch {
+            _ => fail BridgeError.DecodeFailed
+        }
+        out.push(ev)
+        i += 1
+    }
+    out
+}
+
+/// Execute an OpenQASM circuit (`ExecuteCircuit`) on Kubona's Python simulator/provider bridge.
+pub fn execute_circuit(
+    socket_path: str,
+    token: str,
+    req: kubona.CircuitExecutionRequest
+) -> kubona.CircuitExecutionResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.CircuitExecutionRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/ExecuteCircuit",
+        req_pb.view_of()
+    )?
+    kubona.CircuitExecutionResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}
+
+/// Compute RDKit molecular ADMET/physicochemical descriptors (`EvaluateMolecularADMET`).
+pub fn evaluate_admet(
+    socket_path: str,
+    token: str,
+    smiles: str
+) -> kubona.ChemistryADMETResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req = kubona.ChemistryADMETRequest { smiles: smiles.clone() }
+    let req_pb = kubona.ChemistryADMETRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/EvaluateMolecularADMET",
+        req_pb.view_of()
+    )?
+    kubona.ChemistryADMETResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}
+
+/// Execute circuit error mitigation (`MitigateCircuit`).
+pub fn mitigate_circuit(
+    socket_path: str,
+    token: str,
+    req: kubona.MitigationRequest
+) -> kubona.MitigationResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.MitigationRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/MitigateCircuit",
+        req_pb.view_of()
+    )?
+    kubona.MitigationResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}
+
+/// Execute hardware/simulator provider canary suite (`RunCanary`).
+pub fn run_canary(
+    socket_path: str,
+    token: str,
+    move providers: Vec<str>,
+    max_seconds: i32
+) -> kubona.CanaryRunResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req = kubona.CanaryRunRequest { providers: move providers, max_seconds }
+    let req_pb = kubona.CanaryRunRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/RunCanary",
+        req_pb.view_of()
+    )?
+    kubona.CanaryRunResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}
+
+/// Evaluate epistemic claim credibility wavefunction (`EvaluateWavefunction`).
+pub fn evaluate_wavefunction(
+    socket_path: str,
+    token: str,
+    req: kubona.ClaimEvaluationRequest
+) -> kubona.ClaimEvaluationResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.ClaimEvaluationRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/EvaluateWavefunction",
+        req_pb.view_of()
+    )?
+    kubona.ClaimEvaluationResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}
+
+/// Ground scientific claims against arXiv/OpenAlex (`GroundLiterature`).
+pub fn ground_literature(
+    socket_path: str,
+    token: str,
+    req: kubona.LiteratureGroundingRequest
+) -> kubona.LiteratureGroundingResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.LiteratureGroundingRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/GroundLiterature",
+        req_pb.view_of()
+    )?
+    kubona.LiteratureGroundingResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}
+
+/// Compose governed LaTeX manuscript (`ComposeManuscript`).
+pub fn compose_manuscript(
+    socket_path: str,
+    token: str,
+    req: kubona.ManuscriptRequest
+) -> kubona.ManuscriptResponse
+    needs { std.sys.Unix, std.sys.Net }
+    fails { BridgeError } {
+    let req_pb = kubona.ManuscriptRequest.encode(req)
+    let resp_pb = unary_uds_call(
+        socket_path,
+        token,
+        "/kubona.QuantumBridgeService/ComposeManuscript",
+        req_pb.view_of()
+    )?
+    kubona.ManuscriptResponse.decode(resp_pb.view_of(), proto.Options {}) catch {
+        _ => fail BridgeError.DecodeFailed
+    }
+}

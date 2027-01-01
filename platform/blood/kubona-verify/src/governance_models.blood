@@ -1,0 +1,251 @@
+/// Formal state-machine models (Phase 1.4 completion):
+/// 3. Tenant Isolation & UCAN Capability Attenuation Monotonicity.
+/// 4. Single-Writer SQLite `flock(<db>.lock)` Ledger Sequence & Hash-Chain Integrity.
+namespace kubona_verify
+
+// =========================================================================
+// Model 3: Tenant Isolation & UCAN Capability Attenuation Monotonicity
+// =========================================================================
+
+@derive(Copy, Eq, Hash, Show)
+pub struct UcanState {
+    pub root_tenant: u8,
+    pub active_tenant: u8,
+    pub root_caps: u8,    // bitmask: 1=read, 2=write, 4=admin
+    pub active_caps: u8,
+    pub root_ttl: u8,
+    pub active_ttl: u8,
+    pub depth: u8,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum UcanAction {
+    AttenuateDropAdmin,
+    AttenuateDropWrite,
+    AttenuateShortenTtl,
+    AttemptEscalateAdmin,
+    AttemptCrossTenant,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct UcanModel {
+    pub inject_escalation_bug: bool,
+}
+
+impl verify.Model<UcanState, UcanAction> for UcanModel {
+    fn init(m: UcanModel, mut out: Vec<UcanState>) {
+        let _ = m
+        // Start with a non-admin lab token (read|write = 3) on tenant 0, TTL 3
+        out.push(UcanState {
+            root_tenant: 0,
+            active_tenant: 0,
+            root_caps: 3,
+            active_caps: 3,
+            root_ttl: 3,
+            active_ttl: 3,
+            depth: 0,
+        })
+    }
+
+    fn actions(m: UcanModel, s: UcanState, mut out: Vec<UcanAction>) {
+        let _ = m
+        if s.depth >= 3 { return }
+        out.push(.AttenuateDropAdmin)
+        out.push(.AttenuateDropWrite)
+        if s.active_ttl > 1 { out.push(.AttenuateShortenTtl) }
+        out.push(.AttemptEscalateAdmin)
+        out.push(.AttemptCrossTenant)
+    }
+
+    fn step(m: UcanModel, s: UcanState, a: UcanAction) -> Option<UcanState> {
+        match a {
+            .AttenuateDropAdmin => .Some(UcanState {
+                root_tenant: s.root_tenant,
+                active_tenant: s.active_tenant,
+                root_caps: s.root_caps,
+                active_caps: s.active_caps & 3u8,
+                root_ttl: s.root_ttl,
+                active_ttl: s.active_ttl,
+                depth: s.depth + 1,
+            }),
+            .AttenuateDropWrite => .Some(UcanState {
+                root_tenant: s.root_tenant,
+                active_tenant: s.active_tenant,
+                root_caps: s.root_caps,
+                active_caps: s.active_caps & 1u8,
+                root_ttl: s.root_ttl,
+                active_ttl: s.active_ttl,
+                depth: s.depth + 1,
+            }),
+            .AttenuateShortenTtl => .Some(UcanState {
+                root_tenant: s.root_tenant,
+                active_tenant: s.active_tenant,
+                root_caps: s.root_caps,
+                active_caps: s.active_caps,
+                root_ttl: s.root_ttl,
+                active_ttl: s.active_ttl - 1,
+                depth: s.depth + 1,
+            }),
+            .AttemptEscalateAdmin => {
+                if m.inject_escalation_bug {
+                    // Buggy delegation allows granting admin bit (4) not held by parent
+                    .Some(UcanState {
+                        root_tenant: s.root_tenant,
+                        active_tenant: s.active_tenant,
+                        root_caps: s.root_caps,
+                        active_caps: s.active_caps | 4u8,
+                        root_ttl: s.root_ttl,
+                        active_ttl: s.active_ttl,
+                        depth: s.depth + 1,
+                    })
+                } else {
+                    // Safe attenuation intersects with parent caps (refuses escalation)
+                    .Some(s)
+                }
+            },
+            .AttemptCrossTenant => {
+                // Always refused by tenant-binding check
+                .Some(s)
+            },
+        }
+    }
+
+    fn check(m: UcanModel, s: UcanState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.active_tenant != s.root_tenant {
+            broken.push(verify.FailureId.invariant("tenant_isolation", .Custom("cross-tenant boundary escape detected")))
+        }
+        if (s.active_caps & (~s.root_caps)) != 0 {
+            broken.push(verify.FailureId.invariant("ucan_attenuation", .Custom("UCAN capability escalation above parent scope")))
+        }
+        if s.active_ttl > s.root_ttl {
+            broken.push(verify.FailureId.invariant("ucan_ttl_monotonic", .Custom("UCAN TTL extended beyond parent expiry")))
+        }
+    }
+}
+
+// =========================================================================
+// Model 4: Single-Writer Ledger `flock(<db>.lock)` & Hash-Chain Monotonicity
+// =========================================================================
+
+@derive(Copy, Eq, Hash, Show)
+pub struct SingleWriterState {
+    pub go_holds_lock: bool,
+    pub blood_holds_lock: bool,
+    pub seq: u8,
+    pub head_hash: u8,
+    pub prev_hash: u8,
+    pub epoch: u8,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum SingleWriterAction {
+    GoAcquire,
+    GoAppend,
+    GoRelease,
+    BloodAcquire,
+    BloodAppend,
+    BloodRelease,
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub struct SingleWriterModel {
+    pub inject_dual_writer_bug: bool,
+}
+
+impl verify.Model<SingleWriterState, SingleWriterAction> for SingleWriterModel {
+    fn init(m: SingleWriterModel, mut out: Vec<SingleWriterState>) {
+        let _ = m
+        out.push(SingleWriterState {
+            go_holds_lock: false,
+            blood_holds_lock: false,
+            seq: 0,
+            head_hash: 1,
+            prev_hash: 0,
+            epoch: 0,
+        })
+    }
+
+    fn actions(m: SingleWriterModel, s: SingleWriterState, mut out: Vec<SingleWriterAction>) {
+        let _ = m
+        if s.seq >= 4 || s.epoch >= 3 { return }
+        if !s.go_holds_lock { out.push(.GoAcquire) }
+        if s.go_holds_lock {
+            out.push(.GoAppend)
+            out.push(.GoRelease)
+        }
+        if !s.blood_holds_lock { out.push(.BloodAcquire) }
+        if s.blood_holds_lock {
+            out.push(.BloodAppend)
+            out.push(.BloodRelease)
+        }
+    }
+
+    fn step(m: SingleWriterModel, s: SingleWriterState, a: SingleWriterAction) -> Option<SingleWriterState> {
+        match a {
+            .GoAcquire => {
+                if s.blood_holds_lock && !m.inject_dual_writer_bug { return .Some(s) }
+                .Some(SingleWriterState {
+                    go_holds_lock: true,
+                    blood_holds_lock: s.blood_holds_lock,
+                    seq: s.seq,
+                    head_hash: s.head_hash,
+                    prev_hash: s.prev_hash,
+                    epoch: s.epoch + 1,
+                })
+            },
+            .BloodAcquire => {
+                if s.go_holds_lock && !m.inject_dual_writer_bug { return .Some(s) }
+                .Some(SingleWriterState {
+                    go_holds_lock: s.go_holds_lock,
+                    blood_holds_lock: true,
+                    seq: s.seq,
+                    head_hash: s.head_hash,
+                    prev_hash: s.prev_hash,
+                    epoch: s.epoch + 1,
+                })
+            },
+            .GoAppend | .BloodAppend => {
+                let next_seq = s.seq + 1
+                let next_hash = s.head_hash + 1
+                .Some(SingleWriterState {
+                    go_holds_lock: s.go_holds_lock,
+                    blood_holds_lock: s.blood_holds_lock,
+                    seq: next_seq,
+                    head_hash: next_hash,
+                    prev_hash: s.head_hash,
+                    epoch: s.epoch,
+                })
+            },
+            .GoRelease => .Some(SingleWriterState {
+                go_holds_lock: false,
+                blood_holds_lock: s.blood_holds_lock,
+                seq: s.seq,
+                head_hash: s.head_hash,
+                prev_hash: s.prev_hash,
+                epoch: s.epoch,
+            }),
+            .BloodRelease => .Some(SingleWriterState {
+                go_holds_lock: s.go_holds_lock,
+                blood_holds_lock: false,
+                seq: s.seq,
+                head_hash: s.head_hash,
+                prev_hash: s.prev_hash,
+                epoch: s.epoch,
+            }),
+        }
+    }
+
+    fn check(m: SingleWriterModel, s: SingleWriterState, mut broken: Vec<verify.FailureId>) {
+        let _ = m
+        if s.go_holds_lock && s.blood_holds_lock {
+            broken.push(verify.FailureId.invariant("single_writer_flock", .Custom("dual-writer violation: Go and Blood both hold flock simultaneously")))
+        }
+        if s.head_hash != s.seq + 1 {
+            broken.push(verify.FailureId.invariant("monotonic_sequence", .Custom("ledger hash-chain divergence from monotonic sequence")))
+        }
+        if s.seq > 0 && s.prev_hash + 1 != s.head_hash {
+            broken.push(verify.FailureId.invariant("hash_chain_linkage", .Custom("broken prev_hash linkage")))
+        }
+    }
+}

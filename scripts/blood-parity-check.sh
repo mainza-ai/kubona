@@ -97,6 +97,12 @@ msgs = [
     {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"kubona_ifc_can_flow","arguments":{"src_universe":"lab","src_readers":["alice","bob"],"src_everyone":False,"dst_universe":"lab","dst_readers":["alice"],"dst_everyone":False}}},
     {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"kubona_qir_analyze","arguments":{"qasm":"OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];","opaque_pointers":True}}},
     {"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"kubona_pqc_tls_status","arguments":{}}},
+    {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"kubona_bioalign_tokenize","arguments":{"coords":[[0,0,0],[3.8,0,0],[5.2,3.5,0.4],[2.0,5.1,1.8],[0.1,2.3,3.2]]}}},
+    {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"kubona_bioalign_align","arguments":{"query":[[0,0,0],[3.8,0,0],[5.2,3.5,0.4],[2.0,5.1,1.8],[0.1,2.3,3.2],[3.7,1.1,4.1]],"target":[[0,0,0],[3.8,0,0],[5.2,3.5,0.4],[2.0,5.1,1.8],[0.1,2.3,3.2],[3.7,1.1,4.1]],"alignment_mode":"rigid"}}},
+    {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"kubona_lua_eval","arguments":{"script":"return (fci_ha - rhf_ha) * HA_TO_KCAL","fci_ha":-1.137306,"rhf_ha":-1.116999,"max_steps":5000}}},
+    {"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"kubona_provenance_diagram","arguments":{"session_id":"s1","molecule":"H2","fci_ha":-1.137306,"evidence_id":"ev_1","verdict":"supported","format":"svg"}}},
+    {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"kubona_parquet_qec_check","arguments":{}}},
+    {"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"kubona_job_transition_check","arguments":{"from_status":"JOB_STATUS_QUEUED","to_status":"JOB_STATUS_RUNNING"}}},
 ]
 inp = "\n".join(json.dumps(m) for m in msgs) + "\n"
 p = subprocess.run([mcp_bin], input=inp, text=True, capture_output=True, timeout=20)
@@ -108,16 +114,16 @@ for line in p.stdout.strip().splitlines():
     res = obj.get("result", {})
     if rid == 2:
         tools = [t["name"] for t in res.get("tools", [])]
-        assert len(tools) == 4, f"unexpected tools: {tools}"
-        print("  mcp tools/list:", tools)
+        assert len(tools) == 10, f"unexpected tools ({len(tools)}): {tools}"
+        print(f"  mcp tools/list ({len(tools)} tools):", tools)
         seen.add(2)
-    elif rid in (3, 4, 5, 6):
+    elif rid in range(3, 13):
         assert not res.get("isError", False), f"tool {rid} error: {res}"
         txt = res["content"][0]["text"]
         print(f"  mcp tool id={rid}: {txt}")
         seen.add(rid)
-assert seen == {2, 3, 4, 5, 6}, f"missing tool responses: {seen}"
-print("OK: Blood kubona-mcp stdio JSON-RPC (all 4 tools) passed")
+assert seen == set(range(2, 13)), f"missing tool responses: {seen}"
+print("OK: Blood kubona-mcp stdio JSON-RPC (all 10 tools) passed")
 PY
 
 echo "=== [5/7] Live bidirectional Go <-> Blood schema-37 DB handoff ==="
@@ -218,6 +224,27 @@ print(f"  /api/quantum/anchor H2 FCI={d['fci_exact_energy']:.6f} Ha evidence_id=
 
 st, d = call("POST", "/api/qir/lower", {"qasm":"OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];","opaque_pointers":True}, auth=True)
 assert st == 200 and d["gate_depth"] == 2, d
+
+# Live RDKit ADMET & Qiskit/LocalSimulator ExecuteCircuit over 0600 UDS + BioAlign CAS
+st, admet = call("POST", "/api/chemistry/admet", {"smiles": "CC(=O)Oc1ccccc1C(=O)O"}, auth=True)
+assert st == 200, (st, admet)
+print(f"  /api/chemistry/admet (aspirin RDKit over UDS) keys={sorted(list(admet.keys()))[:5]}")
+
+st, qexec = call("POST", "/api/quantum/execute", {
+    "job_id": "job-bell-1", "session_id": "sess-e2e",
+    "qasm": "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[2];\ncreg c[2];\nh q[0];\ncx q[0],q[1];\nmeasure q -> c;",
+    "shots": 128, "requested_backend": "local-simulator"
+}, auth=True)
+assert st == 200 and qexec["ok"] and qexec["num_bitstrings"] >= 1, (st, qexec)
+print(f"  /api/quantum/execute backend={qexec['resolved_backend']} bitstrings={qexec['num_bitstrings']}")
+
+st, bio_up = call("POST", "/api/bio/structures", {
+    "tenant_id": "default", "name": "mini.cif", "content": "data_mini\n_entry.id MINI\n"
+}, auth=True)
+assert st == 201 and bio_up["ok"] and len(bio_up["sha256"]) == 64, (st, bio_up)
+st, bio_ls = call("GET", "/api/bio/structures")
+assert st == 200 and bio_ls["stored_count"] == 1, (st, bio_ls)
+print(f"  /api/bio/structures CAS sha256={bio_up['sha256'][:16]}... stored={bio_ls['stored_count']}")
 
 st, d = call("GET", "/api/integrity")
 assert st == 200 and d["sqlite_ok"] and d["event_count"] == 1, d
