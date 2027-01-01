@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Forms';
 import {
   exportBloodCinemaReel,
   fetchBloodShaderWgsl,
@@ -13,6 +15,13 @@ import {
 interface BloodShaderViewportProps {
   defaultShader?: KubonaShaderId;
 }
+
+const SHADER_OPTIONS: { value: KubonaShaderId; label: string }[] = [
+  { value: 'orbital_density', label: 'Orbital Density (SpatialCanvas3D)' },
+  { value: 'epistemic_orb', label: 'Epistemic Wavefunction Orb' },
+  { value: 'qec_ler_terrain', label: 'Cividis QEC LER Terrain (NULL-masked)' },
+  { value: 'bioalign_contact', label: 'BioAlign v2 Contact & Hinge Map' },
+];
 
 export default function BloodShaderViewport({
   defaultShader = 'orbital_density',
@@ -73,52 +82,28 @@ export default function BloodShaderViewport({
 
   return (
     <div className="space-y-3 rounded-card border border-border bg-field p-3 text-caption" data-testid="blood-shader-viewport">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <label htmlFor="blood-shader-select" className="font-semibold text-text">
-            Blood WGSL Shader
-          </label>
-          <select
-            id="blood-shader-select"
-            value={shaderId}
-            onChange={(e) => setShaderId(e.target.value as KubonaShaderId)}
-            className="rounded-control-compact border border-border bg-surface px-2 py-1 text-text"
-          >
-            <option value="orbital_density">Orbital Density (SpatialCanvas3D)</option>
-            <option value="epistemic_orb">Epistemic Wavefunction Orb</option>
-            <option value="qec_ler_terrain">Cividis QEC LER Terrain (NULL-masked)</option>
-            <option value="bioalign_contact">BioAlign v2 Contact &amp; Hinge Map</option>
-          </select>
-        </div>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <Select
+          label="Blood WGSL Shader"
+          value={shaderId}
+          options={SHADER_OPTIONS}
+          onChange={(e) => setShaderId(e.target.value as KubonaShaderId)}
+          className="min-w-56"
+        />
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => { void handleRender(); }}
-            className="rounded-control-compact border border-border bg-tile px-2.5 py-1 text-text disabled:opacity-40"
-          >
+          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleRender(); }}>
             Render Proof
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => { void handleCinema('png'); }}
-            className="rounded-control-compact border border-border bg-tile px-2.5 py-1 text-text disabled:opacity-40"
-          >
+          </Button>
+          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('png'); }}>
             Export 4D Strip (PNG)
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => { void handleCinema('ffv1'); }}
-            className="rounded-control-compact border border-border bg-tile px-2.5 py-1 text-text disabled:opacity-40"
-          >
+          </Button>
+          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('ffv1'); }}>
             Export Lossless FFV1
-          </button>
+          </Button>
         </div>
       </div>
 
-      <p className="font-mono text-[11px] text-label-secondary" role="status">
+      <p className="font-mono text-caption text-label-secondary" role="status">
         {status}
         {evidenceId ? ` · ${evidenceId.slice(0, 20)}…` : ''}
         {sceneRev !== null ? ` · scene rev ${sceneRev}` : ''}
