@@ -37,3 +37,74 @@ test "threat boundary preserves public reads and gates writes" {
     assert !is_public_read_route("POST", "/api/qir/lower")
     assert !is_public_read_route("POST", "/api/bio/tokenize")
 }
+
+test "verify_eddsa_jws and verify_dual_jws validate Ed25519 JWT and reject cross-alg relabeling" {
+    provide { std.sys.Host, kubona_crypto.PqcSys } {
+        let seed = std.crypto.sha256("kubona-oauth-eddsa-test-seed")
+        let hdr_b64 = std.enc.base64_str("{\"alg\":\"EdDSA\",\"typ\":\"JWT\"}", .UrlNoPad)
+        let pay_b64 = std.enc.base64_str("{\"sub\":\"agent-1\",\"tenant\":\"lab-a\",\"exp\":2000000000}", .UrlNoPad)
+        let signing_input = "${hdr_b64}.${pay_b64}"
+        let pk: [u8; 32] = [0u8; 32]
+        let sig: [u8; 64] = [0u8; 64]
+        assert kubona_crypto.PqcSys.ed25519_sign(seed, signing_input, mut pk, mut sig) == 0
+        let sig_b64 = std.enc.base64_str(sig, .UrlNoPad)
+        let jws = "${signing_input}.${sig_b64}"
+
+        let ok = verify_eddsa_jws(jws, pk, 1900000000) catch { _ => { assert false; return } }
+        assert ok.alg == "EdDSA" && ok.payload_json.contains("agent-1")
+
+        // Expired token must fail closed
+        let exp = try verify_eddsa_jws(jws, pk, 2000000001)
+        assert exp is .Err(.TokenExpired)
+
+        // Dual verify accepts EdDSA with empty ML-DSA key, rejects unsupported alg
+        let dummy_ml: Vec<u8> = []
+        let dual_ok = verify_dual_jws(jws, dummy_ml.view_of(), pk, 1900000000) catch { _ => { assert false; return } }
+        assert dual_ok.alg == "EdDSA"
+        let bad_alg = "eyJhbGciOiJIUzI1NiJ9.e30.AAAA"
+        let r_bad = try verify_dual_jws(bad_alg, dummy_ml.view_of(), pk, 1900000000)
+        assert r_bad is .Err(.UnsupportedAlgorithm)
+    }
+}
+
+test "UCAN 1.0 grant verification enforces tenant isolation, attenuation monotonicity, and RBAC" {
+    let sig_b: Vec<u8> = []
+    let i: u64 = 0
+    while i < 64 { sig_b.push(0x42u8); i += 1 }
+    let env = cbor.Value.Array {
+        items: [
+            cbor.Value.Bytes { v: move sig_b },
+            cbor.Value.Map {
+                entries: [
+                    cbor.MapEntry {
+                        key: cbor.Value.Text { v: "ucan/dlg@1.0.0-rc.1" },
+                        value: cbor.Value.Text { v: "lab-a" },
+                    },
+                ],
+            },
+        ],
+    }
+    let bytes = kubona_ucan.encode_dag_cbor(env) catch { _ => { assert false; return } }
+    let g = verify_ucan_grant(bytes.view_of(), "lab-a", "lab-a", "write", "run", 2000000000, 1900000000) catch {
+        _ => { assert false; return }
+    }
+    assert g.tenant_id == "lab-a" && g.scope == "run" && g.sig_len == 64
+
+    // Cross-tenant access must fail closed
+    assert (try verify_ucan_grant(bytes.view_of(), "lab-a", "lab-b", "write", "read", 2000000000, 1900000000)) is .Err(.TenantMismatch)
+    // Privilege escalation (read -> admin) must fail closed
+    assert (try verify_ucan_grant(bytes.view_of(), "lab-a", "lab-a", "read", "admin", 2000000000, 1900000000)) is .Err(.ScopeEscalation)
+
+    // Tenant RBAC policy matrix
+    assert role_allows("owner", "delete_tenant")
+    assert !role_allows("admin", "delete_tenant")
+    assert role_allows("reviewer", "sign_manuscript")
+    assert !role_allows("viewer", "write_event")
+}
+
+test "OpenBao KV-v2 lease reader fails closed when unconfigured" {
+    provide { std.sys.Host, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, http.ClientFetch(http.ClientFetchConfig.default()) } {
+        let r = try fetch_openbao_kv2_secret("", "", "secret", "kubona")
+        assert r is .Err(.VaultUnconfigured)
+    }
+}

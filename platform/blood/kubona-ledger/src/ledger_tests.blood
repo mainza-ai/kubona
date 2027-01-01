@@ -75,3 +75,40 @@ test "Ledger append_event, schema-36/37 nullable qec_runs (NULL never 0), flock,
         let _ = std.sys.Fs.remove(bak_path) catch { _ => () }
     }
 }
+
+test "Ledger schema-33 dual-signed events, Merkle checkpoints, and schema-34 manuscript_artifacts" {
+    provide { std.sys.Host, kubona_sqlite.SqlSys, kubona_crypto.PqcSys } {
+        let dir = "/tmp/kubona_ledger_s33_test"
+        let _ = std.sys.Fs.make_dir_all(dir) catch { _ => () }
+        let db_path = "${dir}/ledger_s33.db"
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+
+        let l = Ledger.open(db_path) catch { _ => { assert false; return } }
+        let ed_seed = std.crypto.sha256("kubona-ledger-ed-seed-v1")
+        let ml_seed = std.crypto.sha256("kubona-ledger-ml-seed-v1")
+
+        let d1 = l.append_event_dual_signed("sess-s33", "lab-a", "commit", "{\"anchor\":-1.1373}", "kid_1", ed_seed, ml_seed) catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert d1.alg == "Ed25519+ML-DSA-65" && d1.ed25519_pubkey_hex.len() == 64 && d1.mldsa_pubkey_hex.len() == 3904
+
+        let cp = l.create_signed_checkpoint("kid_1", ed_seed, ml_seed, "{\"alg\":\"SLH-DSA-SHA2-128s\"}") catch {
+            _ => { l.close(); assert false; return }
+        }
+        assert cp.size == 1 && cp.root.len() == 64 && cp.has_slh_cosig
+
+        let _ = l.store_manuscript_artifact("ms-1", "paper.tex", std.enc.hex_str(std.crypto.sha256("hello")), "enc:v2:test", "hybrid-x25519-mlkem768", "kid_1", 5) catch {
+            _ => { l.close(); assert false; return }
+        }
+        let cps = l.list_checkpoints_json(10) catch { _ => "[]" }
+        assert cps.contains(cp.root)
+        let evs = l.list_events_json(10) catch { _ => "[]" }
+        assert evs.contains("sess-s33")
+        l.close()
+
+        let _ = std.sys.Fs.remove(db_path) catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-wal") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}-shm") catch { _ => () }
+        let _ = std.sys.Fs.remove("${db_path}.lock") catch { _ => () }
+    }
+}

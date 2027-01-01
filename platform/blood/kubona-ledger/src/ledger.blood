@@ -2,7 +2,9 @@
 /// Preserves full bidirectional compatibility with Go `platform/core/pkg/ledger`:
 ///   - `auto_vacuum=INCREMENTAL`, `journal_mode=WAL`, `foreign_keys=ON`
 ///   - `ledger_events` hash-chained append & tamper check
-///   - `transparency_leaves` Merkle leaf persistence
+///   - Schema-33 `ledger_event_signatures` dual `Ed25519+ML-DSA-65` signatures
+///   - Schema-33/35 `transparency_leaves` + `transparency_checkpoints` (with optional `SLH-DSA` co-sig)
+///   - Schema-34 `manuscript_artifacts` sealed at-rest envelope persistence
 ///   - Schema-36/37 nullable `qec_runs` LER/CI metrics (non-shot proofs store SQL NULL, never 0)
 namespace kubona_ledger
 
@@ -12,6 +14,7 @@ pub enum LedgerError {
     Locked,
     SqlFailed { code: i32 },
     CanonicalFailed,
+    CryptoFailed,
 }
 
 pub struct Ledger {
@@ -25,6 +28,25 @@ pub struct AppendReceipt {
     pub prev_hash: str,
     pub evidence_id: str,
     pub merkle_leaf: str,
+}
+
+pub struct DualSignedReceipt {
+    pub entry_hash: str,
+    pub prev_hash: str,
+    pub evidence_id: str,
+    pub merkle_leaf: str,
+    pub alg: str,
+    pub kid: str,
+    pub ed25519_pubkey_hex: str,
+    pub mldsa_pubkey_hex: str,
+}
+
+pub struct CheckpointReceipt {
+    pub size: u64,
+    pub root: str,
+    pub alg: str,
+    pub kid: str,
+    pub has_slh_cosig: bool,
 }
 
 pub struct IntegrityReport {
@@ -64,7 +86,7 @@ fn parse_u64_basic(s: str) -> u64 {
     acc
 }
 
-/// Open a Kubona SQLite ledger with exclusive POSIX `flock(<db>.lock)` and ensure core schema tables exist.
+/// Open a Kubona SQLite ledger with exclusive POSIX `flock(<db>.lock)` and ensure core schema-37 tables exist.
 /// Safe on BOTH fresh DBs and existing Go schema-37 DBs (all DDL uses `IF NOT EXISTS`).
 pub fn Ledger.open(db_path: str) -> Ledger needs { kubona_sqlite.SqlSys } fails { LedgerError } {
     let lock = kubona_sqlite.LockGuard.acquire("${db_path}.lock") catch {
@@ -78,7 +100,7 @@ pub fn Ledger.open(db_path: str) -> Ledger needs { kubona_sqlite.SqlSys } fails 
     let _ = db.exec(pragmas) catch {
         _ => { db.close(); lock.release(); fail LedgerError.SqlFailed { code: -3 } }
     }
-    let ddl = "CREATE TABLE IF NOT EXISTS ledger_events (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP, session_id TEXT, tenant_id TEXT NOT NULL DEFAULT 'default', conf_label TEXT NOT NULL DEFAULT '', event_type TEXT, payload TEXT, prev_hash TEXT NOT NULL DEFAULT '', entry_hash TEXT NOT NULL DEFAULT '', signer_pubkey_hex TEXT NOT NULL DEFAULT '', signature_hex TEXT NOT NULL DEFAULT '', hash_version INTEGER NOT NULL DEFAULT 1, signature_domain TEXT NOT NULL DEFAULT 'chain'); CREATE TABLE IF NOT EXISTS transparency_leaves (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL UNIQUE, leaf_hash TEXT NOT NULL, data_hex TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (event_id) REFERENCES ledger_events(id)); CREATE TABLE IF NOT EXISTS qec_runs (run_id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'qec_run', code_name TEXT NOT NULL DEFAULT '', d_kind TEXT NOT NULL DEFAULT '', shots INTEGER NOT NULL DEFAULT 0, logical_error_rate REAL, ci_low REAL, ci_high REAL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);"
+    let ddl = "CREATE TABLE IF NOT EXISTS ledger_events (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp DATETIME DEFAULT CURRENT_TIMESTAMP, session_id TEXT, tenant_id TEXT NOT NULL DEFAULT 'default', conf_label TEXT NOT NULL DEFAULT '', event_type TEXT, payload TEXT, prev_hash TEXT NOT NULL DEFAULT '', entry_hash TEXT NOT NULL DEFAULT '', signer_pubkey_hex TEXT NOT NULL DEFAULT '', signature_hex TEXT NOT NULL DEFAULT '', hash_version INTEGER NOT NULL DEFAULT 1, signature_domain TEXT NOT NULL DEFAULT 'chain'); CREATE TABLE IF NOT EXISTS ledger_event_signatures (event_id INTEGER PRIMARY KEY, alg TEXT NOT NULL, kid TEXT NOT NULL, mldsa_pubkey_hex TEXT NOT NULL, mldsa_signature_hex TEXT NOT NULL, ed25519_dual_signature_hex TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (event_id) REFERENCES ledger_events(id)); CREATE TABLE IF NOT EXISTS transparency_leaves (id INTEGER PRIMARY KEY AUTOINCREMENT, event_id INTEGER NOT NULL UNIQUE, leaf_hash TEXT NOT NULL, data_hex TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (event_id) REFERENCES ledger_events(id)); CREATE TABLE IF NOT EXISTS transparency_checkpoints (id INTEGER PRIMARY KEY AUTOINCREMENT, size INTEGER NOT NULL, root TEXT NOT NULL, timestamp TEXT NOT NULL, signer_pubkey_hex TEXT NOT NULL, ml_dsa_pubkey_hex TEXT NOT NULL, alg TEXT NOT NULL, kid TEXT NOT NULL, sig_json TEXT NOT NULL, slhdsa_cosig_json TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS manuscript_artifacts (manuscript_id TEXT NOT NULL, name TEXT NOT NULL, sha256 TEXT NOT NULL, content BLOB NOT NULL, created_at TEXT NOT NULL, encoding TEXT NOT NULL DEFAULT '', kid TEXT NOT NULL DEFAULT '', plain_size INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (manuscript_id, name)); CREATE TABLE IF NOT EXISTS qec_runs (run_id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT 'qec_run', code_name TEXT NOT NULL DEFAULT '', d_kind TEXT NOT NULL DEFAULT '', shots INTEGER NOT NULL DEFAULT 0, logical_error_rate REAL, ci_low REAL, ci_high REAL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);"
     let _ = db.exec(ddl) catch {
         _ => { db.close(); lock.release(); fail LedgerError.SqlFailed { code: -4 } }
     }
@@ -131,6 +153,152 @@ pub fn Ledger.append_event(
         evidence_id: ev_id,
         merkle_leaf: leaf_hash,
     }
+}
+
+/// Append a schema-33 dual-signed (`Ed25519+ML-DSA-65`) canonical JSON event + Merkle leaf + `ledger_event_signatures` row.
+pub fn Ledger.append_event_dual_signed(
+    l: Ledger,
+    session_id: str,
+    tenant_id: str,
+    event_type: str,
+    payload_json: str,
+    kid: str,
+    ed_seed32: [u8],
+    mldsa_seed32: [u8]
+) -> DualSignedReceipt needs { kubona_sqlite.SqlSys, kubona_crypto.PqcSys } fails { LedgerError } {
+    let canon = kubona_canonical.canonicalize_json(payload_json) catch {
+        _ => fail LedgerError.CanonicalFailed
+    }
+    let ev_id = kubona_canonical.evidence_id(canon) catch {
+        _ => fail LedgerError.CanonicalFailed
+    }
+    let prev_raw = l.db.query_text("SELECT entry_hash FROM ledger_events WHERE entry_hash != '' ORDER BY id DESC LIMIT 1;") catch {
+        _ => ""
+    }
+    let prev_hash = if prev_raw.len() > 0 { prev_raw } else { ZERO_HASH.clone() }
+    let chain_material = "${prev_hash}|${tenant_id}|${session_id}|${event_type}|${canon}"
+    let entry_hash = std.enc.hex_str(std.crypto.sha256(chain_material))
+    let leaf_hash = merkle_leaf_hex(entry_hash)
+
+    let sig = kubona_crypto.dual_sign_domain("ledger_event", ed_seed32, mldsa_seed32, entry_hash) catch {
+        _ => fail LedgerError.CryptoFailed
+    }
+
+    let s_sid = sql_escape(session_id)
+    let s_tid = sql_escape(tenant_id)
+    let s_et = sql_escape(event_type)
+    let s_pay = sql_escape(canon)
+    let s_prev = sql_escape(prev_hash)
+    let s_eh = sql_escape(entry_hash)
+    let s_lh = sql_escape(leaf_hash)
+    let s_kid = sql_escape(kid)
+    let s_alg = sql_escape(sig.alg)
+
+    let sql_tx = "BEGIN IMMEDIATE; INSERT INTO ledger_events(session_id, tenant_id, event_type, payload, prev_hash, entry_hash, signer_pubkey_hex, signature_hex, hash_version, signature_domain) VALUES('${s_sid}','${s_tid}','${s_et}','${s_pay}','${s_prev}','${s_eh}','${sig.ed25519_pubkey_hex}','${sig.ed25519_signature_hex}',2,'chain'); INSERT INTO transparency_leaves(event_id, leaf_hash, data_hex, created_at) VALUES(last_insert_rowid(),'${s_lh}','${s_eh}',strftime('%Y-%m-%dT%H:%M:%SZ','now')); INSERT INTO ledger_event_signatures(event_id, alg, kid, mldsa_pubkey_hex, mldsa_signature_hex, ed25519_dual_signature_hex, created_at) VALUES((SELECT MAX(id) FROM ledger_events),'${s_alg}','${s_kid}','${sig.mldsa_pubkey_hex}','${sig.mldsa_signature_hex}','${sig.ed25519_signature_hex}',strftime('%Y-%m-%dT%H:%M:%SZ','now')); COMMIT;"
+    l.db.exec(sql_tx) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -10 },
+    }
+    DualSignedReceipt {
+        entry_hash,
+        prev_hash,
+        evidence_id: ev_id,
+        merkle_leaf: leaf_hash,
+        alg: sig.alg,
+        kid: kid.clone(),
+        ed25519_pubkey_hex: sig.ed25519_pubkey_hex,
+        mldsa_pubkey_hex: sig.mldsa_pubkey_hex,
+    }
+}
+
+/// Compute a live RFC 6962 / Kubona Merkle root over all `transparency_leaves`, dual-sign
+/// (`Ed25519+ML-DSA-65`), optionally attach a schema-35 `SLH-DSA-SHA2-128s` archival co-signature
+/// JSON payload, and persist into `transparency_checkpoints`.
+pub fn Ledger.create_signed_checkpoint(
+    l: Ledger,
+    kid: str,
+    ed_seed32: [u8],
+    mldsa_seed32: [u8],
+    slhdsa_cosig_json: str
+) -> CheckpointReceipt needs { kubona_sqlite.SqlSys, kubona_crypto.PqcSys } fails { LedgerError } {
+    let joined = l.db.query_text("SELECT COALESCE(GROUP_CONCAT(leaf_hash, ','), '') FROM (SELECT leaf_hash FROM transparency_leaves ORDER BY id ASC);") catch {
+        _ => ""
+    }
+    let leaves: Vec<[u8; 32]> = []
+    if joined.len() > 0 {
+        let b: [u8] = joined
+        let pos: u64 = 0
+        while pos < b.len() {
+            let end = pos
+            while end < b.len() && b[end] != ',' { end += 1 }
+            let sb = std.bytes.Bytes.with_capacity(end - pos)
+            sb.push_bytes(b[pos..end])
+            let hex_s = sb.to_str() ?? ""
+            if hex_s.len() == 64 {
+                match try std.enc.hex_decode_vec(hex_s) {
+                    .Ok(raw) => {
+                        if raw.len() == 32 {
+                            let arr: [u8; 32] = [0u8; 32]
+                            let k: u64 = 0
+                            while k < 32 { arr[k] = raw[k]; k += 1 }
+                            leaves.push(arr)
+                        }
+                    },
+                    .Err(_) => (),
+                }
+            }
+            pos = if end < b.len() { end + 1 } else { b.len() }
+        }
+    }
+    let size = leaves.len()
+    let root = merkle_root_from_leaves(leaves.view_of())
+    let transcript = "kubona-checkpoint-v1|${size}|${root}"
+    let sig = kubona_crypto.dual_sign_domain("transparency_checkpoint", ed_seed32, mldsa_seed32, transcript) catch {
+        _ => fail LedgerError.CryptoFailed
+    }
+    let sig_json = "{\"alg\":\"${sig.alg}\",\"ed25519_sig\":\"${sig.ed25519_signature_hex}\",\"mldsa_sig\":\"${sig.mldsa_signature_hex}\"}"
+    let sql = "INSERT INTO transparency_checkpoints(size, root, timestamp, signer_pubkey_hex, ml_dsa_pubkey_hex, alg, kid, sig_json, slhdsa_cosig_json, created_at) VALUES(${size},'${sql_escape(root)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'),'${sig.ed25519_pubkey_hex}','${sig.mldsa_pubkey_hex}','${sql_escape(sig.alg)}','${sql_escape(kid)}','${sql_escape(sig_json)}','${sql_escape(slhdsa_cosig_json)}',strftime('%Y-%m-%dT%H:%M:%SZ','now'));"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -11 },
+    }
+    CheckpointReceipt {
+        size,
+        root,
+        alg: sig.alg,
+        kid: kid.clone(),
+        has_slh_cosig: slhdsa_cosig_json.len() > 0,
+    }
+}
+
+/// Persist a schema-34 manuscript artifact (plaintext or hybrid `X25519+ML-KEM-768` envelope) in `manuscript_artifacts`.
+pub fn Ledger.store_manuscript_artifact(
+    l: Ledger,
+    manuscript_id: str,
+    name: str,
+    sha256_hex: str,
+    content_text: str,
+    encoding: str,
+    kid: str,
+    plain_size: u64
+) needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let sql = "INSERT OR REPLACE INTO manuscript_artifacts(manuscript_id, name, sha256, content, created_at, encoding, kid, plain_size) VALUES('${sql_escape(manuscript_id)}','${sql_escape(name)}','${sql_escape(sha256_hex)}',CAST('${sql_escape(content_text)}' AS BLOB),strftime('%Y-%m-%dT%H:%M:%SZ','now'),'${sql_escape(encoding)}','${sql_escape(kid)}',${plain_size});"
+    l.db.exec(sql) catch {
+        kubona_sqlite.SqlError.ExecFailed { code } => fail LedgerError.SqlFailed { code },
+        _ => fail LedgerError.SqlFailed { code: -12 },
+    }
+}
+
+/// List recent ledger events as a JSON array (read-only audit view).
+pub fn Ledger.list_events_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":' || id || ',\"session_id\":\"' || REPLACE(COALESCE(session_id,''),'\"','\\\"') || '\",\"tenant_id\":\"' || REPLACE(COALESCE(tenant_id,''),'\"','\\\"') || '\",\"event_type\":\"' || REPLACE(COALESCE(event_type,''),'\"','\\\"') || '\",\"entry_hash\":\"' || COALESCE(entry_hash,'') || '\"}' AS row_json FROM ledger_events ORDER BY id DESC LIMIT ${limit});"
+    l.db.query_text(q) catch { _ => "[]" }
+}
+
+/// List recent signed Merkle transparency checkpoints as a JSON array.
+pub fn Ledger.list_checkpoints_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } fails { LedgerError } {
+    let q = "SELECT COALESCE('[' || GROUP_CONCAT(row_json, ',') || ']', '[]') FROM (SELECT '{\"id\":' || id || ',\"size\":' || size || ',\"root\":\"' || root || '\",\"alg\":\"' || alg || '\",\"kid\":\"' || kid || '\",\"has_slh_cosig\":' || CASE WHEN LENGTH(COALESCE(slhdsa_cosig_json,'')) > 0 THEN 'true' ELSE 'false' END || ',\"timestamp\":\"' || timestamp || '\"}' AS row_json FROM transparency_checkpoints ORDER BY id DESC LIMIT ${limit});"
+    l.db.query_text(q) catch { _ => "[]" }
 }
 
 /// Insert a QEC run preserving schema-36/37 nullable semantics (exact Go `qec_runs` columns):

@@ -9,14 +9,14 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | OpenAPI paths | 314 | generated `platform/contracts/console-openapi.json` |
 | OpenAPI operations | 378 | method+path operations in the generated document |
 | Go packages | 62 | directories under `platform/core` containing `.go` files |
-| Go test functions | 1636 | top-level `func Test...` in `*_test.go` |
+| Go test functions | 1637 | top-level `func Test...` in `*_test.go` |
 | Python test files (tests/) | 317 | `test_*.py` under `platform/tests` |
 | Bridge test files | 11 | `test_*.py` under `platform/bridge` |
 | Console test files | 240 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
 | Console test cases | 1395 | `it(` / `test(` declarations in console test files |
 | Rust tests | 42 | `#[test]` attributes under `platform/crates` |
 | Blood packages | 25 | `*/package.blood` manifests under `platform/blood` |
-| Blood tests | 54 | top-level `test "..."` declarations under `platform/blood` |
+| Blood tests | 58 | top-level `test "..."` declarations under `platform/blood` |
 | MCP servers | 9 | reviewed `platform/contracts/mcp-catalog.json` |
 | MCP tools | 96 | reviewed `platform/contracts/mcp-catalog.json` |
 | Wiki pages | 215 | markdown files under `wiki/` |

@@ -8,6 +8,19 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let sock = std.sys.Env.var("KUBONA_BRIDGE_SOCKET") ?? "/tmp/kubona-bridge.sock"
         let token = std.sys.Env.var("KUBONA_BRIDGE_TOKEN") ?? ""
+
+        if std.sys.Env.arg(0) is .Some(a) && a == "--stream" {
+            let spec = std.sys.Env.var("KUBONA_STREAM_SPEC") ?? "{\"kind\":\"ibm_status\"}"
+            let events = kubona_bridge_client.stream_experiment(sock, token, "blood_stream_probe", spec) catch {
+                kubona_bridge_client.BridgeError.Unauthenticated => { say("UNAUTHENTICATED"); return 16u8 },
+                kubona_bridge_client.BridgeError.GrpcStatusError { status, message } => { say("GRPC_ERR status=${status} msg=${message}"); return 17u8 },
+                _ => { say("STREAM_CALL_FAILED"); return 1u8 },
+            }
+            say("stream_events=${events.len()}")
+            if events.len() == 0 { return 3u8 }
+            return 0u8
+        }
+
         let resp = kubona_bridge_client.compute_classical_anchor(sock, token, "H2", 0.735, "sto-3g") catch {
             kubona_bridge_client.BridgeError.Unauthenticated => { say("UNAUTHENTICATED"); return 16u8 },
             kubona_bridge_client.BridgeError.GrpcStatusError { status, message } => { say("GRPC_ERR status=${status} msg=${message}"); return 17u8 },

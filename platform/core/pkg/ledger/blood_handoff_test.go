@@ -298,3 +298,135 @@ func TestGoBloodSchema37BidirectionalHandoff(t *testing.T) {
 		t.Fatalf("Go failed to read Blood jobs row: status=%q err=%v", jobStatus, err)
 	}
 }
+
+// TestGoBloodSchema37CrossOpenSoak1000Plus1000 verifies the Phase 3 exit gate:
+// 1,000 Go ledger writes + 1,000 Blood ledger writes across Go -> Blood -> Go
+// handoffs on the exact same schema-37 SQLite DB with 0 integrity or FK failures.
+func TestGoBloodSchema37CrossOpenSoak1000Plus1000(t *testing.T) {
+	bin := os.Getenv("KUBONAD_BLOOD_BIN")
+	if bin == "" {
+		t.Skip("KUBONAD_BLOOD_BIN not set")
+	}
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "soak-2000-schema37.db")
+
+	// 1. Go writes 1,000 schema-37 events.
+	l1, err := OpenLedger(dbPath)
+	if err != nil {
+		t.Fatalf("Go OpenLedger soak start: %v", err)
+	}
+	for i := 0; i < 1000; i++ {
+		if err := l1.AppendEvent("sess-soak", "annotation", map[string]any{
+			"source": "go-soak",
+			"seq":    i,
+		}); err != nil {
+			_ = l1.Close()
+			t.Fatalf("Go AppendEvent #%d failed: %v", i, err)
+		}
+	}
+	if err := l1.Close(); err != nil {
+		t.Fatalf("Go Close soak phase 1: %v", err)
+	}
+
+	// 2. Start kubonad-blood on that exact DB and write 1,000 events via POST /api/events.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("pick ephemeral port: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	tok := "kbt_soak_2000_token_0123456789abcdef"
+	contractsDir, _ := filepath.Abs(filepath.Join("..", "..", "..", "contracts"))
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(),
+		fmt.Sprintf("KUBONA_BLOOD_DB=%s", dbPath),
+		fmt.Sprintf("KUBONA_BLOOD_PORT=%d", port),
+		fmt.Sprintf("KUBONA_API_TOKEN=%s", tok),
+		fmt.Sprintf("KUBONA_CONTRACTS_DIR=%s", contractsDir),
+	)
+	var outBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &outBuf
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start kubonad-blood soak: %v", err)
+	}
+	stopped := false
+	stopBlood := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			_ = cmd.Process.Kill()
+			<-done
+		}
+	}
+	defer stopBlood()
+
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
+	client := &http.Client{Timeout: 5 * time.Second}
+	ready := false
+	for i := 0; i < 50; i++ {
+		if resp, err := client.Get(baseURL + "/api/health"); err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatalf("kubonad-blood soak not ready; logs:\n%s", outBuf.String())
+	}
+
+	for i := 0; i < 1000; i++ {
+		body := fmt.Sprintf(`{"session_id":"sess-soak","tenant_id":"default","event_type":"annotation","payload_json":"{\"seq\":%d,\"source\":\"blood-soak\"}"}`, i)
+		req, err := http.NewRequest(http.MethodPost, baseURL+"/api/events", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("new req #%d: %v", i, err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+tok)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("Blood POST /api/events #%d failed: %v", i, err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("Blood POST /api/events #%d status=%d", i, resp.StatusCode)
+		}
+	}
+	stopBlood()
+
+	// 3. Go re-opens and verifies all 2,000 events, integrity, and foreign keys.
+	l2, err := OpenLedger(dbPath)
+	if err != nil {
+		t.Fatalf("Go OpenLedger soak verify: %v", err)
+	}
+	defer l2.Close()
+
+	var ic string
+	if err := l2.DB().QueryRow(`PRAGMA integrity_check`).Scan(&ic); err != nil || ic != "ok" {
+		t.Fatalf("PRAGMA integrity_check after 2000-event soak failed: err=%v ic=%q", err, ic)
+	}
+	fkRows, err := l2.DB().Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatalf("PRAGMA foreign_key_check failed: %v", err)
+	}
+	defer fkRows.Close()
+	if fkRows.Next() {
+		t.Fatalf("PRAGMA foreign_key_check reported violation after 2000-event soak")
+	}
+	var total int
+	if err := l2.DB().QueryRow(`SELECT COUNT(*) FROM ledger_events`).Scan(&total); err != nil || total != 2000 {
+		t.Fatalf("expected 2000 ledger_events (1000 Go + 1000 Blood), got %d (err=%v)", total, err)
+	}
+}

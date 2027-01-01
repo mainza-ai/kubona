@@ -1,6 +1,9 @@
 /// Kubona Auth & Threat-Analyzed Access Policy Engine (Phase 3):
-///   - RFC 9964 ML-DSA-65 JWS/JWT verification (fail-closed `alg == "ML-DSA-65"` check)
+///   - RFC 9964 ML-DSA-65 JWS/JWT verification + Legacy EdDSA (`Ed25519`) dual-verify
 ///   - Opaque owner-bound `kbt_` agent principal token parsing & constant-time SHA-256 verification
+///   - UCAN 1.0 DAG-CBOR envelope inspection + tenant-isolation / attenuation verification
+///   - Tenant-scoped RBAC policy matrix (`owner`, `admin`, `reviewer`, `researcher`, `viewer`)
+///   - Fail-closed OpenBao KV-v2 secret lease client
 ///   - Threat-analyzed HTTP boundary: public reads behind limiters, edge auth on writes
 namespace kubona_auth
 
@@ -11,11 +14,22 @@ pub enum AuthError {
     TokenExpired,
     TokenNotYetValid,
     Unauthorized,
+    TenantMismatch,
+    ScopeEscalation,
+    VaultUnconfigured,
+    VaultRequestFailed,
 }
 
 pub struct VerifiedJwt {
     pub alg: str,
     pub payload_json: str,
+}
+
+pub struct VerifiedUcanGrant {
+    pub envelope_sha256: str,
+    pub sig_len: u64,
+    pub tenant_id: str,
+    pub scope: str,
 }
 
 /// Constant-time byte slice comparison (prevents timing leaks on bearer/kbt_ token digests).
@@ -58,9 +72,34 @@ fn sub_str(s: str, start: u64, end: u64) -> str {
     out.to_str() ?? ""
 }
 
+fn enforce_time_claims(payload_str: str, now_unix: i64) fails { AuthError } {
+    if now_unix > 0 && payload_str.len() > 0 {
+        match try std.json.Value.parse(payload_str) {
+            .Ok(pdoc) => {
+                match try pdoc.get("exp") {
+                    .Ok(ev) => {
+                        if ev.as_i64() is .Some(exp_ts) && now_unix >= exp_ts {
+                            fail AuthError.TokenExpired
+                        }
+                    },
+                    .Err(_) => (),
+                }
+                match try pdoc.get("nbf") {
+                    .Ok(nv) => {
+                        if nv.as_i64() is .Some(nbf_ts) && now_unix < nbf_ts {
+                            fail AuthError.TokenNotYetValid
+                        }
+                    },
+                    .Err(_) => (),
+                }
+            },
+            .Err(_) => (),
+        }
+    }
+}
+
 /// Verify an RFC 9964 ML-DSA-65 compact JWS (`header.payload.sig`) against a raw 1,952-byte public key.
-/// Fail-closed: rejects `none`, `HS256`, `RS256`, malformed base64url, or invalid ML-DSA-65 signatures.
-/// When `now_unix > 0`, enforces optional `exp` and `nbf` claims if present in JSON payload.
+/// Fail-closed: rejects `none`, `HS256`, `RS256`, `EdDSA`, malformed base64url, or invalid ML-DSA-65 signatures.
 pub fn verify_rfc9964_mldsa65_jws(jws: str, raw_pk: [u8], now_unix: i64) -> VerifiedJwt
     needs { kubona_crypto.PqcSys }
     fails { AuthError } {
@@ -91,32 +130,155 @@ pub fn verify_rfc9964_mldsa65_jws(jws: str, raw_pk: [u8], now_unix: i64) -> Veri
     let pb = std.bytes.Bytes.with_capacity(pay_bytes.len())
     pb.push_bytes(pay_bytes.view_of())
     let payload_str = pb.to_str() ?? ""
+    enforce_time_claims(payload_str, now_unix)?
+    VerifiedJwt { alg, payload_json: payload_str }
+}
 
-    if now_unix > 0 && payload_str.len() > 0 {
-        match try std.json.Value.parse(payload_str) {
-            .Ok(pdoc) => {
-                match try pdoc.get("exp") {
-                    .Ok(ev) => {
-                        if ev.as_i64() is .Some(exp_ts) && now_unix >= exp_ts {
-                            fail AuthError.TokenExpired
-                        }
-                    },
-                    .Err(_) => (),
-                }
-                match try pdoc.get("nbf") {
-                    .Ok(nv) => {
-                        if nv.as_i64() is .Some(nbf_ts) && now_unix < nbf_ts {
-                            fail AuthError.TokenNotYetValid
-                        }
-                    },
-                    .Err(_) => (),
-                }
-            },
-            .Err(_) => (),
-        }
+/// Verify a legacy RFC 8037 `EdDSA` (`Ed25519`) compact JWS against a raw 32-byte Ed25519 public key via AWS-LC.
+/// Fail-closed: rejects any `alg != "EdDSA"`, invalid signature, or expired token.
+pub fn verify_eddsa_jws(jws: str, raw_ed_pk: [u8], now_unix: i64) -> VerifiedJwt
+    needs { kubona_crypto.PqcSys }
+    fails { AuthError } {
+    if raw_ed_pk.len() != 32 { fail AuthError.InvalidSignature }
+    let (d1, d2) = find_dots(jws) ?? fail AuthError.MalformedToken
+    let hdr_b64 = sub_str(jws, 0, d1)
+    let pay_b64 = sub_str(jws, d1 + 1, d2)
+    let sig_b64 = sub_str(jws, d2 + 1, jws.len())
+
+    let hdr_bytes = std.enc.base64_decode_vec(hdr_b64, .UrlNoPad) catch { _ => fail AuthError.MalformedToken }
+    let pay_bytes = std.enc.base64_decode_vec(pay_b64, .UrlNoPad) catch { _ => fail AuthError.MalformedToken }
+    let sig_bytes = std.enc.base64_decode_vec(sig_b64, .UrlNoPad) catch { _ => fail AuthError.MalformedToken }
+    if sig_bytes.len() != 64 { fail AuthError.InvalidSignature }
+
+    let hb = std.bytes.Bytes.with_capacity(hdr_bytes.len())
+    hb.push_bytes(hdr_bytes.view_of())
+    let hdr_str = hb.to_str() ?? fail AuthError.MalformedToken
+    let hdr_doc = std.json.Value.parse(hdr_str) catch { _ => fail AuthError.MalformedToken }
+    let alg = (hdr_doc.get("alg") catch { _ => fail AuthError.UnsupportedAlgorithm }).as_str() ?? ""
+    if alg != "EdDSA" {
+        fail AuthError.UnsupportedAlgorithm
     }
 
+    let jb: [u8] = jws
+    let signing_input = jb[0..d2]
+    if kubona_crypto.PqcSys.ed25519_verify(raw_ed_pk, signing_input, sig_bytes.view_of()) != 0 {
+        fail AuthError.InvalidSignature
+    }
+
+    let pb = std.bytes.Bytes.with_capacity(pay_bytes.len())
+    pb.push_bytes(pay_bytes.view_of())
+    let payload_str = pb.to_str() ?? ""
+    enforce_time_claims(payload_str, now_unix)?
     VerifiedJwt { alg, payload_json: payload_str }
+}
+
+/// Dual-verify OAuth JWT rollout: accepts ONLY `ML-DSA-65` (with 1,952-byte PK) or legacy `EdDSA`
+/// (with 32-byte PK) based on header `alg`, preventing cross-algorithm relabeling attacks.
+pub fn verify_dual_jws(
+    jws: str,
+    mldsa_pk: [u8],
+    ed25519_pk: [u8],
+    now_unix: i64
+) -> VerifiedJwt
+    needs { kubona_crypto.PqcSys }
+    fails { AuthError } {
+    let (d1, _) = find_dots(jws) ?? fail AuthError.MalformedToken
+    let hdr_b64 = sub_str(jws, 0, d1)
+    let hdr_bytes = std.enc.base64_decode_vec(hdr_b64, .UrlNoPad) catch { _ => fail AuthError.MalformedToken }
+    let hb = std.bytes.Bytes.with_capacity(hdr_bytes.len())
+    hb.push_bytes(hdr_bytes.view_of())
+    let hdr_str = hb.to_str() ?? fail AuthError.MalformedToken
+    let hdr_doc = std.json.Value.parse(hdr_str) catch { _ => fail AuthError.MalformedToken }
+    let alg = (hdr_doc.get("alg") catch { _ => fail AuthError.UnsupportedAlgorithm }).as_str() ?? ""
+    if alg == "ML-DSA-65" {
+        return verify_rfc9964_mldsa65_jws(jws, mldsa_pk, now_unix)?
+    }
+    if alg == "EdDSA" {
+        return verify_eddsa_jws(jws, ed25519_pk, now_unix)?
+    }
+    fail AuthError.UnsupportedAlgorithm
+}
+
+/// Verify a UCAN 1.0 DAG-CBOR grant envelope + tenant-isolation & scope-attenuation invariants
+/// (matching the formally proved `kubona_verify` UCAN model).
+pub fn verify_ucan_grant(
+    envelope_bytes: [u8],
+    grant_tenant: str,
+    target_tenant: str,
+    parent_scope: str,
+    child_scope: str,
+    expires_unix: i64,
+    now_unix: i64
+) -> VerifiedUcanGrant fails { AuthError } {
+    let meta = kubona_ucan.inspect_ucan_envelope(envelope_bytes) catch {
+        _ => fail AuthError.MalformedToken
+    }
+    if grant_tenant.len() == 0 || grant_tenant != target_tenant {
+        fail AuthError.TenantMismatch
+    }
+    if expires_unix > 0 && now_unix >= expires_unix {
+        fail AuthError.TokenExpired
+    }
+    // Attenuation monotonicity: child_scope cannot exceed parent_scope
+    let p_rank = scope_rank(parent_scope)
+    let c_rank = scope_rank(child_scope)
+    if p_rank == 0 || c_rank == 0 || c_rank > p_rank {
+        fail AuthError.ScopeEscalation
+    }
+    VerifiedUcanGrant {
+        envelope_sha256: meta.sha256_hex,
+        sig_len: meta.sig_len,
+        tenant_id: grant_tenant.clone(),
+        scope: child_scope.clone(),
+    }
+}
+
+fn scope_rank(s: str) -> u64 {
+    if s == "read" { return 1 }
+    if s == "run" { return 2 }
+    if s == "write" { return 3 }
+    if s == "admin" { return 4 }
+    0
+}
+
+/// Tenant-scoped RBAC policy check covering all 5 Kubona lab roles (`owner`, `admin`, `reviewer`, `researcher`, `viewer`).
+pub fn role_allows(role: str, action: str) -> bool {
+    if role == "owner" { return true }
+    if role == "admin" {
+        return action != "delete_tenant"
+    }
+    if role == "reviewer" {
+        return action == "read" || action == "review" || action == "sign_manuscript" || action == "approve_job"
+    }
+    if role == "researcher" {
+        return action == "read" || action == "run_experiment" || action == "write_event" || action == "compose_manuscript"
+    }
+    if role == "viewer" {
+        return action == "read"
+    }
+    false
+}
+
+/// Fail-closed OpenBao / Vault KV-v2 HTTP lease reader (`GET <addr>/v1/<mount>/data/<path>`).
+/// Returns raw secret `data.data` JSON or fails closed if unconfigured / non-200.
+pub fn fetch_openbao_kv2_secret(addr: str, vault_token: str, mount: str, path: str) -> str
+    needs { http.Client }
+    fails { AuthError } {
+    if addr.len() == 0 || vault_token.len() == 0 || mount.len() == 0 || path.len() == 0 {
+        fail AuthError.VaultUnconfigured
+    }
+    let url = "${addr}/v1/${mount}/data/${path}"
+    let req = http.ClientRequest.get(url)
+        .with_header("x-vault-token", vault_token) catch { _ => fail AuthError.VaultRequestFailed }
+    let resp = http.Client.execute(req) catch { _ => fail AuthError.VaultRequestFailed }
+    if resp.status != 200 {
+        fail AuthError.VaultRequestFailed
+    }
+    let raw = resp.text() catch { _ => fail AuthError.VaultRequestFailed }
+    let doc = std.json.Value.parse(raw) catch { _ => fail AuthError.VaultRequestFailed }
+    let outer = doc.get("data") catch { _ => fail AuthError.VaultRequestFailed }
+    let inner = outer.get("data") catch { _ => fail AuthError.VaultRequestFailed }
+    std.json.encode(inner)
 }
 
 /// Validate an opaque owner-bound `kbt_` agent principal bearer token against an expected SHA-256 hex digest.
