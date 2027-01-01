@@ -5,6 +5,7 @@ import {
   fetchBloodShaderWgsl,
   fetchBloodVisualScene,
   hasWebGpuSupport,
+  probeBloodVisualCapability,
   renderBloodPublicationChart,
   renderBloodShaderPng,
 } from './blood-visual';
@@ -131,5 +132,24 @@ describe('blood-visual client (VIS-05)', () => {
     expect(chart.pngSha256).toBe('deadbeef0011');
     expect(chart.dims).toBe('1040x620');
     expect(chart.blob.size).toBe(4);
+  });
+
+  it('probes /api/capabilities for blood_visual support and caches cleanly without Go-E2E 404s', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'kubonad-blood', blood_visual: true }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'kubonad-go' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(new Response('err', { status: 500 }))
+      .mockRejectedValueOnce(new Error('offline'));
+
+    expect(await probeBloodVisualCapability('http://blood-test.local')).toBe(true);
+    // Cached hit does not re-fetch
+    expect(await probeBloodVisualCapability('http://blood-test.local')).toBe(true);
+    expect(await probeBloodVisualCapability('http://go-test.local')).toBe(false);
+    expect(await probeBloodVisualCapability('http://err-test.local')).toBe(false);
+    expect(await probeBloodVisualCapability('http://offline-test.local')).toBe(false);
   });
 });
