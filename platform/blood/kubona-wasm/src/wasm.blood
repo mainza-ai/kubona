@@ -1,0 +1,69 @@
+/// C-ABI / Wasm32 exports for in-browser Kubona Observatory Console acceleration.
+namespace kubona_wasm
+
+fn bytes_to_str_copy(b: [u8]) -> Option<str> {
+    let buf = std.bytes.Bytes.with_capacity(b.len())
+    buf.push_bytes(b)
+    match try buf.to_str() {
+        .Ok(s) => .Some(s),
+        .Err(_) => .None,
+    }
+}
+
+fn flat_to_vec3(flat: [f64]) -> Option<Vec<kubona_bioalign_core.Vec3>> {
+    if flat.len() == 0 || (flat.len() % 3) != 0 { return .None }
+    let out: Vec<kubona_bioalign_core.Vec3> = []
+    let i: u64 = 0
+    while i < flat.len() {
+        out.push(kubona_bioalign_core.vec3(flat[i], flat[i + 1], flat[i + 2]))
+        i += 3
+    }
+    .Some(move out)
+}
+
+/// Analyze OpenQASM 2/3 in browser Wasm32 memory and return native QIR total gate count (`-1` on error).
+@export("kubona_wasm_qir_gate_count")
+pub fn wasm_qir_gate_count(qasm: [u8]) -> i64 {
+    let s = bytes_to_str_copy(qasm) ?? return -1
+    let c = kubona_qir_core.parse(s) catch { _ => return -1 }
+    let n = kubona_qir_core.transpile_to_native(c) catch { _ => return -1 }
+    kubona_qir_core.analyze_circuit(n).total_gates.to_i64()
+}
+
+/// Analyze OpenQASM 2/3 in browser Wasm32 memory and return native QIR gate depth (`-1` on error).
+@export("kubona_wasm_qir_depth")
+pub fn wasm_qir_depth(qasm: [u8]) -> i64 {
+    let s = bytes_to_str_copy(qasm) ?? return -1
+    let c = kubona_qir_core.parse(s) catch { _ => return -1 }
+    let n = kubona_qir_core.transpile_to_native(c) catch { _ => return -1 }
+    kubona_qir_core.analyze_circuit(n).gate_depth.to_i64()
+}
+
+/// Compute BioAlign v2 rigid TM-score directly from interleaved Float64Arrays (`[x0,y0,z0,...]`).
+/// Returns `-1.0` on invalid input length.
+@export("kubona_wasm_bioalign_tm")
+pub fn wasm_bioalign_tm(q_xyz: [f64], t_xyz: [f64]) -> f64 {
+    let q = flat_to_vec3(q_xyz) ?? return -1.0
+    let t = flat_to_vec3(t_xyz) ?? return -1.0
+    let res = kubona_bioalign_core.align_rigid(q.view_of(), t.view_of(), 8, 8, -0.4, 4, 0, 0)
+    res.tm_score_query
+}
+
+/// Validate strict canonical JSON & compute `evidence_id` byte length (`67` = valid `ev_<64hex>`, `-1` = refused).
+@export("kubona_wasm_evidence_check")
+pub fn wasm_evidence_check(json_bytes: [u8]) -> i64 {
+    let s = bytes_to_str_copy(json_bytes) ?? return -1
+    let ev = kubona_canonical.evidence_id(s) catch { _ => return -1 }
+    ev.len().to_i64()
+}
+
+/// Check IFC confidentiality lattice flow (`1` = allowed, `0` = denied) between public and restricted labels.
+@export("kubona_wasm_ifc_public_to_restricted")
+pub fn wasm_ifc_public_to_restricted() -> u32 {
+    let pub_lbl = kubona_ifc_core.ConfidentialityLabel.public("lab")
+    let res_lbl = kubona_ifc_core.ConfidentialityLabel.restricted(
+        "lab",
+        kubona_ifc_core.PrincipalSet.from_slice(["alice"])
+    )
+    if pub_lbl.can_flow_to(res_lbl) && !res_lbl.can_flow_to(pub_lbl) { 1u32 } else { 0u32 }
+}

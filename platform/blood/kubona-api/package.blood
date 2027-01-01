@@ -24,5 +24,6 @@ Package {
         Dep { name: "kubona_ifc_core" },
         Dep { name: "kubona_qir_core" },
         Dep { name: "kubona_bioalign_core" },
+        Dep { name: "kubona_analytics" },
     ]
 }

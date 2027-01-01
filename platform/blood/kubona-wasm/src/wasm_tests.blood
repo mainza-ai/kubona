@@ -1,0 +1,26 @@
+namespace kubona_wasm
+
+test "Wasm32 browser exports verify QIR, BioAlign v2 TM-score, canonical JSON, and IFC" {
+    let qasm: [u8] = "OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];"
+    assert wasm_qir_gate_count(qasm) == 2
+    assert wasm_qir_depth(qasm) == 2
+
+    let bad_qasm: [u8] = "NOT VALID QASM"
+    assert wasm_qir_gate_count(bad_qasm) == -1
+
+    let helix: [f64] = [
+        0.0, 0.0, 0.0,
+        3.8, 0.0, 0.0,
+        5.2, 3.5, 0.4,
+        2.0, 5.1, 1.8,
+        0.1, 2.3, 3.2,
+        3.7, 1.1, 4.1,
+    ]
+    let tm = wasm_bioalign_tm(helix, helix)
+    assert tm > 0.99
+
+    let good_json: [u8] = "{\"b\":2,\"a\":1}"
+    assert wasm_evidence_check(good_json) == 67
+
+    assert wasm_ifc_public_to_restricted() == 1u32
+}

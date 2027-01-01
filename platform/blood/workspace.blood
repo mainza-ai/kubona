@@ -24,6 +24,8 @@ Workspace {
         "kubona-bioalign-core",
         "kubona-bioalign-cli",
         "kubona-verify",
+        "kubona-analytics",
+        "kubona-wasm",
         "kubona-mcp",
         "kubona-tui",
         "kubona-api",

@@ -66,7 +66,11 @@ Live workspace package and test counts are tracked automatically in `docs/repo-c
   `kubona-auth`, `kubona-bridge-client`/`kubona-bridge-cli` (`0600` UDS HTTP/2 gRPC to
   Python `platform/bridge/server.py`), and `kubona-api` (`kubonad-blood` HTTP/SSE daemon +
   hardened multi-arch container + `compose.blood.yml` overlay).
-- **Phase 5 (Cutover & Go retirement — queued):** Full OpenAPI/Console shadow parity across
-  all operations, 14-day green soak, atomic single-writer daemon swap with `< 5 s` rollback
-  to Go `kubonad` on the unchanged schema-37 DB, plus Console Wasm32 and Arrow/Parquet
-  analytics.
+- **Phase 5 (Cutover drill & Blood-native scientific differentiators):** Dual-rail shadow
+  replay + timed atomic cutover (`0.17 s` Go→Blood) and instant rollback (`0.16 s` Blood→Go)
+  on a shared schema-37 DB (`scripts/blood-shadow-diff.py`), pure-Blood Apache Parquet
+  columnar export preserving schema-36/37 `NULL` QEC metrics + deterministic Mermaid SVG 1.1
+  provenance DAGs + bounded Lua 5.1 scientific post-processing (`kubona-analytics`), and
+  Wasm32 browser compute module (`kubona-wasm` → `kubona_compute.wasm`). Remaining production
+  cutover gates: full 378-operation OpenAPI/Console parity soak and 14-day green CI before
+  Go/Rust retirement.

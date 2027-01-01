@@ -33,7 +33,8 @@ RUN BLOOD="$(KUBONA_BLOOD_HOME=/opt/blood /src/scripts/install-blood.sh --print-
     && "$BLOOD" build kubona_qir_cli.main --release -o /out/kubona-qir-core \
     && "$BLOOD" build kubona_bioalign_cli.main --release -o /out/kubona-bioalign-core \
     && "$BLOOD" build kubona_mcp.main --release -o /out/kubona-mcp \
-    && "$BLOOD" build kubona_tui.main --release -o /out/kubona-tui
+    && "$BLOOD" build kubona_tui.main --release -o /out/kubona-tui \
+    && "$BLOOD" build kubona_wasm --target wasm32-unknown-unknown --emit cdylib --release -o /out/kubona_compute.wasm
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
@@ -50,6 +51,7 @@ COPY --from=builder /out/kubona-bioalign-core /usr/local/bin/kubona-bioalign-cor
 COPY --from=builder /out/kubona-mcp /usr/local/bin/kubona-mcp
 COPY --from=builder /out/kubona-tui /usr/local/bin/kubona-tui
 COPY --from=builder /src/platform/contracts /contracts
+COPY --from=builder /out/kubona_compute.wasm /contracts/kubona_compute.wasm
 
 RUN mkdir -p /home/kubona/.kubona /run/kubona \
     && chown -R kubona:kubona /home/kubona/.kubona /run/kubona

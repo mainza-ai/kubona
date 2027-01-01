@@ -23,7 +23,7 @@ docker compose --env-file .env \
   -f platform/docker/compose.blood.yml up --build -d kubonad-blood bridge
 ```
 
-## Workspace Packages (21 Packages)
+## Workspace Packages (23 Packages)
 
 | Package | Phase | Role | Capabilities / FFI |
 | :--- | :---: | :--- | :--- |
@@ -45,9 +45,11 @@ docker compose --env-file .env \
 | `kubona-bioalign-core` | 1 | Pure Blood BioAlign v2 structural alignment library (`caps: []`, Kabsch, lDDT-Cα, Dali S, 2M CP, hinge DP, motif, 3Di) | Pure Blood (`caps: []`) |
 | `kubona-bioalign-cli` | 1 | Standalone drop-in CLI for `KUBONA_BIOALIGN_BIN` (343 KB release binary, 25/25 `test_bioalign.py` parity in 0.48 s) | `.Env`, `.Stdio` |
 | `kubona-verify` | 1 | Exhaustive `pkg/verify` formal proofs (`Q-59` budget hold & ceiling, keyring irreversibility) + `SimDisk`/`SimFs` power-loss crash-consistency property tests | Test-only (`caps: []`) |
+| `kubona-analytics` | 5 | Pure-Blood Apache Parquet (`pkg/parquet`, preserving schema-36/37 NULL QEC metrics), deterministic Mermaid SVG 1.1 / ASCII provenance DAGs (`pkg/mermaid`), and step/memory-bounded Lua 5.1 post-processing sandbox (`pkg/lua`) | Pure Blood (`caps: []`) |
+| `kubona-wasm` | 5 | Wasm32 (`wasm32-unknown-unknown --emit cdylib`) browser compute module exporting QIR, BioAlign v2 TM-score, canonical JSON, and IFC checks (`kubona_compute.wasm`) | Pure Blood (`caps: []`, `ffi: kubona_wasm_*`) |
 | `kubona-mcp` | 2 | Native Blood MCP stdio JSON-RPC gateway (`pkg/mcp`) exposing 4 schema-validated tools (`kubona_evidence_id`, `kubona_ifc_can_flow`, `kubona_qir_analyze`, `kubona_pqc_tls_status`) | `.Env`, `.Fs`, `.Random`, `.Stdio`, AWS-LC FFI |
 | `kubona-tui` | 2 | `< 3 MB` HPC SSH Flight Recorder (`pkg/tui`) with interactive panels, `--snapshot` headless CI mode, and live PQC `0x11EC` probe | `.Env`, `.Fs`, `.Random`, `.Stdio`, `.Tty`, AWS-LC FFI |
-| `kubona-api` | 4 | **`kubonad-blood`** native HTTP/SSE control-plane daemon (`pkg/http`, ~3.5 MB release binary, 16 routes) serving `/api/health`, `/api/ready`, `/api/integrity`, `/api/crypto/policy` (CycloneDX 1.7 CBOM), `/api/events/stream` (SSE), `/api/ifc/check`, `/api/events`, `/api/jobs`, `/api/qir/lower`, `/api/bio/tokenize`, `/api/bio/align`, `/api/quantum/anchor` (UDS PySCF bridge), `/api/qec/runs`, `/api/llm/chemistry-problem` (OpenCode Go), and `/api/research/run` (end-to-end autonomous scientific discovery loop) | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
+| `kubona-api` | 4–5 | **`kubonad-blood`** native HTTP/SSE control-plane daemon (`pkg/http`, 26 routes) serving health/ready/integrity, CycloneDX 1.7 CBOM policy, MCP capabilities, SSE stream, IFC, events, sessions, jobs, loops, QIR, BioAlign v2, UDS PySCF anchor & experiment dispatch, zero-spend IBM status, nullable QEC runs, OpenCode Go LLM, autonomous `/api/research/run`, Apache Parquet export (`/api/analytics/parquet`), Mermaid SVG provenance (`/api/provenance/diagram`), and bounded Lua 5.1 scripts (`/api/scripts/eval`) | `.Clock`, `.Env`, `.Fs`, `.Net`, `.Process`, `.Random`, `.Scheduler`, `.Stdio`, `.Tty`, FFI |
 
 ## Engineering Bar
 

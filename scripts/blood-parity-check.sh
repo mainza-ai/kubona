@@ -222,6 +222,43 @@ assert st == 200 and d["gate_depth"] == 2, d
 st, d = call("GET", "/api/integrity")
 assert st == 200 and d["sqlite_ok"] and d["event_count"] == 1, d
 
+# Phase 5 endpoints: Apache Parquet export, deterministic Mermaid SVG, bounded Lua 5.1 sandbox
+def call_raw(method, path, body=None, auth=False):
+    h = {"Content-Type": "application/json"}
+    if auth: h["Authorization"] = f"Bearer {TOK}"
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(BASE + path, data=data, headers=h, method=method)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.status, r.headers.get("Content-Type", ""), r.read()
+
+pst, pct, pq = call_raw("POST", "/api/analytics/parquet", {
+    "rows": [
+        {"run_id": "proof_1", "code_name": "surface_d3", "kind": "distance_proof", "shots": 0, "has_ler": False, "logical_error_rate": 0.0},
+        {"run_id": "mem_1", "code_name": "surface_d3", "kind": "qec_memory", "shots": 10000, "has_ler": True, "logical_error_rate": 0.0025},
+    ]
+}, auth=True)
+assert pst == 200 and "parquet" in pct and pq[:4] == b"PAR1" and pq[-4:] == b"PAR1", (pst, pct, len(pq))
+print(f"  /api/analytics/parquet bytes={len(pq)} magic=PAR1 (NULL QEC proof preserved)")
+
+sst, sct, svg = call_raw("POST", "/api/provenance/diagram", {
+    "session_id": "sess-e2e", "molecule": "H2", "fci_ha": -1.137306,
+    "evidence_id": "ev_c9b8cf02", "verdict": "supported", "format": "svg", "dark": False
+}, auth=False)
+assert sst == 200 and "image/svg+xml" in sct and b"<svg" in svg, (sst, sct, len(svg))
+print(f"  /api/provenance/diagram bytes={len(svg)} ct={sct}")
+
+st, d = call("POST", "/api/scripts/eval", {
+    "script": "return (fci_ha - rhf_ha) * HA_TO_KCAL",
+    "fci_ha": -1.137306, "rhf_ha": -1.116999, "max_steps": 10000
+}, auth=True)
+assert st == 200 and d["is_number"] and -12.8 < d["number_value"] < -12.7, d
+st_dos, d_dos = call("POST", "/api/scripts/eval", {
+    "script": "pcall(function() while true do end end); return 1",
+    "fci_ha": 0.0, "rhf_ha": 0.0, "max_steps": 2000
+}, auth=True)
+assert st_dos == 422 and d_dos["error"] == "lua_step_or_memory_limit_exceeded", (st_dos, d_dos)
+print(f"  /api/scripts/eval corr_kcal={d['number_value']:.3f} kcal/mol | infinite-loop DoS refused (422)")
+
 if run_llm == 1:
     # Full autonomous scientific discovery cycle:
     # kubonad-blood -> OpenCode Go (deepseek-v4.1-flash) -> kubona.chemistry.problem/v1 ->

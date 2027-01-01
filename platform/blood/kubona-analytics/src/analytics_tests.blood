@@ -1,0 +1,65 @@
+namespace kubona_analytics
+
+test "Apache Parquet export preserves schema-36/37 NULL QEC metrics and validates roundtrip stats" {
+    let rows: Vec<QecExportRow> = [
+        QecExportRow {
+            run_id: "qec_proof_1",
+            code_name: "surface_d3",
+            kind: "distance_proof",
+            shots: 0,
+            has_ler: false,
+            logical_error_rate: 0.0,
+        },
+        QecExportRow {
+            run_id: "qec_mem_1",
+            code_name: "surface_d3",
+            kind: "qec_memory",
+            shots: 10000,
+            has_ler: true,
+            logical_error_rate: 0.0025,
+        },
+        QecExportRow {
+            run_id: "qec_mem_2",
+            code_name: "surface_d5",
+            kind: "qec_memory",
+            shots: 10000,
+            has_ler: true,
+            logical_error_rate: 0.0004,
+        },
+    ]
+    let bytes = export_qec_runs_parquet(rows.view_of()) catch { _ => { assert false; return } }
+    // Must start and end with Apache Parquet PAR1 magic
+    assert bytes.len() > 16
+    assert bytes[0] == 'P' && bytes[1] == 'A' && bytes[2] == 'R' && bytes[3] == '1'
+    let n = bytes.len()
+    assert bytes[n - 4] == 'P' && bytes[n - 3] == 'A' && bytes[n - 2] == 'R' && bytes[n - 1] == '1'
+
+    let summary = inspect_parquet_summary(bytes.view_of()) catch { _ => { assert false; return } }
+    assert summary.num_rows == 3
+    assert summary.num_columns == 5
+    assert summary.ler_non_null == 2
+    assert summary.ler_nulls == 1
+}
+
+test "Mermaid provenance DAG renders deterministic SVG 1.1 and HPC monospace diagram" {
+    let svg = render_provenance_svg("sess-1", "H2", -1.137306, "ev_abc123", "supported", false) catch {
+        _ => { assert false; return }
+    }
+    assert svg.contains("<svg") && svg.contains("PySCF UDS") && svg.contains("ev_abc123")
+
+    let txt = render_provenance_text("sess-1", "H2", -1.137306, "ev_abc123", "supported") catch {
+        _ => { assert false; return }
+    }
+    assert txt.contains("H2") && txt.contains("supported")
+}
+
+test "Bounded Lua 5.1 sandbox computes correlation energy in kcal/mol and aborts infinite loops" {
+    let res = eval_scientific_lua("return (fci_ha - rhf_ha) * HA_TO_KCAL", -1.137306, -1.116999, 10_000) catch {
+        _ => { assert false; return }
+    }
+    assert res.is_number && res.number_value < -12.7 && res.number_value > -12.8
+
+    // Infinite loop wrapped in pcall must still fail closed with LuaLimitExceeded
+    let dos = try eval_scientific_lua("pcall(function() while true do end end); return 1", 0.0, 0.0, 2_000)
+    assert dos is .Err(.LuaLimitExceeded)
+}

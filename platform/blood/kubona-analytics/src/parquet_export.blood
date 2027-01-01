@@ -1,0 +1,91 @@
+/// Apache Parquet columnar exporter for Kubona QEC & chemistry campaigns (`pkg/parquet`).
+/// Preserves Kubona's schema-36/37 NULL invariant: non-shot proofs emit genuine Parquet NULLs
+/// (`OPTIONAL` definition level 0), never fabricated 0.0 values.
+namespace kubona_analytics
+
+pub struct QecExportRow {
+    pub run_id: str,
+    pub code_name: str,
+    pub kind: str,
+    pub shots: i64,
+    pub has_ler: bool,
+    pub logical_error_rate: f64,
+}
+
+pub struct ParquetSummary {
+    pub num_rows: u64,
+    pub num_columns: u64,
+    pub ler_non_null: u64,
+    pub ler_nulls: u64,
+    pub byte_len: u64,
+}
+
+pub enum AnalyticsError {
+    ParquetWriteFailed,
+    ParquetReadFailed,
+    DiagramFailed,
+    LuaCompileFailed { message: str },
+    LuaLimitExceeded,
+    LuaRuntimeFailed { message: str },
+}
+
+/// Export QEC runs to a Zstd-compressed, CRC32-checked Apache Parquet (`PAR1`) byte buffer.
+pub fn export_qec_runs_parquet(rows: [QecExportRow]) -> Vec<u8> fails { AnalyticsError } {
+    let schema: Vec<parquet.Field> = [
+        parquet.Field { name: "run_id", column_type: .String },
+        parquet.Field { name: "code_name", column_type: .String },
+        parquet.Field { name: "kind", column_type: .String },
+        parquet.Field { name: "shots", column_type: .Int64 },
+        parquet.Field { name: "logical_error_rate", column_type: .Double, nullable: true },
+    ]
+    let opts = parquet.Writer.Options { codec: .Zstd, page_crc: true }
+    let w = parquet.Writer.new(schema, opts) catch { _ => fail AnalyticsError.ParquetWriteFailed }
+    let _ = w.push_metadata("kubona.producer", .Some("kubonad-blood")) catch { _ => fail AnalyticsError.ParquetWriteFailed }
+    let _ = w.push_metadata("kubona.schema_version", .Some("37")) catch { _ => fail AnalyticsError.ParquetWriteFailed }
+
+    let out: Vec<u8> = []
+    if rows.len() > 0 {
+        let ids: Vec<str> = []
+        let codes: Vec<str> = []
+        let kinds: Vec<str> = []
+        let shots: Vec<i64> = []
+        let lers: Vec<f64> = []
+        let ler_valid: Vec<bool> = []
+
+        let i: u64 = 0
+        while i < rows.len() {
+            ids.push(rows[i].run_id.clone())
+            codes.push(rows[i].code_name.clone())
+            kinds.push(rows[i].kind.clone())
+            shots.push(rows[i].shots)
+            lers.push(if rows[i].has_ler { rows[i].logical_error_rate } else { 0.0 })
+            ler_valid.push(rows[i].has_ler)
+            i += 1
+        }
+
+        let cols: Vec<parquet.Column> = [
+            parquet.Column { values: .String(move ids) },
+            parquet.Column { values: .String(move codes) },
+            parquet.Column { values: .String(move kinds) },
+            parquet.Column { values: .Int64(move shots) },
+            parquet.Column { values: .Double(move lers), valid: .Some(move ler_valid) },
+        ]
+        w.write_row_group(cols, mut out) catch { _ => fail AnalyticsError.ParquetWriteFailed }
+    }
+    w.finish(mut out) catch { _ => fail AnalyticsError.ParquetWriteFailed }
+    out
+}
+
+/// Inspect a Parquet byte buffer using pure-Blood `pkg/parquet` reader (validates `PAR1` + footer + NULL counts).
+pub fn inspect_parquet_summary(bytes: [u8]) -> ParquetSummary fails { AnalyticsError } {
+    let meta = parquet.read_metadata_slice(bytes) catch { _ => fail AnalyticsError.ParquetReadFailed }
+    let ler_col = parquet.find_column(meta, "logical_error_rate") catch { _ => fail AnalyticsError.ParquetReadFailed }
+    let st = parquet.stats_column_slice(bytes, meta, ler_col) catch { _ => fail AnalyticsError.ParquetReadFailed }
+    ParquetSummary {
+        num_rows: meta.num_rows.to_u64(),
+        num_columns: meta.leaves.len(),
+        ler_non_null: st.count,
+        ler_nulls: st.nulls,
+        byte_len: bytes.len(),
+    }
+}

@@ -1,0 +1,59 @@
+/// Deterministic CPU-only Mermaid provenance DAG rendering (`pkg/mermaid`, `caps: []`).
+/// Produces publication-ready SVG 1.1 and HPC monospace box-drawing diagrams with zero browser dependency.
+namespace kubona_analytics
+
+fn clean_label(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '"' || c == '\n' || c == '\r' || c == '[' || c == ']' {
+            out.push_byte(' ')
+        } else {
+            out.push_byte(c)
+        }
+        i += 1
+    }
+    out.to_str() ?? ""
+}
+
+pub fn provenance_mermaid_source(
+    session_id: str,
+    molecule: str,
+    fci_ha: f64,
+    evidence_id: str,
+    verdict: str
+) -> str {
+    let sid = clean_label(session_id)
+    let mol = clean_label(molecule)
+    let ev = clean_label(evidence_id)
+    let vd = clean_label(verdict)
+    "flowchart LR\n  S[\"Session ${sid}\"] --> P[\"Proposal: ${mol}\"]\n  P --> B[\"PySCF UDS FCI=${fci_ha} Ha\"]\n  B --> V[\"Verdict: ${vd}\"]\n  V --> L[\"Merkle Ledger ${ev}\"]\n"
+}
+
+/// Render a standalone SVG 1.1 provenance diagram (light publication theme by default).
+pub fn render_provenance_svg(
+    session_id: str,
+    molecule: str,
+    fci_ha: f64,
+    evidence_id: str,
+    verdict: str,
+    dark: bool
+) -> str fails { AnalyticsError } {
+    let src = provenance_mermaid_source(session_id, molecule, fci_ha, evidence_id, verdict)
+    let style = if dark { mermaid.Style.dark() } else { mermaid.Style.light() }
+    mermaid.render_svg(src, style) catch { _ => fail AnalyticsError.DiagramFailed }
+}
+
+/// Render a bounded Unicode monospace provenance diagram for SSH/HPC terminals.
+pub fn render_provenance_text(
+    session_id: str,
+    molecule: str,
+    fci_ha: f64,
+    evidence_id: str,
+    verdict: str
+) -> str fails { AnalyticsError } {
+    let src = provenance_mermaid_source(session_id, molecule, fci_ha, evidence_id, verdict)
+    mermaid.render_text(src, mermaid.TextOptions {}) catch { _ => fail AnalyticsError.DiagramFailed }
+}

@@ -1,0 +1,15 @@
+/// Kubona Phase 5 Wasm32 Browser Compute Module (`--target wasm32-unknown-unknown --emit cdylib`).
+/// Exports pure-Blood (`caps: []`) QIR analysis, BioAlign v2 rigid TM-score, IFC checks,
+/// and canonical JSON evidence validation for sub-millisecond in-browser Observatory Console execution.
+Package {
+    name: "kubona_wasm"
+    src: "src"
+    caps: []
+    ffi: Ffi { symbols: ["kubona_wasm_*"] }
+    deps: [
+        Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_ifc_core" },
+        Dep { name: "kubona_qir_core" },
+        Dep { name: "kubona_bioalign_core" },
+    ]
+}

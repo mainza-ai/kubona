@@ -1,0 +1,79 @@
+/// Strictly bounded pure-Blood Lua 5.1 sandbox (`pkg/lua`, `caps: []`) for deterministic
+/// scientific post-processing (unit conversions, derived metrics, custom scoring).
+/// Zero host I/O (`io`/`os`/`debug` absent); `ErrorKind.Limit` is uncatchable even inside `pcall`.
+namespace kubona_analytics
+
+pub struct LuaEvalResult {
+    pub value_str: str,
+    pub is_number: bool,
+    pub number_value: f64,
+    pub stdout_lines: Vec<str>,
+}
+
+const MAX_ALLOWED_STEPS: u64 = 50_000
+const MAX_ALLOWED_MEMORY: u64 = 262_144
+
+pub fn eval_scientific_lua(
+    script: str,
+    fci_ha: f64,
+    rhf_ha: f64,
+    requested_max_steps: u64
+) -> LuaEvalResult fails { AnalyticsError } {
+    let steps = if requested_max_steps == 0 || requested_max_steps > MAX_ALLOWED_STEPS {
+        MAX_ALLOWED_STEPS
+    } else {
+        requested_max_steps
+    }
+    let lim = lua.Limits {
+        max_steps: steps,
+        max_mem_bytes: MAX_ALLOWED_MEMORY,
+    }
+    let chunk = lua.compile(script, lim) catch {
+        e => fail AnalyticsError.LuaCompileFailed { message: e.message }
+    }
+    let vm = lua.Vm.new() catch {
+        e => fail AnalyticsError.LuaRuntimeFailed { message: e.message }
+    }
+    vm.set_limits(lim)
+    let _ = vm.set_global("fci_ha", .Num(fci_ha)) catch { _ => () }
+    let _ = vm.set_global("rhf_ha", .Num(rhf_ha)) catch { _ => () }
+    let _ = vm.set_global("HA_TO_KCAL", .Num(627.509474)) catch { _ => () }
+    let _ = vm.set_global("HA_TO_EV", .Num(27.211386)) catch { _ => () }
+
+    let val = vm.run(chunk) catch {
+        e => {
+            if e.kind is .Limit { fail AnalyticsError.LuaLimitExceeded }
+            fail AnalyticsError.LuaRuntimeFailed { message: e.message }
+        }
+    }
+    let lines = vm.take_output()
+    match val {
+        .Num(x) => LuaEvalResult {
+            value_str: "${x}",
+            is_number: true,
+            number_value: x,
+            stdout_lines: move lines,
+        },
+        .Bool(b) => LuaEvalResult {
+            value_str: if b { "true" } else { "false" },
+            is_number: false,
+            number_value: 0.0,
+            stdout_lines: move lines,
+        },
+        .Nil => LuaEvalResult {
+            value_str: "nil",
+            is_number: false,
+            number_value: 0.0,
+            stdout_lines: move lines,
+        },
+        _ => {
+            let s = val.to_str() ?? ""
+            LuaEvalResult {
+                value_str: s,
+                is_number: false,
+                number_value: 0.0,
+                stdout_lines: move lines,
+            }
+        },
+    }
+}
