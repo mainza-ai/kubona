@@ -35,13 +35,10 @@ import { CopilotDrawer } from '@/components/CopilotDrawer';
 import { CommandDock } from '@/components/shell/CommandDock';
 import { useCopilotChat } from '@/domain/useCopilotChat';
 import { useNotificationsProjection } from '@/domain/useNotificationsProjection';
-import { CommandPalette } from '@/components/CommandPalette';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import { NewCampaignModal } from '@/components/modals/NewCampaignModal';
 import { ModeRail, type ShellMode } from '@/components/shell/ModeRail';
 import { ArenaHud, ArenaView } from '@/components/sovereign/ArenaHud';
-import { SwarmUniverse } from '@/components/sovereign/SwarmUniverse';
-import { ProofDagView } from '@/components/sovereign/ProofDagView';
 import { ActionGate } from '@/components/sovereign/ActionGate';
 import { Chart } from '@/components/data/LazyChart';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
@@ -91,6 +88,9 @@ const ChemistryStudio = dynamic(() => import('@/components/surfaces/ChemistryStu
 const Workbench = React.lazy(() => import('@/components/workbench/Workbench').then((mod) => ({ default: mod.Workbench })));
 const AboutLabModal = dynamic(() => import('@/components/AboutLabModal').then((mod) => ({ default: mod.AboutLabModal })), { ssr: false, loading: () => null });
 const KeyboardShortcutsModal = dynamic(() => import('@/components/KeyboardShortcutsModal').then((mod) => ({ default: mod.KeyboardShortcutsModal })), { ssr: false, loading: () => null });
+const CommandPalette = dynamic(() => import('@/components/CommandPalette').then((mod) => ({ default: mod.CommandPalette })), { ssr: false, loading: () => null });
+const SwarmUniverse = dynamic(() => import('@/components/sovereign/SwarmUniverse').then((mod) => ({ default: mod.SwarmUniverse })), { ssr: false, loading: () => <SurfaceLoading label="swarm universe" /> });
+const ProofDagView = dynamic(() => import('@/components/sovereign/ProofDagView').then((mod) => ({ default: mod.ProofDagView })), { ssr: false, loading: () => <SurfaceLoading label="proof DAG" /> });
 
 export default function Home() {
   const [access, setAccess] = useState<AccessState | null>(null);
@@ -1493,26 +1493,28 @@ export default function Home() {
       <NotificationAttentionBridge notifications={notificationInbox.notifications} quiet={notificationInbox.prefs.quiet} />
       {/* Modals & Dialogs */}
       {isAboutOpen && <AboutLabModal isOpen onClose={() => setIsAboutOpen(false)} />}
-      <CommandPalette
-        isOpen={isCommandPaletteOpen}
-        onClose={() => setIsCommandPaletteOpen(false)}
-        onSelectSurface={navigateToTarget}
-        onNewCampaign={handleCreateSession}
-        onEmergencyAbort={handleEmergencyAbort}
-        onOpenAbout={() => setIsAboutOpen(true)}
-        onToggleCopilot={() => {
-          if (inspectorOpen) setInspectorOpen(false);
-          else openInspector('copilot');
-        }}
-        onOpenShortcuts={() => setIsShortcutsOpen(true)}
-        objects={paletteObjects}
-        onOpenObject={(id) => {
-          setSurface('arena');
-          setArenaView('workbench');
-          openInspector('details');
-          setTimeout(() => workbenchRef.current?.focusObject(id), 0);
-        }}
-      />
+      {isCommandPaletteOpen && (
+        <CommandPalette
+          isOpen
+          onClose={() => setIsCommandPaletteOpen(false)}
+          onSelectSurface={navigateToTarget}
+          onNewCampaign={handleCreateSession}
+          onEmergencyAbort={handleEmergencyAbort}
+          onOpenAbout={() => setIsAboutOpen(true)}
+          onToggleCopilot={() => {
+            if (inspectorOpen) setInspectorOpen(false);
+            else openInspector('copilot');
+          }}
+          onOpenShortcuts={() => setIsShortcutsOpen(true)}
+          objects={paletteObjects}
+          onOpenObject={(id) => {
+            setSurface('arena');
+            setArenaView('workbench');
+            openInspector('details');
+            setTimeout(() => workbenchRef.current?.focusObject(id), 0);
+          }}
+        />
+      )}
       {isShortcutsOpen && (
         <KeyboardShortcutsModal
           isOpen

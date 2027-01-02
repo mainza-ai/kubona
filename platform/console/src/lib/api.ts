@@ -332,9 +332,6 @@ export async function requestOperation<K extends ApiOperationName>(
   name: K,
   { params = {}, query = {}, body, headers }: OperationRequestOptions = {},
 ): Promise<ApiOperationResponse[K]> {
-  if (process.env.NODE_ENV === 'production' && typeof window !== 'undefined' && !apiBaseConfigured) {
-    await configureApiBase();
-  }
   const operation = API_OPERATIONS[name];
   const path = operation.path.replace(/\{([^}]+)\}/g, (_, key: string) => {
     const value = params[key];
@@ -889,9 +886,6 @@ export async function launchQECHardware(
 }
 
 export async function fetchAccess(): Promise<AccessState | null> {
-  if (process.env.NODE_ENV === 'production' && typeof window !== 'undefined' && !apiBaseConfigured) {
-    await configureApiBase();
-  }
   try {
     const raw = await dedupedGet<Record<string, unknown>>(`${API_BASE}/api/access`, {
       headers: authHeaders(),
@@ -3009,9 +3003,6 @@ export async function fetchCostSummary(): Promise<
 }
 
 export async function fetchLLMSettings(): Promise<Record<string, unknown> | null> {
-  if (process.env.NODE_ENV === 'production' && typeof window !== 'undefined' && !apiBaseConfigured) {
-    await configureApiBase();
-  }
   try {
     return (await requestOperation('fetchLLMSettings')) as Record<string, unknown>;
   } catch (err) {

@@ -18,6 +18,37 @@ import type { BloodContrastResult } from '@/lib/blood-visual';
 
 type CvdPreviewMode = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia';
 
+const CVD_SVG_ID = 'kubona-cvd-filters';
+const CVD_FILTERS: ReadonlyArray<readonly [string, string]> = [
+  ['kubona-cvd-protanopia', '0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0'],
+  ['kubona-cvd-deuteranopia', '0.625 0.375 0 0 0  0.700 0.300 0 0 0  0 0.300 0.700 0 0  0 0 0 1 0'],
+  ['kubona-cvd-tritanopia', '0.950 0.050 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0'],
+];
+
+/** Lazily mounts persistent Machado CVD `<filter>` defs onto `document.body` (0 bytes on `/` boot). */
+function ensureCvdFilterSvg(): void {
+  if (typeof document === 'undefined' || document.getElementById(CVD_SVG_ID)) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.id = CVD_SVG_ID;
+  svg.setAttribute('class', 'sr-only');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('width', '0');
+  svg.setAttribute('height', '0');
+  const defs = document.createElementNS(ns, 'defs');
+  for (const [id, values] of CVD_FILTERS) {
+    const filter = document.createElementNS(ns, 'filter');
+    filter.id = id;
+    const matrix = document.createElementNS(ns, 'feColorMatrix');
+    matrix.setAttribute('type', 'matrix');
+    matrix.setAttribute('values', values);
+    filter.appendChild(matrix);
+    defs.appendChild(filter);
+  }
+  svg.appendChild(defs);
+  document.body.appendChild(svg);
+}
+
 export function AppearanceSettings() {
   const [prefs, setPrefs] = useState<AppearancePreferences>(() => loadAppearance());
   const [cvdMode, setCvdMode] = useState<CvdPreviewMode>('none');
@@ -47,6 +78,7 @@ export function AppearanceSettings() {
     if (cvdMode === 'none') {
       document.documentElement.removeAttribute('data-cvd-preview');
     } else {
+      ensureCvdFilterSvg();
       document.documentElement.setAttribute('data-cvd-preview', cvdMode);
     }
   }, [cvdMode]);

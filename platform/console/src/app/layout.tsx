@@ -64,29 +64,6 @@ export default async function RootLayout({
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: APPEARANCE_PREPAINT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col bg-canvas text-text font-sovereign selection:bg-accent-soft selection:text-text">
-        {/* Persistent root Machado CVD optical simulation filter definitions (DEF-10 fix) */}
-        <svg className="sr-only" aria-hidden="true" width="0" height="0">
-          <defs>
-            <filter id="kubona-cvd-protanopia">
-              <feColorMatrix
-                type="matrix"
-                values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0"
-              />
-            </filter>
-            <filter id="kubona-cvd-deuteranopia">
-              <feColorMatrix
-                type="matrix"
-                values="0.625 0.375 0 0 0  0.700 0.300 0 0 0  0 0.300 0.700 0 0  0 0 0 1 0"
-              />
-            </filter>
-            <filter id="kubona-cvd-tritanopia">
-              <feColorMatrix
-                type="matrix"
-                values="0.950 0.050 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0"
-              />
-            </filter>
-          </defs>
-        </svg>
         {/* Wave-2 a11y: page.tsx owns the single skip link + <main>
             landmarks; this wrapper stays a plain landmark container. */}
         <h1 className="sr-only">Kubona Sovereign Console</h1>

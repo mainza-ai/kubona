@@ -89,9 +89,10 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
   // Session-scoped receipts/jobs/QEC reads are open in single-lab local mode
   // but require a real identity in multi-lab; never fire anonymous 401s.
   const canReadScoped =
-    !multiLabRequired ||
-    authPhase === 'authenticated' ||
-    (typeof hasOperatorBearer === 'function' && hasOperatorBearer());
+    authPhase !== 'checking' &&
+    (!multiLabRequired ||
+      authPhase === 'authenticated' ||
+      (typeof hasOperatorBearer === 'function' && hasOperatorBearer()));
   const [toffoli, setToffoli] = useState('5');
   const [qubits, setQubits] = useState('10');
   const [kappa, setKappa] = useState('1');
