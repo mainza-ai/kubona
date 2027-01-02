@@ -585,13 +585,32 @@ export interface BloodOtelTelemetry {
   p95_ms?: number;
   p99_ms?: number;
   hll_unique_sessions?: number;
+  otel?: {
+    service_name?: string;
+    w3c_traceparent?: boolean;
+    spans_recorded?: number;
+  };
+  sketches?: {
+    requests_observed?: number;
+    distinct_paths_hll?: number;
+    latency_kll_ms?: { p50?: number; p95?: number; p99?: number };
+    health_route_count_min?: number;
+  };
 }
 
 export async function fetchBloodOtelTelemetry(baseUrl?: string): Promise<BloodOtelTelemetry> {
   const root = baseUrl !== undefined ? baseUrl : API_BASE;
   const res = await fetch(`${root}/api/ops/telemetry`);
   if (!res.ok) throw new Error(`Blood OTel telemetry unavailable (HTTP ${res.status})`);
-  return (await res.json()) as BloodOtelTelemetry;
+  const raw = (await res.json()) as BloodOtelTelemetry;
+  return {
+    ...raw,
+    requests_total: raw.requests_total ?? raw.sketches?.requests_observed,
+    p50_ms: raw.p50_ms ?? raw.sketches?.latency_kll_ms?.p50,
+    p95_ms: raw.p95_ms ?? raw.sketches?.latency_kll_ms?.p95,
+    p99_ms: raw.p99_ms ?? raw.sketches?.latency_kll_ms?.p99,
+    hll_unique_sessions: raw.hll_unique_sessions ?? raw.sketches?.distinct_paths_hll,
+  };
 }
 
 export async function fetchBloodVisualScene(baseUrl?: string): Promise<BloodVisualSceneSnapshot> {

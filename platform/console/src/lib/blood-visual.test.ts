@@ -356,8 +356,10 @@ describe('blood-visual client (VIS-05)', () => {
       )
       .mockResolvedValueOnce(new Response('fail', { status: 503 }));
     const otel = await fetchBloodOtelTelemetry(b);
-    expect(otel.otel.spans_recorded).toBe(5);
-    expect(otel.sketches.latency_kll_ms.p95).toBeCloseTo(3.4);
+    expect(otel.otel?.spans_recorded).toBe(5);
+    expect(otel.requests_total).toBe(12);
+    expect(otel.p95_ms).toBeCloseTo(3.4);
+    expect(otel.hll_unique_sessions).toBe(4);
     await expect(fetchBloodOtelTelemetry(b)).rejects.toThrow('HTTP 503');
   });
 });
