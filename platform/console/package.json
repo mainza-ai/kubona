@@ -13,20 +13,20 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@noble/ed25519": "^3.2.0",
-    "@noble/hashes": "^2.4.0",
-    "@types/three": "^0.187.0",
-    "katex": "^0.19.1",
-    "lucide-react": "^1.84.0",
-    "next": "16.4.6",
+    "@noble/ed25519": "^3.3.0",
+    "@noble/hashes": "^2.5.1",
+    "@types/three": "^0.188.0",
+    "katex": "^0.19.5",
+    "lucide-react": "^1.97.0",
+    "next": "16.5.3",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^24",
     "@types/react": "^19",
@@ -35,11 +35,11 @@
     "@vitest/coverage-v8": "5.1.2",
     "babel-plugin-react-compiler": "1.0.0",
     "eslint": "^9",
-    "eslint-config-next": "16.4.6",
+    "eslint-config-next": "16.5.3",
     "istanbul-lib-coverage": "^3.2.2",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vite": "8.3.7",
+    "vite": "8.4.6",
     "vitest": "^5.1.2",
     "vitest-browser-react": "^2.3.0"
   },
