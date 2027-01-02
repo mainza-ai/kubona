@@ -2509,7 +2509,7 @@ export function BioAlignStudio({
             </div>
           )}
 
-          <Disclosure summary="Blood WebGPU Contact, PAE & Hinge Map">
+          <Disclosure open summary="Blood WebGPU Contact, PAE & Hinge Map">
             <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood WebGPU contact map…</div>}>
               <LazyBloodShaderViewport
                 defaultShader="bioalign_contact"

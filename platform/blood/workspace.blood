@@ -33,6 +33,7 @@ Workspace {
         "kubona-scene",
         "kubona-cinema",
         "kubona-studio",
+        "kubona-ui-web",
         "kubona-wasm",
         "kubona-mcp",
         "kubona-tui",

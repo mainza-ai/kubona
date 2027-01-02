@@ -15,8 +15,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== [VIS 1/5] Blood visual/scene/cinema/studio/tui workspace check & unit tests ==="
-(cd "${ROOT}/platform/blood" && "${BLOOD}" check && "${BLOOD}" test kubona-visual kubona-analytics kubona-scene kubona-cinema kubona-studio kubona-tui)
+echo "=== [VIS 1/5] Blood visual/scene/cinema/studio/ui-web/wasm/tui workspace check & unit tests ==="
+(cd "${ROOT}/platform/blood" && "${BLOOD}" check && "${BLOOD}" test kubona-visual kubona-analytics kubona-scene kubona-cinema kubona-studio kubona-ui-web kubona-wasm kubona-tui)
 
 echo "=== [VIS 2/5] Build release binaries (kubonad-blood, kubona-mcp, kubona-tui) ==="
 mkdir -p "${ROOT}/platform/blood/bin"
@@ -57,10 +57,28 @@ def req(method, path, body=None, auth=False):
     except urllib.error.HTTPError as e:
         return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read()
 
-# VIS-01: Shaders catalog (5 shaders in kubona-visual-v2), WGSL, Metal MSL, CPU PNG render, WCAG contrast
+# VIS-01: Shaders catalog (7 flagship Chromosphere shaders), WGSL, Metal MSL, CPU PNG render, WCAG contrast
 st, _, b = req("GET", "/api/visual/shaders")
 cat = json.loads(b)
-assert st == 200 and len(cat["shaders"]) >= 5 and cat["openpbr_materials"] >= 20, cat
+assert st == 200 and len(cat["shaders"]) >= 7 and cat["openpbr_materials"] >= 20, cat
+st, _, h_wgsl = req("GET", "/api/visual/shaders/heron_cryostat_156q")
+assert st == 200 and b"fn shade" in h_wgsl, st
+st, _, bb_wgsl = req("GET", "/api/visual/shaders/bb72_tanner_lattice")
+assert st == 200 and b"fn shade" in bb_wgsl, st
+st, _, flac = req("POST", "/api/visual/audio-sfx", {"kind": "verdict_proved", "format": "flac"})
+assert st == 200 and flac[:4] == b"fLaC", (st, flac[:8])
+st, _, tex_r = req("POST", "/api/visual/tex", {"tex": "E = mc^2", "font_size": 18, "dark": True})
+assert st == 200 and json.loads(tex_r).get("ok") is True and "<svg" in json.loads(tex_r).get("svg", ""), st
+st, _, lua_r = req("POST", "/api/lua/eval", {"code": "return (rhf_ha - fci_ha) * 1000.0", "fci_ha": -1.137306, "rhf_ha": -1.116999})
+assert st == 200 and abs(json.loads(lua_r).get("number_value", 0) - 20.307) < 0.01, lua_r
+st, _, dag_r = req("POST", "/api/visual/dag", {"nodes": ["a", "b"], "edges": [{"from": 0, "to": 1}]})
+assert st == 200 and json.loads(dag_r).get("is_acyclic") is True, dag_r
+st, _, fuz_r = req("POST", "/api/search/fuzzy", {"query": "heron", "items": ["IBM Heron Cryostat", "BioAlign"], "limit": 5})
+assert st == 200 and len(json.loads(fuz_r).get("results", [])) >= 1, fuz_r
+st, _, diff_r = req("POST", "/api/visual/diff", {"shader_a": "orbital_density", "shader_b": "pes_manifold_3d", "tolerance": 2})
+assert st == 200 and json.loads(diff_r).get("mismatched", 0) > 0, diff_r
+st, _, exp16 = req("POST", "/api/visual/export16", {"shader_id": "heron_cryostat_156q", "format": "png16", "width": 64, "height": 48, "time_s": 0.2})
+assert st == 200 and exp16[:4] == b"\x89PNG", st
 st, _, wgsl = req("GET", "/api/visual/shaders/orbital_density")
 assert st == 200 and b"fn shade" in wgsl, st
 st, _, msl = req("GET", "/api/visual/shaders/orbital_density?target=msl")

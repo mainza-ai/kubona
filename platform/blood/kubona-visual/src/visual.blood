@@ -240,10 +240,14 @@ struct Params {
   ghost_sigma: f32,
   // @range(-3.14, 3.14) step(0.02) default(-0.55) label(\"Camera Yaw\")
   cam_yaw: f32,
-  // @range(-1.25, 1.25) step(0.02) default(-0.52) label(\"Camera Pitch\")
+  // @range(-0.25, 1.35) step(0.02) default(0.52) label(\"Camera Pitch\")
   cam_pitch: f32,
-  // @range(2.6, 7.0) step(0.05) default(4.2) label(\"Camera Distance\")
+  // @range(2.4, 6.5) step(0.05) default(3.65) label(\"Camera Distance\")
   cam_dist: f32,
+}
+
+fn pes_ign_dither(px: vec2f) -> f32 {
+  return fract(52.9829189 * fract(dot(px, vec2f(0.06711056, 0.00583715)))) - 0.5;
 }
 
 fn rot_y(v: vec3f, a: f32) -> vec3f {
@@ -270,8 +274,10 @@ fn pes_height(xz: vec2f, r_eq: f32) -> f32 {
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let p = aspect_uv(px) * 2.0;
   let yaw = params.cam_yaw + frame.time * 0.14;
-  let ro = rot_y(rot_x(vec3f(0.0, 0.15, params.cam_dist), params.cam_pitch), yaw);
-  let rd = rot_y(rot_x(normalize(vec3f(p.x, p.y, -1.6)), params.cam_pitch), yaw);
+  // Clamp pitch looking cleanly down onto the illuminated Morse PES valley (fixes BUG-VIS-05)
+  let pitch = -clamp(abs(params.cam_pitch), 0.28, 1.15);
+  let ro = rot_y(rot_x(vec3f(0.0, 0.25, params.cam_dist), pitch), yaw);
+  let rd = rot_y(rot_x(normalize(vec3f(p.x, p.y, -1.6)), pitch), yaw);
 
   let bg = srgb_to_linear(params.bg_color);
   let c_well = srgb_to_linear(params.well_col);
@@ -349,7 +355,8 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
       prev_h = d;
     }
   }
-  return vec4f(linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))), 1.0);
+  let out_rgb = linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))) + vec3f(pes_ign_dither(px) / 255.0);
+  return vec4f(clamp(out_rgb, vec3f(0.0), vec3f(1.0)), 1.0);
 }
 "
 
@@ -575,7 +582,9 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
 pub fn shader_catalog() -> Vec<ShaderMeta> {
     [
         ShaderMeta { id: "orbital_density", title: "3D Volumetric Molecular Orbital (H2/H2O/N2/FeMoco)", surface: "SpatialCanvas3D", summary: "36-step 3D raymarched volumetric electron density, nuclear ball-and-stick cores, and ACES tone mapping" },
-        ShaderMeta { id: "pes_manifold_3d", title: "3D Potential Energy Surface & Vault Ghost", surface: "SpatialCanvas3D", summary: "3D raymarched Morse PES manifold with wireframe, iso-energy contours, FCI minimum beacon, and uncertainty sheen" },
+        ShaderMeta { id: "pes_manifold_3d", title: "3D Potential Energy Surface & Vault Ghost", surface: "SpatialCanvas3D", summary: "3D raymarched Morse PES manifold with clamped elevated framing, iso-energy contours, FCI beacon, and Jimenez dithering" },
+        ShaderMeta { id: "heron_cryostat_156q", title: "OpenPBR 156-Qubit IBM Heron Cryostat & Heavy-Hex Lattice", surface: "QuantumDispatch", summary: "Procedural OpenPBR brushed-brass 3D dilution refrigerator & 156q Heavy-Hex topology with live ECR error & Epistemic Refraction" },
+        ShaderMeta { id: "bb72_tanner_lattice", title: "BB-[[72,12,6]] Tanner Lattice & Roaring-Bitmap Syndrome", surface: "QecDiscoveryStudio", summary: "Bivariate Bicycle 72-qubit torus Tanner lattice + Roaring H_X*H_Z^T=0 parity matrix & animated decoder wave" },
         ShaderMeta { id: "epistemic_orb", title: "3D Epistemic Swarm & Credibility Core", surface: "EpistemicManifold", summary: "3D lit credibility globe + concentric orbital rings + 5 orbiting Tribunal agent beacons + kappa>=0.85 alarm" },
         ShaderMeta { id: "qec_ler_terrain", title: "Cividis QEC LER Surface (Data-Anchored & NULL-Masked)", surface: "QecLerTerrain", summary: "3D-shaded Cividis LER surface with threshold ridge, measured-run beacon, and strict hatched NULL distance-proof mask" },
         ShaderMeta { id: "bioalign_contact", title: "BioAlign v2 Contact & PAE Domain Matrix", surface: "BioAlignStudio", summary: "Block-diagonal PAE domain & C-alpha contact map with hinge seam, 2M CP wrap, and MCP residue spotlight" },
@@ -586,6 +595,8 @@ pub fn load_kubona_shader(id: str) -> shader.Shader fails { VisualError } {
     let src = match id {
         "orbital_density" => WGSL_ORBITAL_DENSITY,
         "pes_manifold_3d" => WGSL_PES_MANIFOLD_3D,
+        "heron_cryostat_156q" => WGSL_HERON_CRYOSTAT_156Q,
+        "bb72_tanner_lattice" => WGSL_BB72_TANNER_LATTICE,
         "epistemic_orb" => WGSL_EPISTEMIC_ORB,
         "qec_ler_terrain" => WGSL_QEC_LER_TERRAIN,
         "bioalign_contact" => WGSL_BIOALIGN_CONTACT,

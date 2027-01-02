@@ -1,62 +1,85 @@
-/// Kubona Phase 8 Native GPU Scientific Observatory Workstation (`kubona-studio` v2, `VIS2-05`).
+/// Kubona Phase 19 Native GPU Scientific Observatory Workstation (`kubona-studio` v3, `Chromosphere`).
 /// Multi-pane macOS Metal / Linux Vulkan (`wgpu-native`) native observatory:
-///   - Live zero-alloc `ui.canvas` VQE convergence & QEC threshold vector telemetry with `Drift` pulses
-///   - 5 3D Raymarched / Data-Driven Shader & Species Selector (H2, H2O, N2, FeMoco, PES, Epistemic Swarm, QEC, BioAlign)
-///   - Real SHA-256 visual proof capture (`kubona_visual.render_shader_png`) with live evidence digest readout
-///   - Headless `ui.Window.headless(.Dark)` CI verification (zero physical GPU required)
+///   - ALL 7 flagship Chromosphere WGSL shaders (Orbital, Morse PES, 156Q Heron Cryostat,
+///     BB-[[72,12,6]] Tanner Lattice, Epistemic Swarm, QEC LER Terrain, BioAlign PAE Map)
+///   - Epistemic Refraction state selector (`PROVED` / `HYPOTHESIS` / `CONFLICT` / `REFUSED`)
+///   - Zero-alloc `ui.canvas` VQE convergence + FCI anchor + `Drift.Slide` / `Drift.Spin` pulses
+///   - Calibrated Blood `pkg/audio/sfx` RFC 9639 FLAC cue synthesis & SHA-256 visual proof capture
+///   - Headless `--export-png <path>` & `--shader <id>` CLI for automated Chromosphere visual proofs
+///   - Full `ui.lint_layout` layout caliper verification (0 blocking defects)
 namespace kubona_studio
 
-pub const SHADER_LABELS: [str; 5] = [
-    "3D Volumetric Orbital (H2 / H2O / N2 / FeMoco)",
-    "3D Potential Energy Surface & Vault Ghost",
-    "3D Epistemic Swarm & Credibility Core",
-    "Cividis QEC LER Surface (NULL-Masked)",
-    "BioAlign v2 Contact & PAE Domain Map",
+pub const SHADER_LABELS: [str; 7] = [
+    "1 · Volumetric Orbital (H2 / H2O / N2 / FeMoco)",
+    "2 · 3D Morse PES Manifold & Vault Ghost",
+    "3 · 156-Qubit IBM Heron Cryostat (OpenPBR Brass)",
+    "4 · BB-[[72,12,6]] Tanner Lattice & Parity Matrix",
+    "5 · Epistemic Swarm & Credibility Core",
+    "6 · Cividis QEC LER Terrain (NULL-Masked)",
+    "7 · BioAlign v2 Contact & PAE Domain Map",
 ]
 
-pub const SHADER_IDS: [str; 5] = [
+pub const SHADER_IDS: [str; 7] = [
     "orbital_density",
     "pes_manifold_3d",
+    "heron_cryostat_156q",
+    "bb72_tanner_lattice",
     "epistemic_orb",
     "qec_ler_terrain",
     "bioalign_contact",
 ]
 
 pub const SPECIES_LABELS: [str; 4] = [
-    "H2 (STO-3G)",
-    "H2O (104.5 deg)",
+    "H2 (STO-3G · 0.735 A)",
+    "H2O (104.5 deg bent)",
     "N2 (Triple Bond)",
     "FeMoco [Fe7MoS9C]",
+]
+
+pub const EPISTEMIC_LABELS: [str; 4] = [
+    "PROVED (Green · 0.00 mHa)",
+    "HYPOTHESIS (Amber · 0.82 mHa)",
+    "CONFLICT (Crimson · 2.41 mHa)",
+    "REFUSED (Violet · Fail-Closed)",
 ]
 
 @derive(Copy, Eq)
 pub enum Msg {
     SelectShader(u64),
     SelectSpecies(u64),
+    CycleEpistemic,
     ToggleZeroSpend,
     ToggleNullMask,
     CaptureProof,
+    SynthesizeAudioCue,
 }
 
 @derive(Copy)
 pub struct StudioState {
     pub active_shader_ix: u64 = 0,
     pub species_ix: u64 = 0,
+    pub epistemic_ix: u64 = 0,
     pub zero_spend_guard: bool = true,
     pub qec_null_mask_strict: bool = true,
     pub captures: u64 = 0,
     pub last_png_bytes: u64 = 0,
+    pub last_flac_bytes: u64 = 0,
 }
 
 /// Zero-alloc GPU vector paint rendering live VQE convergence, FCI anchor & animated telemetry pulse.
-fn paint_telemetry_canvas(mut c: ui.canvas.Ctx) {
+fn paint_telemetry_canvas(mut c: ui.canvas.Ctx, epistemic_ix: u64) {
     let x0: f32 = 16.0
     let x1: f32 = 424.0
     let y0: f32 = 16.0
     let y1: f32 = 164.0
     let grid_col = ui.Color.srgb(46u8, 64u8, 92u8, 0.55)
     let axis_col = ui.Color.srgb(140u8, 166u8, 199u8, 0.85)
-    let vqe_col = ui.Color.srgb(34u8, 211u8, 238u8, 1.0)
+    let vqe_col = match epistemic_ix {
+        0u64 => ui.Color.srgb(34u8, 211u8, 238u8, 1.0),
+        1u64 => ui.Color.srgb(245u8, 158u8, 11u8, 1.0),
+        2u64 => ui.Color.srgb(239u8, 68u8, 68u8, 1.0),
+        _ => ui.Color.srgb(168u8, 85u8, 247u8, 1.0),
+    }
     let fci_col = ui.Color.srgb(16u8, 185u8, 129u8, 0.95)
     let warn_col = ui.Color.srgb(245u8, 158u8, 11u8, 0.95)
 
@@ -80,17 +103,14 @@ fn paint_telemetry_canvas(mut c: ui.canvas.Ctx) {
         drift: ui.canvas.Drift.Spin { rad_per_s: 2.4 },
     }
 
-    // Axes & reference grid
     c.line(ui.canvas.Pt.new(x0, y1), ui.canvas.Pt.new(x1, y1), axis_st)
     c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x0, y1), axis_st)
     c.line(ui.canvas.Pt.new(x0, (y0 + y1) * 0.5), ui.canvas.Pt.new(x1, (y0 + y1) * 0.5), grid_st)
 
-    // FCI anchor line & 1.6 mHa upper uncertainty threshold
     let fci_y = y1 - (y1 - y0) * 0.22
     c.line(ui.canvas.Pt.new(x0, fci_y), ui.canvas.Pt.new(x1, fci_y), fci_st)
     c.line(ui.canvas.Pt.new(x0, fci_y - (y1 - y0) * 0.08), ui.canvas.Pt.new(x1, fci_y - (y1 - y0) * 0.08), warn_st)
 
-    // VQE convergence curve (-1.117 -> -1.1373 Ha) + live animated GPU pulse along curve
     let ys: [f32; 7] = [0.85, 0.64, 0.46, 0.33, 0.26, 0.23, 0.22]
     let span_x = x1 - x0 - 60.0
     let span_y = y1 - y0
@@ -109,7 +129,6 @@ fn paint_telemetry_canvas(mut c: ui.canvas.Ctx) {
         ui.canvas.Pt.new(x0 + span_x, fci_y),
         pulse_st
     )
-    // Live spinning coherence ring indicator
     c.arc(ui.canvas.Pt.new(x1 - 24.0, y0 + 28.0), 18.0, 0.0, 4.4, orb_st)
 }
 
@@ -120,7 +139,7 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
     let sub = v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) })
     let muted = v.style(ui.Style { color: .Some(t.muted) })
     let card = v.style(ui.Style {
-        radius: 12.0,
+        radius: 14.0,
         corners: .Squircle,
         bg: .Some(t.surface),
         border_w: 1.0,
@@ -135,13 +154,22 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
         fill: true,
         disabled: false,
     }
+    let btn_sec = ui.kit.ButtonStyle {
+        kind: .Secondary,
+        size: .Md,
+        radius: 10.0,
+        fill: true,
+        disabled: false,
+    }
     let ready_ratio: f32 = if s.zero_spend_guard && s.qec_null_mask_strict { 1.0 } else { 0.5 }
     let active_lbl = SHADER_LABELS[s.active_shader_ix]
     let species_lbl = SPECIES_LABELS[s.species_ix]
+    let ep_lbl = EPISTEMIC_LABELS[s.epistemic_ix]
+    let ep_ix = s.epistemic_ix
 
     v.col("root", ui.Box { h: .Fill, gap: 14.0, style: root }) { mut v =>
         v.row("header", ui.Box { align: .Center }) { mut v =>
-            v.text("title", "Kubona Native GPU Observatory v2", title)
+            v.text("title", "Kubona Chromosphere Native Observatory v3", title)
             v.space()
             v.text("badge", "Metal/Vulkan · PQC 0x11EC · ${species_lbl}", muted)
         }
@@ -149,16 +177,16 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
         ui.kit.progress_bar(mut v, "guard_bar", prog, 0.0, .Dark)
 
         v.row("workspace", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
-            // Left column: Shader & Species Controls + Safety Guards
-            v.col("controls_pane", ui.Box { w: .Fixed(360.0), gap: 12.0 }) { mut v =>
-                v.col("shaders_card", ui.Box { style: card, gap: 6.0 }) { mut v =>
-                    v.text("sh_hdr", "3D Raymarched & Data-Driven Shaders", sub)
-                    for i in 0..5u64 {
+            // Left column: 7 Flagship Chromosphere Optical Instruments + Molecular Species
+            v.col("controls_pane", ui.Box { w: .Fixed(380.0), gap: 12.0 }) { mut v =>
+                v.col("shaders_card", ui.Box { style: card, gap: 5.0 }) { mut v =>
+                    v.text("sh_hdr", "7 Chromosphere WGSL Optical Instruments", sub)
+                    for i in 0..7u64 {
                         if i > 0 { ui.kit.divider_h(mut v, "sd${i}", .Dark) }
                         ui.kit.switch(mut v, SHADER_IDS[i], SHADER_LABELS[i], s.active_shader_ix == i, .SelectShader(i), .Dark)
                     }
                 }
-                v.col("species_card", ui.Box { style: card, gap: 6.0 }) { mut v =>
+                v.col("species_card", ui.Box { style: card, gap: 5.0 }) { mut v =>
                     v.text("sp_hdr", "Target Molecular Species", sub)
                     for j in 0..4u64 {
                         if j > 0 { ui.kit.divider_h(mut v, "sp${j}", .Dark) }
@@ -166,19 +194,23 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
                     }
                 }
             }
-            // Right column: Live Vector Telemetry Canvas + Governance + Real Proof Capture
+            // Right column: Live Vector Telemetry Canvas + Epistemic Refraction + Proof/Audio Actions
             v.col("telemetry_pane", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
                 v.col("canvas_card", ui.Box { style: card, gap: 8.0 }) { mut v =>
                     v.text("cv_hdr", "Live VQE Convergence & FCI Anchor (-1.1373 Ha)", sub)
-                    v.text("cv_sub", "Active viewport: ${active_lbl}", muted)
+                    v.text("cv_sub", "${active_lbl} · ${ep_lbl}", muted)
                     v.canvas("vqe_plot", ui.Size { w: 440.0, h: 180.0 }) { mut c, _ =>
-                        paint_telemetry_canvas(mut c)
+                        paint_telemetry_canvas(mut c, ep_ix)
                     }
                 }
                 v.col("guards_card", ui.Box { style: card, gap: 6.0 }) { mut v =>
                     ui.kit.switch(mut v, "zero_spend", "IBM Heron Zero-Spend Preflight Guard ($0.00)", s.zero_spend_guard, .ToggleZeroSpend, .Dark)
                     ui.kit.divider_h(mut v, "gd1", .Dark)
-                    ui.kit.switch(mut v, "null_mask", "Schema-36/37 Strict QEC NULL Proof Mask", s.qec_null_mask_strict, .ToggleNullMask, .Dark)
+                    ui.kit.switch(mut v, "null_mask", "Schema-37 Strict QEC NULL Proof Mask", s.qec_null_mask_strict, .ToggleNullMask, .Dark)
+                }
+                v.row("action_row", ui.Box { gap: 10.0 }) { mut v =>
+                    ui.kit.button(mut v, "ep_btn", "Cycle Refraction", btn_sec, .Dark, .CycleEpistemic)
+                    ui.kit.button(mut v, "sfx_btn", "FLAC Cue (${s.last_flac_bytes} B)", btn_sec, .Dark, .SynthesizeAudioCue)
                 }
                 ui.kit.button(mut v, "capture", "Render & Seal SHA-256 Proof (${s.captures} · ${s.last_png_bytes} B)", btn, .Dark, .CaptureProof)
             }
@@ -188,13 +220,20 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: StudioState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
-        .SelectShader(ix) => { if ix < 5u64 { s.active_shader_ix = ix } }
+        .SelectShader(ix) => { if ix < 7u64 { s.active_shader_ix = ix } }
         .SelectSpecies(ix) => { if ix < 4u64 { s.species_ix = ix } }
+        .CycleEpistemic => { s.epistemic_ix = (s.epistemic_ix + 1u64) % 4u64 }
         .ToggleZeroSpend => { s.zero_spend_guard = !s.zero_spend_guard }
         .ToggleNullMask => { s.qec_null_mask_strict = !s.qec_null_mask_strict }
+        .SynthesizeAudioCue => {
+            match try kubona_visual.synthesize_lab_audio_cue("verdict_proved", "flac") {
+                .Ok(cue) => { s.last_flac_bytes = cue.payload.len() }
+                .Err(_) => { s.last_flac_bytes = 0u64 }
+            }
+        }
         .CaptureProof => {
             let sid = SHADER_IDS[s.active_shader_ix]
-            match try kubona_visual.render_shader_png(sid, 160u32, 100u32, 0.25f32, []) {
+            match try kubona_visual.render_shader_png(sid, 240u32, 150u32, 0.25f32, []) {
                 .Ok(res) => { s.last_png_bytes = res.png.len() }
                 .Err(_) => { s.last_png_bytes = 0u64 }
             }
@@ -204,8 +243,69 @@ pub fn on(mut s: StudioState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds
     move cmds
 }
 
+/// Headless CLI verification & high-resolution PNG export for Chromosphere CI and visual showcase.
+pub fn run_headless_export(shader_id: str, out_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let state = StudioState {}
+    let scene = ui.Scene.open<Msg>(256, 1024.0, 740.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(state, mut shell, ui.OutlineText {}, draw)
+
+    let findings = ui.lint_layout(scene, ui.LayoutLintConfig {})
+    let blocking: u64 = 0u64
+    let fi: u64 = 0u64
+    while fi < findings.len() {
+        let r = findings[fi].rule
+        if r is ui.LayoutRule.ZeroSizeInteractive || r is ui.LayoutRule.SiblingOverlap || r is ui.LayoutRule.TextBelow6pt || r is ui.LayoutRule.DuplicateSiblingKey {
+            blocking += 1u64
+        }
+        fi += 1u64
+    }
+    if blocking > 0u64 {
+        let _ = std.sys.Stdio.write_out("KUBONA_STUDIO_LAYOUT_DEFECTS=${blocking}\n") catch { _ => () }
+        return 2u8
+    }
+
+    let rendered = kubona_visual.render_shader_png(shader_id, 960u32, 600u32, 0.35f32, []) catch {
+        _ => return 3u8,
+    }
+    let png_len = rendered.png.len()
+    std.sys.Fs.write(out_path, rendered.png) catch {
+        _ => return 4u8,
+    }
+    let _ = std.sys.Stdio.write_out("KUBONA_STUDIO_V3_EXPORT_OK shader=${shader_id} path=${out_path} bytes=${png_len} evidence=${rendered.evidence_id} layout_defects=0\n") catch { _ => () }
+    0u8
+}
+
 pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup } {
+        let export_path = ""
+        let shader_id = "heron_cryostat_156q"
+        let i: u64 = 0u64
+        while i < 16u64 {
+            match std.sys.Env.arg(i) {
+                .Some(a) => {
+                    if a == "--export-png" {
+                        if std.sys.Env.arg(i + 1u64) is .Some(p) {
+                            export_path = p
+                            i += 1u64
+                        }
+                    } else if a == "--shader" {
+                        if std.sys.Env.arg(i + 1u64) is .Some(s) {
+                            shader_id = s
+                            i += 1u64
+                        }
+                    }
+                },
+                .None => break,
+            }
+            i += 1u64
+        }
+        if export_path.len() > 0u64 {
+            return run_headless_export(shader_id, export_path)
+        }
+    }
     provide { ui.WindowHost } {
-        ui.run("Kubona Native GPU Observatory v2", 900.0, 620.0, StudioState {}, draw, on)
+        ui.run("Kubona Chromosphere Native Observatory v3", 1024.0, 740.0, StudioState {}, draw, on)
     }
 }

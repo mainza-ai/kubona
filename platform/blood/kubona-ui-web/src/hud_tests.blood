@@ -1,0 +1,15 @@
+namespace kubona_ui_web
+
+test "kubona_ui_web 12-plane Wasm HUD steps cleanly with quads, strokes, runs, and a11y controls" {
+    let h = open_surface(680.0, 230.0, false)
+    assert h != 0u64
+    let hdr: [u32; 32] = [0u32; 32]
+    let ok = step_surface(h, 16_000_000u64, 0u32, 0u32, 0i32, 0i32, mut hdr)
+    assert ok != 0u32
+    assert hdr[0] == ui.web.ABI_VERSION
+    assert hdr[2] > 0u32 // quads
+    assert hdr[5] > 0u32 // text runs
+    assert hdr[7] > 0u32 // strokes from vector canvas
+    assert hdr[11] > 0u32 // a11y controls
+    assert close_surface(h)
+}

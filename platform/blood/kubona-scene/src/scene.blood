@@ -13,6 +13,37 @@ pub struct SceneAnnotation {
 }
 
 @derive(std.Json)
+pub struct AgentCursor {
+    pub agent_id: str,
+    pub role: str,
+    pub color: str,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub target_label: str,
+    pub thought_pill: str,
+}
+
+@derive(std.Json)
+pub struct LassoSelection {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+    pub picked_label: str,
+    pub note: str,
+}
+
+@derive(std.Json)
+pub struct TapeFrameEvent {
+    pub frame: u64,
+    pub action: str,
+    pub author: str,
+    pub shader_id: str,
+    pub summary: str,
+}
+
+@derive(std.Json)
 pub struct VisualScene {
     pub session_id: str,
     pub revision: u64,
@@ -29,9 +60,14 @@ pub struct VisualScene {
     pub kappa: f64,
     pub hinge_pos: f64,
     pub cp_shift: f64,
+    pub epistemic_state: u32 = 1u32,
+    pub ghost_shader_id: str = "",
     pub focused_residues: Vec<u64>,
     pub wire_cut_qubits: Vec<u64>,
     pub annotations: Vec<SceneAnnotation>,
+    pub agent_cursors: Vec<AgentCursor> = [],
+    pub lasso_note: str = "",
+    pub tape_events: Vec<TapeFrameEvent> = [],
 }
 
 pub struct SceneReceipt {
@@ -57,9 +93,20 @@ pub fn default_scene(session_id: str) -> VisualScene {
         kappa: 0.18,
         hinge_pos: 0.50,
         cp_shift: 0.0,
+        epistemic_state: 1u32,
+        ghost_shader_id: "",
         focused_residues: [],
         wire_cut_qubits: [],
         annotations: [],
+        agent_cursors: [
+            AgentCursor { agent_id: "chemist", role: "Quantum Chemist", color: "#38d9f5", x: 0.34, y: 0.42, z: 0.0, target_label: "N2 active space (2.2 A)", thought_pill: "SQD-CI 1.12 mHa <= 1.6 mHa gate" },
+            AgentCursor { agent_id: "qec", role: "QEC Theorist", color: "#34d399", x: 0.68, y: 0.36, z: 0.0, target_label: "BB-[[72,12,6]] Tanner", thought_pill: "H_X * H_Z^T = 0 (mod 2) verified" },
+            AgentCursor { agent_id: "skeptic", role: "Tribunal Skeptic", color: "#f59e0b", x: 0.52, y: 0.66, z: 0.0, target_label: "Heron ZNE bias", thought_pill: "ZNE 6.84 mHa archived in pra_negatives" },
+        ],
+        lasso_note: "",
+        tape_events: [
+            TapeFrameEvent { frame: 1u64, action: "init", author: "kubona-chromosphere", shader_id: "orbital_density", summary: "Optical Bench initialized" },
+        ],
     }
 }
 
@@ -140,6 +187,82 @@ pub fn apply_camera(mut s: VisualScene, yaw: f64, pitch: f64, zoom: f64) -> Scen
     s.camera_yaw_deg = yaw
     s.camera_pitch_deg = pitch
     s.camera_zoom = if zoom < 0.2 { 0.2 } else if zoom > 10.0 { 10.0 } else { zoom }
+    s.tape_events.push(TapeFrameEvent {
+        frame: s.revision,
+        action: "camera",
+        author: "human",
+        shader_id: s.active_shader.clone(),
+        summary: "Orbit yaw=${yaw} pitch=${pitch} zoom=${s.camera_zoom}",
+    })
+    seal_scene(s)
+}
+
+/// Update or insert a live Co-Optical AI Agent Cursor + thought pill on the shared Optical Bench (`AGNT-02`).
+pub fn apply_agent_cursor(
+    mut s: VisualScene,
+    agent_id: str,
+    role: str,
+    color: str,
+    x: f64,
+    y: f64,
+    target_label: str,
+    thought_pill: str,
+) -> SceneReceipt {
+    s.revision += 1u64
+    let updated = false
+    let i: u64 = 0
+    while i < s.agent_cursors.len() {
+        if s.agent_cursors[i].agent_id == agent_id {
+            s.agent_cursors[i].x = x
+            s.agent_cursors[i].y = y
+            s.agent_cursors[i].target_label = target_label.clone()
+            s.agent_cursors[i].thought_pill = thought_pill.clone()
+            updated = true
+            break
+        }
+        i += 1
+    }
+    if !updated {
+        s.agent_cursors.push(AgentCursor {
+            agent_id: agent_id.clone(),
+            role: role.clone(),
+            color: color.clone(),
+            x,
+            y,
+            z: 0.0,
+            target_label: target_label.clone(),
+            thought_pill: thought_pill.clone(),
+        })
+    }
+    s.tape_events.push(TapeFrameEvent {
+        frame: s.revision,
+        action: "agent_cursor",
+        author: agent_id.clone(),
+        shader_id: s.active_shader.clone(),
+        summary: "${target_label}: ${thought_pill}",
+    })
+    seal_scene(s)
+}
+
+/// Record a Direct Visual Lasso selection from the human onto the shared Optical Bench (`AGNT-03`).
+pub fn apply_visual_lasso(mut s: VisualScene, author: str, target_label: str, note: str, ghost_shader: str) -> SceneReceipt {
+    s.revision += 1u64
+    s.lasso_note = "${target_label}: ${note}"
+    if ghost_shader.len() > 0 { s.ghost_shader_id = ghost_shader.clone() }
+    s.annotations.push(SceneAnnotation {
+        id: "lasso_${s.revision}",
+        author: author.clone(),
+        target: target_label.clone(),
+        label: note.clone(),
+        severity: "steering",
+    })
+    s.tape_events.push(TapeFrameEvent {
+        frame: s.revision,
+        action: "visual_lasso",
+        author: author.clone(),
+        shader_id: s.active_shader.clone(),
+        summary: "${target_label}: ${note}",
+    })
     seal_scene(s)
 }
 

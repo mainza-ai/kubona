@@ -18,6 +18,8 @@ import { useGalleryReceipts, signedReceiptCount } from '@/domain/gallery';
 import { MeasuredOutputsList } from '@/components/MeasuredOutputs';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
+
+const LazyBloodLuaNotebook = React.lazy(() => import('@/components/chromosphere/BloodLuaNotebook'));
 import {
   MeasuredClaimWidget,
   MolecularActiveSpaceWidget,
@@ -312,6 +314,14 @@ export function GenerativeUIStudio({
               gateStatus={gateStatus ?? (signed > 0 ? 'authorized' : 'pending')}
               onReviewAtGate={onReviewAtGate}
             />
+          )}
+          {(showAll || view === 'proofs' || view === 'molecule') && (
+            <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood Lua + TeX cell…</div>}>
+              <LazyBloodLuaNotebook
+                fciHa={campaign.classical_anchor?.fci_exact_energy ?? -1.137306}
+                rhfHa={-1.116999}
+              />
+            </React.Suspense>
           )}
         </div>
       )}

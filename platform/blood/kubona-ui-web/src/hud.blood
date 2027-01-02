@@ -1,0 +1,188 @@
+/// Kubona Chromosphere 12-Plane Native Wasm HUD (`pkg/ui/web`).
+/// Renders directly in WebGPU / Canvas2D with zero-alloc vector telemetry,
+/// spring-physics epistemic credibility meter, 5-scale spatial zoom, and
+/// interactive governance guards with full accessible DOM projection.
+namespace kubona_ui_web
+
+pub const SCALE_LABELS: [str; 5] = [
+    "1 · Micro (Orbital)",
+    "2 · Quantum (Circuit)",
+    "3 · Hardware (Heron)",
+    "4 · Discovery (QEC)",
+    "5 · Ledger (PQC)",
+]
+
+pub const EPISTEMIC_LABELS: [str; 4] = [
+    "PROVED (0.000 mHa · Green)",
+    "HYPOTHESIS (0.82 mHa · Amber)",
+    "CONFLICT (2.41 mHa · Crimson)",
+    "REFUSED (Fail-Closed · Violet)",
+]
+
+@derive(Copy, Eq)
+pub enum Msg {
+    SelectScale(u64),
+    CycleEpistemic,
+    ToggleZeroSpend,
+    ToggleNullMask,
+    ToggleAgentCursors,
+    ToggleAcousticSfx,
+}
+
+@derive(Copy)
+pub struct Model {
+    pub scale_ix: u64 = 0u64,
+    pub epistemic_ix: u64 = 0u64,
+    pub zero_spend_guard: bool = true,
+    pub strict_qec_null_mask: bool = true,
+    pub agent_cursors_live: bool = true,
+    pub acoustic_sfx_enabled: bool = false,
+}
+
+/// Zero-alloc GPU vector paint of live VQE + QEC telemetry inside the Wasm 12-plane HUD.
+fn paint_chromosphere_scope(mut c: ui.canvas.Ctx, epistemic_ix: u64) {
+    let x0: f32 = 10.0
+    let x1: f32 = 340.0
+    let y0: f32 = 10.0
+    let y1: f32 = 96.0
+    let axis_col = ui.Color.srgb(148u8, 163u8, 184u8, 0.72)
+    let grid_col = ui.Color.srgb(51u8, 65u8, 85u8, 0.45)
+    let accent_col = match epistemic_ix {
+        0u64 => ui.Color.srgb(16u8, 185u8, 129u8, 1.0),
+        1u64 => ui.Color.srgb(245u8, 158u8, 11u8, 1.0),
+        2u64 => ui.Color.srgb(239u8, 68u8, 68u8, 1.0),
+        _ => ui.Color.srgb(168u8, 85u8, 247u8, 1.0),
+    }
+    let fci_col = ui.Color.srgb(56u8, 189u8, 248u8, 0.92)
+    let axis_st = ui.canvas.StrokeStyle { width: 1.2, ink: axis_col, caps: ui.CAP_ROUND }
+    let grid_st = ui.canvas.StrokeStyle { width: 1.0, ink: grid_col, caps: ui.CAP_ROUND }
+    let fci_st = ui.canvas.StrokeStyle { width: 1.4, ink: fci_col, caps: ui.CAP_ROUND }
+    let curve_st = ui.canvas.StrokeStyle { width: 2.2, ink: accent_col, caps: ui.CAP_ROUND }
+    let pulse_st = ui.canvas.StrokeStyle {
+        width: 2.6,
+        ink: accent_col,
+        s1: 0.28,
+        tail_feather_px: 26.0,
+        caps: ui.CAP_ROUND,
+        drift: ui.canvas.Drift.Slide { period_ns: 1_100_000_000u64 },
+    }
+    let spin_st = ui.canvas.StrokeStyle {
+        width: 2.4,
+        ink: fci_col,
+        caps: ui.CAP_ROUND,
+        drift: ui.canvas.Drift.Spin { rad_per_s: 2.2 },
+    }
+
+    c.line(ui.canvas.Pt.new(x0, y1), ui.canvas.Pt.new(x1, y1), axis_st)
+    c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x0, y1), axis_st)
+    c.line(ui.canvas.Pt.new(x0, (y0 + y1) * 0.5), ui.canvas.Pt.new(x1, (y0 + y1) * 0.5), grid_st)
+
+    let gate_y = y1 - (y1 - y0) * 0.24
+    c.line(ui.canvas.Pt.new(x0, gate_y), ui.canvas.Pt.new(x1 - 46.0, gate_y), fci_st)
+
+    let ys: [f32; 7] = [0.88, 0.66, 0.48, 0.34, 0.27, 0.25, 0.24]
+    let span_x = x1 - x0 - 52.0
+    let span_y = y1 - y0
+    let i: u64 = 0u64
+    while i < 6u64 {
+        let px0 = x0 + (i.to_f32() / 6.0) * span_x
+        let py0 = y1 - ys[i] * span_y
+        let px1 = x0 + ((i + 1u64).to_f32() / 6.0) * span_x
+        let py1 = y1 - ys[i + 1u64] * span_y
+        c.line(ui.canvas.Pt.new(px0, py0), ui.canvas.Pt.new(px1, py1), curve_st)
+        i += 1u64
+    }
+    c.quad_bezier(
+        ui.canvas.Pt.new(x0, y1 - 0.88 * span_y),
+        ui.canvas.Pt.new(x0 + span_x * 0.34, y1 - 0.26 * span_y),
+        ui.canvas.Pt.new(x0 + span_x, gate_y),
+        pulse_st
+    )
+    c.arc(ui.canvas.Pt.new(x1 - 20.0, y0 + 22.0), 14.0, 0.0, 4.3, spin_st)
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    v.key(.Char { ch: '1' }, ui.Mods {}, Msg.SelectScale(0u64))
+    v.key(.Char { ch: '2' }, ui.Mods {}, Msg.SelectScale(1u64))
+    v.key(.Char { ch: '3' }, ui.Mods {}, Msg.SelectScale(2u64))
+    v.key(.Char { ch: '4' }, ui.Mods {}, Msg.SelectScale(3u64))
+    v.key(.Char { ch: '5' }, ui.Mods {}, Msg.SelectScale(4u64))
+    v.key(.Char { ch: 'e' }, ui.Mods {}, Msg.CycleEpistemic)
+
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(ui.Color.srgb(9u8, 14u8, 22u8, 1.0)), pad: ui.Insets.all(14.0) })
+    let title = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
+    let sub = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(t.muted) })
+    let card = v.style(ui.Style {
+        radius: 12.0,
+        corners: .Squircle,
+        bg: .Some(ui.Color.srgb(17u8, 24u8, 39u8, 0.88)),
+        border_w: 1.0,
+        border: .Some(ui.Color.srgb(56u8, 189u8, 248u8, 0.28)),
+        pad: ui.Insets.all(10.0),
+        clip_children: true,
+    })
+    let btn_primary = ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 8.0, fill: false, disabled: false }
+    let btn_secondary = ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 8.0, fill: false, disabled: false }
+
+    let credibility: f32 = match s.epistemic_ix {
+        0u64 => 0.98,
+        1u64 => 0.72,
+        2u64 => 0.34,
+        _ => 0.12,
+    }
+    let scale_lbl = SCALE_LABELS[s.scale_ix]
+    let ep_lbl = EPISTEMIC_LABELS[s.epistemic_ix]
+    let ep_ix = s.epistemic_ix
+
+    v.col("hud_root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
+        v.row("hud_header", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.text("hud_title", "Blood Native 12-Plane Wasm HUD · Chromosphere", title)
+            v.space()
+            v.text("hud_scale", "Scale: ${scale_lbl}", sub)
+        }
+
+        let prog = v.spring("epistemic_meter", credibility, motion.REFLOW)
+        ui.kit.progress_bar(mut v, "epistemic_bar", prog, 0.0, .Dark)
+
+        v.row("hud_body", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
+            v.col("hud_left", ui.Box { w: .Fill, gap: 8.0, style: card }) { mut v =>
+                v.text("scope_lbl", "Zero-Alloc GPU Vector Scope · ${ep_lbl}", sub)
+                v.canvas("chromo_scope", ui.Size { w: 356.0, h: 106.0 }) { mut c, _ =>
+                    paint_chromosphere_scope(mut c, ep_ix)
+                }
+                v.row("scale_bar", ui.Box { gap: 6.0 }) { mut v =>
+                    for idx in 0..5u64 {
+                        let st = if s.scale_ix == idx { btn_primary } else { btn_secondary }
+                        let k = idx + 1u64
+                        ui.kit.button(mut v, "scale_${idx}", "Z${k}", st, .Dark, .SelectScale(idx))
+                    }
+                    ui.kit.button(mut v, "ep_cycle", "Epistemic", btn_secondary, .Dark, .CycleEpistemic)
+                }
+            }
+
+            v.col("hud_right", ui.Box { w: .Fixed(264.0), gap: 6.0, style: card }) { mut v =>
+                v.text("guards_hdr", "Runtime Rails & Co-Optical Guards", sub)
+                ui.kit.switch(mut v, "sw_zero_spend", "Zero-Spend Preflight ($0.00)", s.zero_spend_guard, .ToggleZeroSpend, .Dark)
+                ui.kit.divider_h(mut v, "d1", .Dark)
+                ui.kit.switch(mut v, "sw_null_mask", "Schema-37 QEC NULL Mask", s.strict_qec_null_mask, .ToggleNullMask, .Dark)
+                ui.kit.divider_h(mut v, "d2", .Dark)
+                ui.kit.switch(mut v, "sw_agents", "Co-Optical Agent Cursors", s.agent_cursors_live, .ToggleAgentCursors, .Dark)
+                ui.kit.divider_h(mut v, "d3", .Dark)
+                ui.kit.switch(mut v, "sw_sfx", "Calibrated Lab Audio SFX", s.acoustic_sfx_enabled, .ToggleAcousticSfx, .Dark)
+            }
+        }
+    }
+}
+
+pub fn on(mut s: Model, move change: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match change {
+        Msg.SelectScale(ix) => { if ix < 5u64 { s.scale_ix = ix } }
+        Msg.CycleEpistemic => { s.epistemic_ix = (s.epistemic_ix + 1u64) % 4u64 }
+        Msg.ToggleZeroSpend => { s.zero_spend_guard = !s.zero_spend_guard }
+        Msg.ToggleNullMask => { s.strict_qec_null_mask = !s.strict_qec_null_mask }
+        Msg.ToggleAgentCursors => { s.agent_cursors_live = !s.agent_cursors_live }
+        Msg.ToggleAcousticSfx => { s.acoustic_sfx_enabled = !s.acoustic_sfx_enabled }
+    }
+    move cmds
+}

@@ -19,6 +19,8 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Field, Select } from '@/components/ui/Forms';
 import { CircuitDiagram } from '@/components/common/CircuitDiagram';
 
+const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
+
 const BELL_QASM = `OPENQASM 2.0;
 include "qelib1.inc";
 qreg q[2];
@@ -713,6 +715,13 @@ export function QuantumDispatch({
           </div>
         </div>
       )}
+
+      {/* Instrument 2: 156-Qubit IBM Heron Cryostat & Heavy-Hex Topology (Chromosphere WebGPU) */}
+      <div className="space-y-2" data-testid="heron-cryostat-panel">
+        <React.Suspense fallback={<div className="text-caption text-muted">Loading IBM Heron 156-qubit cryostat…</div>}>
+          <LazyBloodShaderViewport defaultShader="heron_cryostat_156q" compact />
+        </React.Suspense>
+      </div>
 
       <div className="space-y-2">
         <div className="text-[12px] font-mono uppercase tracking-wider text-muted flex items-center space-x-2">

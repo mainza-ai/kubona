@@ -1,0 +1,38 @@
+namespace kubona_analytics
+
+test "pure-Blood pkg/math/tex lays out quantum chemistry and QEC equations into SVG" {
+    let r = render_tex_equation_svg("\\Delta E = |E_{\\text{VQE}} - E_{\\text{FCI}}| \\le 1.6\\,\\text{mHa}", 18.0, true)?
+    assert r.width > 50.0
+    assert r.item_count > 5
+    assert r.svg.contains("<svg")
+}
+
+test "pure-Blood pkg/md HTML5 and pkg/epub 3 scholarly folio encode cleanly" {
+    let html = render_manuscript_html_gfm("Chromosphere Discovery", "Kubona Lab", "Measured **0.94 mHa**", "| Code | d |\n|---|---|\n| BB-72 | 6 |")
+    assert html.contains("<table>")
+    assert html.contains("<strong>0.94 mHa</strong>")
+
+    let ep = encode_manuscript_epub3("ms_001", "Chromosphere Discovery", "Kubona Lab", "Abstract text", "Body findings")?
+    assert ep.len() > 500
+    assert ep[0] == 'P' && ep[1] == 'K' // valid ZIP/EPUB3 container
+}
+
+test "pure-Blood pkg/fuzzy pkg/diff pkg/syntax and pkg/graph Sugiyama DAG work end-to-end" {
+    let items: [str; 3] = ["BioAlign Studio (1MBO)", "QEC Frontier BB-72", "Chemistry N2 Dissociation"]
+    let fz = fuzzy_rank_items_json("bb72", items, 5u64)
+    assert fz.contains("QEC Frontier BB-72")
+    assert fz.contains("\"positions\":[")
+
+    let df = compute_text_diff_json("line1\nold_line\nline3\n", "line1\nnew_line\nline3\n")
+    assert df.contains("\"inserted\":1")
+    assert df.contains("\"deleted\":1")
+
+    let hl = highlight_code_json("rust", "pub fn solve(x: f64) -> f64 { x + 1.0 }")
+    assert hl.contains("\"tone\":\"keyword\"")
+
+    let nids: [str; 4] = ["input", "pyscf", "vqe", "manuscript"]
+    let edges: [(u64, u64); 3] = [(0u64, 1u64), (1u64, 2u64), (2u64, 3u64)]
+    let dag = compute_blood_dag_json(nids, edges)
+    assert dag.contains("\"is_acyclic\":true")
+    assert dag.contains("\"shortest_path\":[\"input\",\"pyscf\",\"vqe\",\"manuscript\"]")
+}

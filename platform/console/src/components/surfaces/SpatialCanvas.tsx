@@ -21,6 +21,9 @@ import { fmtFixed } from '@/lib/guards';
 // server render; the loading fallback is an honest skeleton, never blank.
 // The illustrative/schematic gating below (canvasMode === 'observatory'
 // branch) is unchanged — only the import mechanism moved.
+const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
+const LazyBloodNativePanel = React.lazy(() => import('@/components/chromosphere/BloodNativePanel'));
+
 const SpatialCanvas3D = dynamic(
   () => import('./SpatialCanvas3D').then((m) => m.SpatialCanvas3D),
   {
@@ -809,6 +812,26 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
             lensPrompt={lensPrompt}
             onLensPromptChange={setLensPrompt}
           />
+        </div>
+      )}
+
+      {/* Chromosphere Live Optical Bench + Native Blood pkg/ui/web 12-Plane Wasm32 HUD */}
+      {canvasMode !== 'observatory' && (
+        <div className="relative z-10 my-3 grid grid-cols-1 xl:grid-cols-12 gap-3" data-testid="chromosphere-orbital-deck">
+          <div className="xl:col-span-7">
+            <React.Suspense fallback={<div className="text-caption text-muted">Loading Chromosphere Optical Bench…</div>}>
+              <LazyBloodShaderViewport
+                defaultShader="orbital_density"
+                compact
+                initialParams={{ bond_distance: bondDistance }}
+              />
+            </React.Suspense>
+          </div>
+          <div className="xl:col-span-5">
+            <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood pkg/ui/web 12-plane HUD…</div>}>
+              <LazyBloodNativePanel height={232} />
+            </React.Suspense>
+          </div>
         </div>
       )}
 

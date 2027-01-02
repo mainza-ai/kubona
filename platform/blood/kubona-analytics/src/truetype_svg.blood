@@ -205,7 +205,13 @@ pub fn render_truetype_energy_chart_svg(font_bytes: [u8], bars: [EnergyBarDatum]
             }
             let val_s = "${fmt2(b.delta_mha)} mHa"
             let vw = measure_ttf_width(face, val_s, 11.5)
-            let _ = push_ttf_text_svg(mut out, face, mut scratch, val_s, cx - vw * 0.5, label_top - 8.0, 11.5, fg)
+            // Collision avoidance against horizontal 1.6 mHa gate line (fixes BUG-VIS-03)
+            let label_y = label_top - 8.0
+            let dy_gate = if label_y >= y16 { label_y - y16 } else { y16 - label_y }
+            if dy_gate < 16.0 {
+                label_y = y16 - 18.0
+            }
+            let _ = push_ttf_text_svg(mut out, face, mut scratch, val_s, cx - vw * 0.5, label_y, 11.5, fg)
             let lbl_w = measure_ttf_width(face, b.label, 12.0)
             let _ = push_ttf_text_svg(mut out, face, mut scratch, b.label, cx - lbl_w * 0.5, py1 + 24.0, 12.0, fg)
             i += 1

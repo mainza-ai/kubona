@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { useFocusTrap } from '@/lib/useFocusTrap';
+import { fuzzyRankBlood, probeBloodVisualCapability } from '@/lib/blood-visual';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -341,10 +342,64 @@ export function CommandPalette({
     },
   ];
 
-  const filtered = items.filter((item) =>
-    item.title.toLowerCase().includes(query.toLowerCase()) ||
-    item.category.toLowerCase().includes(query.toLowerCase())
-  );
+  const [fuzzyState, setFuzzyState] = useState<{
+    query: string;
+    hits: Map<number, number[]>;
+    engine: string;
+  }>({ query: '', hits: new Map(), engine: 'local' });
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!isOpen || !q) return;
+    let cancelled = false;
+    void probeBloodVisualCapability().then(async (supported) => {
+      if (cancelled || !supported) return;
+      try {
+        const res = await fuzzyRankBlood(
+          q,
+          items.map((it) => it.title),
+          32,
+        );
+        if (cancelled || !res.ok) return;
+        const map = new Map<number, number[]>();
+        for (const r of res.results) {
+          map.set(r.index, r.positions);
+        }
+        setFuzzyState({ query: q, hits: map, engine: res.engine || 'blood-pkg-fuzzy' });
+      } catch {
+        // retain instant local substring filter
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, query]);
+
+  const trimmedQuery = query.trim();
+  const fuzzyEngine = trimmedQuery && fuzzyState.query === trimmedQuery ? fuzzyState.engine : 'local';
+
+  const filtered = (() => {
+    const q = trimmedQuery;
+    if (!q) return items.map((item, idx) => ({ item, positions: [] as number[], rank: idx }));
+    if (fuzzyState.query === q && fuzzyState.hits.size > 0) {
+      const matched: Array<{ item: (typeof items)[number]; positions: number[]; rank: number }> = [];
+      let r = 0;
+      for (const [idx, pos] of fuzzyState.hits.entries()) {
+        if (items[idx]) {
+          matched.push({ item: items[idx], positions: pos, rank: r++ });
+        }
+      }
+      if (matched.length > 0) return matched;
+    }
+    return items
+      .filter(
+        (item) =>
+          item.title.toLowerCase().includes(q.toLowerCase()) ||
+          item.category.toLowerCase().includes(q.toLowerCase()),
+      )
+      .map((item, idx) => ({ item, positions: [] as number[], rank: idx }));
+  })();
 
   useEffect(() => {
     if (isOpen) {
@@ -370,7 +425,7 @@ export function CommandPalette({
       } else if (e.key === 'Enter') {
         e.preventDefault();
         if (filtered[selectedIndex]) {
-          filtered[selectedIndex].action();
+          filtered[selectedIndex].item.action();
           onClose();
         }
       } else if (e.key === 'Escape') {
@@ -424,9 +479,10 @@ export function CommandPalette({
               No matching surfaces or commands found
             </div>
           ) : (
-            filtered.map((item, idx) => {
+            filtered.map(({ item, positions }, idx) => {
               const Icon = item.icon;
               const isSelected = idx === selectedIndex;
+              const posSet = positions.length > 0 ? new Set(positions) : null;
               return (
                 <button
                   key={item.id}
@@ -450,7 +506,19 @@ export function CommandPalette({
                       <Icon className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="font-medium text-text">{item.title}</div>
+                      <div className="font-medium text-text">
+                        {posSet
+                          ? [...item.title].map((ch, ci) =>
+                              posSet.has(ci) ? (
+                                <mark key={ci} className="bg-transparent text-accent-ink font-bold underline">
+                                  {ch}
+                                </mark>
+                              ) : (
+                                <React.Fragment key={ci}>{ch}</React.Fragment>
+                              ),
+                            )
+                          : item.title}
+                      </div>
                       <div className="text-[12px] text-muted font-medium">{item.category}</div>
                     </div>
                   </div>
@@ -467,7 +535,7 @@ export function CommandPalette({
 
         {/* Footer with Hint */}
         <div className="h-9 px-4 border-t border-border bg-surface flex items-center justify-between text-label text-muted font-medium">
-          <span>Navigate with ↑ ↓ · Select with ↵</span>
+          <span>Navigate with ↑ ↓ · Select with ↵ · {fuzzyEngine}</span>
           <span className="flex items-center space-x-1.5">
             <Command className="w-3.5 h-3.5 text-muted" />
             <kbd className="px-1.5 py-0.5 rounded-chip bg-fill text-[12px] font-mono text-label-secondary border border-border">

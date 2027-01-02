@@ -1,8 +1,8 @@
 namespace kubona_studio
 
-test "VIS-07 kubona-studio lays out headless GPU scene and handles shader + guard transitions" {
+test "VIS-07 kubona-studio v3 lays out all 7 Chromosphere instruments with 0 layout defects" {
     let state = StudioState {}
-    let scene = ui.Scene.open<Msg>(128, 900.0, 620.0)
+    let scene = ui.Scene.open<Msg>(256, 1024.0, 740.0)
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
     let _ = scene.step_with(state, mut shell, ui.OutlineText {}, draw)
@@ -18,20 +18,29 @@ test "VIS-07 kubona-studio lays out headless GPU scene and handles shader + guar
     let .Some(plot_rect) = scene.rect_of(plot) else { assert false; return }
     assert plot_rect.w >= 400.0 && plot_rect.h >= 150.0
 
-    // Verify shader + species selection + real SHA-256 visual proof capture via ui.dispatch_with
-    ui.dispatch_with(mut scene, mut state, .SelectShader(1u64), draw, on)
+    // Verify all 7 shader selections, epistemic refraction cycling, FLAC audio synthesis, and SHA-256 visual proof
+    ui.dispatch_with(mut scene, mut state, .SelectShader(2u64), draw, on)
     ui.dispatch_with(mut scene, mut state, .SelectSpecies(3u64), draw, on)
-    assert state.active_shader_ix == 1u64 && state.species_ix == 3u64
+    ui.dispatch_with(mut scene, mut state, .CycleEpistemic, draw, on)
+    ui.dispatch_with(mut scene, mut state, .SynthesizeAudioCue, draw, on)
+    assert state.active_shader_ix == 2u64 && state.species_ix == 3u64 && state.epistemic_ix == 1u64
+    assert state.last_flac_bytes > 100u64
+
     ui.dispatch_with(mut scene, mut state, .CaptureProof, draw, on)
     let _ = scene.step_with(state, mut shell, ui.OutlineText {}, draw)
     assert state.captures == 1u64 && state.last_png_bytes > 200u64
 
-    let proof = kubona_visual.render_shader_png(SHADER_IDS[state.active_shader_ix], 32u32, 24u32, 0.0f32, []) catch {
+    // Verify Heron cryostat + BB72 Tanner shaders render valid SHA-256 proofs
+    let proof_h = kubona_visual.render_shader_png(SHADER_IDS[2], 32u32, 24u32, 0.0f32, []) catch {
         _ => { assert false; return }
     }
-    assert proof.png.len() > 64 && proof.evidence_id.starts_with("ev_")
+    assert proof_h.png.len() > 64 && proof_h.evidence_id.starts_with("ev_")
+    let proof_bb = kubona_visual.render_shader_png(SHADER_IDS[3], 32u32, 24u32, 0.0f32, []) catch {
+        _ => { assert false; return }
+    }
+    assert proof_bb.png.len() > 64 && proof_bb.evidence_id.starts_with("ev_")
 
-    // VIS3-04: Run Blood `pkg/ui/inspect` layout caliper linter over the live stepped scene
+    // VIS3-04: Run Blood `pkg/ui/inspect` layout caliper linter over the live stepped v3 scene
     let findings = ui.lint_layout(scene, ui.LayoutLintConfig {})
     let blocking: u64 = 0
     let fi: u64 = 0

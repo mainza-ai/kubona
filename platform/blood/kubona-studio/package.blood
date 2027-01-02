@@ -7,6 +7,7 @@ Package {
     src: "src"
     entry: "kubona_studio.main"
     caps: [.Clock, .Env, .Fs, .Stdio]
+    ffi: Ffi {}
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "motion", source: .Blood },

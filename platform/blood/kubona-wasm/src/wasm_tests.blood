@@ -1,6 +1,6 @@
 namespace kubona_wasm
 
-test "Wasm32 browser exports verify QIR, BioAlign v2 TM-score, canonical JSON, and IFC" {
+test "Wasm32 browser exports verify all 18 pure-Blood compute functions" {
     let qasm: [u8] = "OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];"
     assert wasm_qir_gate_count(qasm) == 2
     assert wasm_qir_depth(qasm) == 2
@@ -21,6 +21,41 @@ test "Wasm32 browser exports verify QIR, BioAlign v2 TM-score, canonical JSON, a
 
     let good_json: [u8] = "{\"b\":2,\"a\":1}"
     assert wasm_evidence_check(good_json) == 67
-
     assert wasm_ifc_public_to_restricted() == 1u32
+
+    // Fuzzy, Color, Decimal, Rational, Bond Angle, Grammar
+    let q_fuz: [u8] = "qec"
+    let c_fuz: [u8] = "QEC Discovery Studio"
+    assert wasm_fuzzy_score(q_fuz, c_fuz) > 0
+    assert wasm_wcag_contrast(248u8, 250u8, 252u8, 9u8, 14u8, 22u8) > 14.0
+    assert wasm_relative_luminance(255u8, 255u8, 255u8) > 0.99
+    let ea: [u8] = "-1.137306"
+    let eb: [u8] = "-1.136106"
+    let dmha = wasm_decimal_diff_mha(ea, eb)
+    assert dmha > 1.19 && dmha < 1.21
+    assert wasm_rational_stoich_eq(2, 4, 1, 2) == 1u32
+    assert wasm_rational_stoich_eq(1, 3, 1, 2) == 0u32
+    // H2O ~104.5 deg check: right angle test (90 deg)
+    let ang = wasm_bond_angle_deg(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    assert ang > 89.9 && ang < 90.1
+
+    let chem_ok: [u8] = "{\"schema\":\"kubona.chemistry.problem/v1\",\"system\":{\"formula\":\"H2\",\"geometry\":{\"format\":\"named\",\"bond_distance_angstrom\":0.735}},\"method\":{\"driver\":\"fci\",\"basis\":\"sto-3g\"}}"
+    assert wasm_grammar_validate_chem(chem_ok) == 1u32
+
+    // Output buffer exports: TeX, Markdown, Syntax, Text Diff, DAG, Fuzzy Rank
+    let buf: [u8; 8192] = [0u8; 8192]
+    let tex_in: [u8] = "E_{\\text{FCI}} = -1.1373"
+    assert wasm_tex_svg(tex_in, mut buf) > 40u32
+    let md_in: [u8] = "# Kubona\n\n- **Verified**"
+    assert wasm_md_html(md_in, mut buf) > 20u32
+    let lang_in: [u8] = "blood"
+    let src_in: [u8] = "pub fn main() -> u8 { 0u8 }"
+    assert wasm_syntax_json(lang_in, src_in, mut buf) > 20u32
+    let da_in: [u8] = "line1\nline2"
+    let db_in: [u8] = "line1\nline3"
+    assert wasm_text_diff_json(da_in, db_in, mut buf) > 20u32
+    let dag_in: [u8] = "claim->verify\nverify->seal"
+    assert wasm_dag_json(dag_in, mut buf) > 20u32
+    let items_in: [u8] = "QEC Studio\nChemistry Studio"
+    assert wasm_fuzzy_rank_json(q_fuz, items_in, mut buf) > 20u32
 }

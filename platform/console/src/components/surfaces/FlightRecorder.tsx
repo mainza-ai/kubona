@@ -162,6 +162,20 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
       ];
     }
 
+    // BUG-VIS-06 fix: if ledger events exist even before a variational trajectory is
+    // recorded, expose the settled ledger events as honest narrative observations.
+    if (history.length > 0) {
+      return history.slice(-8).map((ev, idx) => ({
+        step: idx + 1,
+        title: `Ledger Event #${ev.id} (${ev.event_type})`,
+        verdict: idx === 0 ? ('baseline' as const) : ('keep' as const),
+        summary: `Settled cryptographic event ${ev.event_type} recorded at ${ev.timestamp || 'session timeline'}.`,
+        metric: 0.0,
+        deltaMHa: -1,
+        codeDiff: `+ # Event #${ev.id}: ${ev.event_type}\n+ # Payload: ${JSON.stringify(ev.payload ?? {}).slice(0, 140)}`,
+      }));
+    }
+
     // No campaign and no trajectory: a single explicitly UNVERIFIED
     // placeholder. Curated fiction (invented energies, metrics, verdicts)
     // is forbidden here — an empty recorder states that it is empty.
@@ -176,7 +190,7 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
         codeDiff: '+ # Status: UNVERIFIED — awaiting first campaign',
       },
     ];
-  }, [trajectory, anchorComputed, fciEnergy, chemLimit, targetSystem, ansatzFamily]);
+  }, [trajectory, anchorComputed, fciEnergy, chemLimit, targetSystem, ansatzFamily, history]);
 
   const energyChart = useMemo<ChartSpec | null>(() => {
     if (!trajectory || trajectory.length === 0) return null;
@@ -378,12 +392,12 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
         </div>
       )}
 
-      <details className="mt-4 rounded-card border border-border bg-surface p-3" data-testid="blood-cinema-panel">
+      <details open className="mt-4 scroll-mt-chromo rounded-card border border-border bg-surface p-3" data-testid="blood-cinema-panel">
         <summary className="cursor-pointer text-label font-semibold text-text">
-          4D Scientific Cinema &amp; Blood WGSL Shader Proof (WebGPU / Lossless FFV1)
+          4D Scientific Cinema &amp; Chromosphere WebGPU Optical Bench (Lossless FFV1 / 16-bit PNG / Co-Optical)
         </summary>
         <div className="mt-3">
-          <Suspense fallback={<p className="text-caption text-muted">Loading Blood visual kernel…</p>}>
+          <Suspense fallback={<p className="text-caption text-muted">Loading Chromosphere visual kernel…</p>}>
             <LazyBloodShaderViewport defaultShader="orbital_density" />
           </Suspense>
         </div>

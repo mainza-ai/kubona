@@ -1,13 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  checkBloodContrast,
+  computeBloodDagLayout,
+  computeBloodTextDiff,
+  diffBloodVisualPngs,
+  evalBloodLuaNotebook,
   exportBloodCinemaReel,
+  exportBloodJournal16,
+  fetchBloodAudioSfx,
   fetchBloodShaderControls,
   fetchBloodShaderWgsl,
   fetchBloodVisualScene,
+  fuzzyRankBlood,
   hasWebGpuSupport,
+  highlightBloodCode,
+  mutateBloodVisualScene,
   probeBloodVisualCapability,
   renderBloodPublicationChart,
   renderBloodShaderPng,
+  renderBloodTexSvg,
+  resetBloodVisualCapabilityCache,
+  submitBloodAgentShader,
   subscribeBloodVisualScene,
 } from './blood-visual';
 
@@ -201,5 +214,81 @@ describe('blood-visual client (VIS-05)', () => {
     } finally {
       Object.defineProperty(globalThis, 'EventSource', { value: origEs, configurable: true });
     }
+  });
+
+  it('covers Chromosphere 16-bit export, audio SFX, contrast, fuzzy, diff, highlight, DAG, TeX, Lua, agent-shader, SIMD diff, and scene mutations', async () => {
+    resetBloodVisualCapabilityCache();
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'x-kubona-evidence-id': 'ev_16', 'x-kubona-payload-sha256': 'aa11' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([0x66, 0x4c, 0x61, 0x43]), {
+          status: 200,
+          headers: { 'x-kubona-audio-lufs': '-16.0' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, ratio: 18.4, aa_normal: true, aa_large: true, aaa_normal: true }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'blood-pkg-fuzzy', query: 'qec', results: [{ index: 0, score: 42, text: 'QEC', positions: [0, 1, 2] }] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'blood-lcs', added: 1, removed: 1, unchanged: 1, hunks: [] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'blood-pkg-syntax', lang: 'blood', lines: [] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'blood-pkg-graph-mermaid', is_acyclic: true, scc_count: 2, shortest_path: ['a', 'b'], nodes: [] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'blood-pkg-math-tex', width: 80, height: 18, depth: 4, item_count: 3, svg: '<svg/>' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'blood-pkg-lua-sandbox', result: '20.307', is_number: true, number_value: 20.307, steps_budget: 50000, memory_cap_bytes: 262144 }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, shader_id: 'agent:diag', wgsl_bytes: 320, evidence_id: 'ev_ag', png_sha256: '1234', preview_png_b64: 'AA==' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, engine: 'blood-simd-image-diff', width: 64, height: 48, exact: 3000, within_tolerance: 60, mismatched: 12, max_delta: 44, passed: false, heatmap_png_b64: 'AA==' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, evidence_id: 'ev_sc', scene: { session_id: 's', revision: 4, active_shader: 'heron_cryostat_156q', molecule: 'H2', bond_distance: 0.735, antibonding_mix: 0.1, kappa: 0.2, focused_residues: [], wire_cut_qubits: [] } }), { status: 200 }),
+      );
+
+    expect((await exportBloodJournal16('heron_cryostat_156q', 'tiff16')).evidenceId).toBe('ev_16');
+    expect((await fetchBloodAudioSfx('verdict_proved', 'flac')).lufs).toBe('-16.0');
+    expect((await checkBloodContrast('#ffffff', '#000000')).aaa_normal).toBe(true);
+    expect((await fuzzyRankBlood('qec', ['QEC'])).results[0]?.score).toBe(42);
+    expect((await computeBloodTextDiff('a', 'b')).added).toBe(1);
+    expect((await highlightBloodCode('blood', 'fn main() {}')).lang).toBe('blood');
+    expect((await computeBloodDagLayout(['a', 'b'], [{ from: 0, to: 1 }])).is_acyclic).toBe(true);
+    expect((await renderBloodTexSvg('E=mc^2')).svg).toBe('<svg/>');
+    expect((await evalBloodLuaNotebook('return 20.307')).number_value).toBeCloseTo(20.307);
+    expect((await submitBloodAgentShader('diag', 'fn shade() {}', 'tok')).shader_id).toBe('agent:diag');
+    expect((await diffBloodVisualPngs('orbital_density', 'pes_manifold_3d')).mismatched).toBe(12);
+    expect((await mutateBloodVisualScene({ action: 'visual_lasso' }, 'tok')).scene.revision).toBe(4);
+  });
+
+  it('rejects non-200 responses on all new Chromosphere endpoints', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('err', { status: 500 })));
+    await expect(exportBloodJournal16('orbital_density')).rejects.toThrow('HTTP 500');
+    await expect(fetchBloodAudioSfx('verdict_proved')).rejects.toThrow('HTTP 500');
+    await expect(checkBloodContrast('#fff', '#000')).rejects.toThrow('HTTP 500');
+    await expect(fuzzyRankBlood('a', ['a'])).rejects.toThrow('HTTP 500');
+    await expect(computeBloodTextDiff('a', 'b')).rejects.toThrow('HTTP 500');
+    await expect(highlightBloodCode('blood', '')).rejects.toThrow('HTTP 500');
+    await expect(computeBloodDagLayout([], [])).rejects.toThrow('HTTP 500');
+    await expect(renderBloodTexSvg('x')).rejects.toThrow('HTTP 500');
+    await expect(evalBloodLuaNotebook('return 1')).rejects.toThrow('HTTP 500');
+    await expect(submitBloodAgentShader('x', '')).rejects.toThrow('HTTP 500');
+    await expect(diffBloodVisualPngs('', '')).rejects.toThrow('HTTP 500');
+    await expect(mutateBloodVisualScene({})).rejects.toThrow('HTTP 500');
   });
 });

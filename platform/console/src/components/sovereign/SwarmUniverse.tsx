@@ -18,8 +18,8 @@ interface SwarmUniverseProps {
   atRest?: boolean;
 }
 
-function shortBackend(name: string): string {
-  const parts = name.split(/\s+/).filter(Boolean);
+function shortBackend(name?: string | null): string {
+  const parts = String(name ?? '').split(/\s+/).filter(Boolean);
   return parts.slice(0, 2).join(' ') || 'Local simulator';
 }
 
@@ -201,7 +201,9 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
               <span className="text-[12px] font-code text-warning-ink ml-1">ORBITING</span>
             </div>
             <div className="text-[12px] font-code text-muted">
-              {qf ? `${qf.active_electrons}e/${qf.active_orbitals}o · ${qf.ansatz_family}` : 'ansatz uncharted'}
+              {qf && qf.active_electrons != null && qf.active_orbitals != null
+                ? `${qf.active_electrons}e/${qf.active_orbitals}o · ${qf.ansatz_family || 'TwoLocal'}`
+                : 'ansatz uncharted'}
             </div>
           </div>
         </div>
@@ -256,7 +258,7 @@ export function SwarmUniverse({ campaign, recenterSignal = 0, activeProbe = null
           <div className="bg-surface border border-border-strong rounded-control-compact px-2.5 py-1 flex flex-col text-right shadow-[var(--shadow-card)]">
             <div className="flex items-center justify-end gap-1.5">
               <span className="text-[12px] font-code text-info-ink">
-                {qf ? `${qf.qubit_count} Qubits` : '— Qubits'}
+                {qf && qf.qubit_count != null ? `${qf.qubit_count} Qubits` : '— Qubits'}
               </span>
               <span className="text-[12px] font-bold text-text tracking-wide">Compiler</span>
               <span className="w-1.5 h-1.5 rounded-capsule bg-info" />

@@ -440,8 +440,12 @@ export function QecDiscoveryStudio({
     [parsed, selectedId],
   );
 
-  // Real summary KPIs (derived strictly from settled jobs + authoritative qec_runs)
-  const provedCount = codeJobs.filter((p) => p.dKind === 'proved' && p.proofScope === 'full_logical_group').length;
+  // Real summary KPIs (derived strictly from settled jobs + authoritative qec_runs — BUG-VIS-01 fix)
+  const provedRunCount = qecRuns.filter((r) => r.d_proved > 0).length;
+  const provedCount = Math.max(
+    codeJobs.filter((p) => p.dKind === 'proved' && p.proofScope === 'full_logical_group').length,
+    provedRunCount,
+  );
   const bestFom = codeJobs.reduce<number | null>(
     (acc, p) => (p.fom != null && (acc == null || p.fom > acc) ? p.fom : acc),
     qecRuns.reduce<number | null>((acc, r) => {
@@ -1365,25 +1369,35 @@ export function QecDiscoveryStudio({
                     })}
 
                     {(() => {
-                      // Deduplicate identical (n,k,d) points (preferring proved/highest FOM)
-                      // so Steane/Color [[7,1,3]] and repeats never double-print labels.
-                      const byDims = new Map<string, ParsedQecJob>();
+                      // Deduplicate identical (n,k,d) points across both QEC jobs AND settled qec_runs (BUG-VIS-01 fix)
+                      type CodePlotPoint = { id: string; n: number; k: number; d: number | null; fom: number; isProved: boolean; selectableJobId?: string };
+                      const byDims = new Map<string, CodePlotPoint>();
                       for (const p of codeJobs) {
-                        const key = `${p.n ?? '?'}:${p.k ?? '?'}:${p.d ?? '?'}`;
+                        if (p.n == null || p.fom == null) continue;
+                        const key = `${p.n}:${p.k ?? '?'}:${p.d ?? '?'}`;
+                        const isProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
                         const existing = byDims.get(key);
-                        const pProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
-                        const eProved = existing?.dKind === 'proved' && existing?.proofScope === 'full_logical_group';
-                        if (!existing || (pProved && !eProved) || (p.fom ?? 0) > (existing.fom ?? 0)) {
-                          byDims.set(key, p);
+                        if (!existing || (isProved && !existing.isProved) || p.fom > existing.fom) {
+                          byDims.set(key, { id: p.job.id, n: p.n, k: p.k ?? 0, d: p.d, fom: p.fom, isProved, selectableJobId: p.job.id });
                         }
                       }
-                      const uniqueCodes = [...byDims.values()].sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
+                      for (const r of qecRuns) {
+                        const dVal = r.d_proved > 0 ? r.d_proved : ((r as QecRunRecord & { d_circ?: number }).d_circ ?? 0);
+                        if (r.n <= 0 || r.k <= 0 || dVal <= 0) continue;
+                        const fom = (r.k * dVal * dVal) / r.n;
+                        const key = `${r.n}:${r.k}:${dVal}`;
+                        const isProved = r.d_proved > 0;
+                        const existing = byDims.get(key);
+                        if (!existing || (isProved && !existing.isProved) || fom > existing.fom) {
+                          byDims.set(key, { id: `run-${r.run_id}`, n: r.n, k: r.k, d: dVal, fom, isProved });
+                        }
+                      }
+                      const uniqueCodes = [...byDims.values()].sort((a, b) => a.n - b.n);
                       const placed: Array<{ x: number; y: number }> = [];
                       return uniqueCodes.map((p) => {
-                        const cx = xCode(p.n ?? 0);
-                        const cy = yFom(p.fom ?? 0);
-                        const isProved = p.dKind === 'proved' && p.proofScope === 'full_logical_group';
-                        const isSel = selected?.job.id === p.job.id;
+                        const cx = xCode(p.n);
+                        const cy = yFom(p.fom);
+                        const isSel = Boolean(p.selectableJobId && selected?.job.id === p.selectableJobId);
                         let labelY = cy - 10;
                         let guard = 0;
                         while (guard < 6 && placed.some((prev) => Math.abs(prev.x - cx) < 68 && Math.abs(prev.y - labelY) < 13)) {
@@ -1392,15 +1406,19 @@ export function QecDiscoveryStudio({
                         }
                         placed.push({ x: cx, y: labelY });
                         const anchor = cx > PAD_L + plotW * 0.8 ? 'end' : cx < PAD_L + plotW * 0.14 ? 'start' : 'middle';
-                        const fomTag = (p.fom ?? 0) >= 2.0 ? ` · ${formatDecimal(p.fom ?? 0, 2)}` : '';
+                        const fomTag = p.fom >= 2.0 ? ` · ${formatDecimal(p.fom, 2)}` : '';
                         return (
-                          <g key={p.job.id} className="cursor-pointer" onClick={() => setSelectedId(p.job.id)}>
+                          <g
+                            key={p.id}
+                            className={p.selectableJobId ? 'cursor-pointer' : undefined}
+                            onClick={() => { if (p.selectableJobId) setSelectedId(p.selectableJobId); }}
+                          >
                             <circle
                               cx={cx}
                               cy={cy}
                               r={isSel ? 6.5 : 5}
-                              fill={isProved ? 'var(--color-success-ink)' : 'none'}
-                              stroke={isProved ? 'var(--color-success-ink)' : 'var(--color-warning-ink)'}
+                              fill={p.isProved ? 'var(--color-success-ink)' : 'none'}
+                              stroke={p.isProved ? 'var(--color-success-ink)' : 'var(--color-warning-ink)'}
                               strokeWidth={isSel ? 2.5 : 1.8}
                             />
                             <text x={cx} y={labelY} textAnchor={anchor} fontSize="9" fill="var(--color-text)">
@@ -1429,25 +1447,55 @@ export function QecDiscoveryStudio({
                       Settled Circuit-Level Simulations (LER with Wilson CI)
                     </text>
 
-                    {simJobs.map((p, idx) => {
-                      const cx = xSim(idx, simJobs.length);
-                      const cy = yLer(p.ler ?? 0);
-                      const yLo = yLer(p.ciLow ?? p.ler ?? 0);
-                      const yHi = yLer(p.ciHigh ?? p.ler ?? 0);
-                      const color = p.isHeldOut ? 'var(--color-info-ink)' : 'var(--color-success-ink)';
-                      const isSel = selected?.job.id === p.job.id;
-                      return (
-                        <g key={p.job.id} className="cursor-pointer" onClick={() => setSelectedId(p.job.id)}>
-                          <line x1={cx} y1={yLo} x2={cx} y2={yHi} stroke={color} strokeWidth="2" />
-                          <line x1={cx - 4} y1={yLo} x2={cx + 4} y2={yLo} stroke={color} strokeWidth="1.5" />
-                          <line x1={cx - 4} y1={yHi} x2={cx + 4} y2={yHi} stroke={color} strokeWidth="1.5" />
-                          <circle cx={cx} cy={cy} r={isSel ? 5.5 : 4} fill={color} />
-                          <text x={cx} y={PAD_T + plotH + 12} textAnchor="middle" fontSize="8" fill="var(--color-text)">
-                            {p.codeName.slice(0, 14)}
-                          </text>
-                        </g>
-                      );
-                    })}
+                    {(() => {
+                      // Merge simJobs + measured qecRuns into Noise Space plot (BUG-VIS-01 fix)
+                      const noisePts: Array<{ id: string; label: string; ler: number; ciLo: number; ciHi: number; isHeldOut: boolean; selectableJobId?: string }> =
+                        simJobs.map((p) => ({
+                          id: p.job.id,
+                          label: p.codeName.slice(0, 14),
+                          ler: p.ler ?? 0,
+                          ciLo: p.ciLow ?? p.ler ?? 0,
+                          ciHi: p.ciHigh ?? p.ler ?? 0,
+                          isHeldOut: p.isHeldOut,
+                          selectableJobId: p.job.id,
+                        }));
+                      if (noisePts.length === 0) {
+                        for (const r of qecRuns) {
+                          if (r.shots <= 0 || !Number.isFinite(r.logical_error_rate)) continue;
+                          noisePts.push({
+                            id: `run-${r.run_id}`,
+                            label: `${r.code_family || 'qec'} d=${r.d_proved || '?'}`.slice(0, 14),
+                            ler: r.logical_error_rate,
+                            ciLo: r.ci_low ?? r.logical_error_rate,
+                            ciHi: r.ci_high ?? r.logical_error_rate,
+                            isHeldOut: false,
+                          });
+                        }
+                      }
+                      return noisePts.map((p, idx) => {
+                        const cx = xSim(idx, noisePts.length);
+                        const cy = yLer(p.ler);
+                        const yLo = yLer(p.ciLo);
+                        const yHi = yLer(p.ciHi);
+                        const color = p.isHeldOut ? 'var(--color-info-ink)' : 'var(--color-success-ink)';
+                        const isSel = Boolean(p.selectableJobId && selected?.job.id === p.selectableJobId);
+                        return (
+                          <g
+                            key={p.id}
+                            className={p.selectableJobId ? 'cursor-pointer' : undefined}
+                            onClick={() => { if (p.selectableJobId) setSelectedId(p.selectableJobId); }}
+                          >
+                            <line x1={cx} y1={yLo} x2={cx} y2={yHi} stroke={color} strokeWidth="2" />
+                            <line x1={cx - 4} y1={yLo} x2={cx + 4} y2={yLo} stroke={color} strokeWidth="1.5" />
+                            <line x1={cx - 4} y1={yHi} x2={cx + 4} y2={yHi} stroke={color} strokeWidth="1.5" />
+                            <circle cx={cx} cy={cy} r={isSel ? 5.5 : 4} fill={color} />
+                            <text x={cx} y={PAD_T + plotH + 12} textAnchor="middle" fontSize="8" fill="var(--color-text)">
+                              {p.label}
+                            </text>
+                          </g>
+                        );
+                      });
+                    })()}
                   </>
                 )}
               </svg>

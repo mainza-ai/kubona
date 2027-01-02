@@ -2093,3 +2093,73 @@ dialog::backdrop {
   cursor: default;
   user-select: none;
 }
+
+/* ============================================================================
+ * Kubona Chromosphere — Physical Optical Bench, Liquid Glass & Co-Optical UI
+ * Strictly uses `in oklab` color mixing and per-rule reduced-motion guards.
+ * ============================================================================ */
+.scroll-mt-chromo {
+  scroll-margin-top: 4.5rem;
+}
+
+.chromo-optical-bench {
+  position: relative;
+  border-radius: var(--radius-panel);
+  border: 1px solid color-mix(in oklab, var(--color-border-strong) 82%, var(--color-accent) 18%);
+  background:
+    radial-gradient(120% 90% at 15% 0%, color-mix(in oklab, var(--color-accent) 11%, transparent) 0%, transparent 55%),
+    radial-gradient(100% 80% at 92% 100%, color-mix(in oklab, var(--color-info) 9%, transparent) 0%, transparent 52%),
+    color-mix(in oklab, var(--color-surface) 92%, var(--color-canvas) 8%);
+  box-shadow: var(--shadow-float);
+}
+
+.chromo-glass {
+  background: color-mix(in oklab, var(--color-float) 78%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid color-mix(in oklab, var(--color-border-strong) 78%, var(--color-text) 12%);
+  box-shadow: var(--shadow-float);
+}
+
+.chromo-glass-pill {
+  background: color-mix(in oklab, var(--color-float) 84%, transparent);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  border: 1px solid color-mix(in oklab, var(--color-accent) 34%, var(--color-border-strong) 66%);
+  border-radius: var(--radius-capsule);
+  box-shadow: var(--shadow-float);
+}
+
+.chromo-loupe-ring {
+  pointer-events: none;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--color-canvas) 76%, transparent);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  border: 1.5px solid color-mix(in oklab, var(--color-accent) 72%, var(--color-text) 28%);
+  box-shadow: var(--shadow-float);
+}
+
+@keyframes chromoLaserPulse {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1.0; }
+}
+
+.chromo-agent-laser {
+  animation: chromoLaserPulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chromo-agent-laser,
+  .animate-orb-breathing,
+  .animate-orb-curiosity,
+  .animate-wave-spin,
+  .animate-float-gentle {
+    animation: none !important;
+  }
+}
+
+/* Live Machado CVD optical preview filters (Appearance Settings) */
+[data-cvd-preview="protanopia"] { filter: url(#kubona-cvd-protanopia); }
+[data-cvd-preview="deuteranopia"] { filter: url(#kubona-cvd-deuteranopia); }
+[data-cvd-preview="tritanopia"] { filter: url(#kubona-cvd-tritanopia); }

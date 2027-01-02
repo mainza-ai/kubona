@@ -14,6 +14,9 @@ Package {
         Dep { name: "materials", source: .Blood },
         Dep { name: "noise", source: .Blood },
         Dep { name: "image", source: .Blood },
+        Dep { name: "audio", source: .Blood },
+        Dep { name: "audio.sfx", source: .Blood },
+        Dep { name: "flac", source: .Blood },
         Dep { name: "kubona_canonical" },
     ]
 }

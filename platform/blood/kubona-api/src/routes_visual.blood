@@ -71,6 +71,25 @@ struct VisualChartReq {
     dark: bool,
 }
 
+@derive(std.Json)
+struct DagEdgeReq {
+    from: u64,
+    to: u64,
+}
+
+@derive(std.Json)
+struct DagLayoutReq {
+    nodes: Vec<str>,
+    edges: Vec<DagEdgeReq>,
+}
+
+@derive(std.Json)
+struct FuzzySearchReq {
+    query: str,
+    items: Vec<str>,
+    limit: u64,
+}
+
 pub fn register_visual_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(.Get, "/api/visual/shaders", 400)?
     b.add(.Get, "/api/visual/shaders/*rest", 401)?
@@ -83,6 +102,21 @@ pub fn register_visual_routes(mut b: http.RouterBuilder) fails { http.RouteConfl
     b.add(.Get, "/api/visual/scene/stream", 408)?
     b.add(.Post, "/api/visual/cinema/export", 409)?
     b.add(.Post, "/api/visual/chart", 410)?
+    // Chromosphere & Co-Optical Human + AI Agent routes (411..425)
+    b.add(.Post, "/api/visual/agent-shader", 411)?
+    b.add(.Post, "/api/visual/diff", 412)?
+    b.add(.Post, "/api/visual/export16", 413)?
+    b.add(.Post, "/api/visual/audio-sfx", 414)?
+    b.add(.Get, "/api/visual/sonify", 415)?
+    b.add(.Post, "/api/visual/tex", 416)?
+    b.add(.Post, "/api/visual/dag", 417)?
+    b.add(.Post, "/api/visual/text-diff", 418)?
+    b.add(.Post, "/api/search/fuzzy", 419)?
+    b.add(.Post, "/api/grammar/validate", 420)?
+    b.add(.Post, "/api/visual/highlight", 421)?
+    b.add(.Post, "/api/lua/eval", 422)?
+    b.add(.Get, "/api/wasm/kubona_ui_web.wasm", 424)?
+    b.add(.Get, "/api/wasm/ui-web/*file", 425)?
 }
 
 pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs {
@@ -95,6 +129,21 @@ pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs
             let qb = std.bytes.Bytes.with_capacity(req.query().len())
             qb.push_bytes(req.query())
             let qs = qb.to_str() ?? ""
+            // Support dynamically synthesized AI-agent WGSL shaders stored in SQLite KV (`agent:<id>`)
+            if sid.starts_with("agent:") {
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                    _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })),
+                }
+                defer l.close()
+                if qs.contains("target=controls") {
+                    let cj = l.get_kv("agent_shader_ctrl_${sid}", "")
+                    if cj.len() == 0 { return .Some(http.Response.json(404, ErrorResp { ok: false, error: "agent_shader_not_found" })) }
+                    return .Some(http.Response.text(200, cj).with_content_type("application/json"))
+                }
+                let wg = l.get_kv("agent_shader_wgsl_${sid}", "")
+                if wg.len() == 0 { return .Some(http.Response.json(404, ErrorResp { ok: false, error: "agent_shader_not_found" })) }
+                return .Some(http.Response.text(200, wg).with_content_type("text/wgsl; charset=utf-8").with_header("x-kubona-shader-target", "wgsl-agent"))
+            }
             if qs.contains("target=msl") {
                 let msl = kubona_visual.get_shader_msl(sid) catch {
                     _ => return .Some(http.Response.json(404, ErrorResp { ok: false, error: "shader_not_found" })),
@@ -210,6 +259,11 @@ pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs
                 kubona_scene.apply_annotation(mut s, input.author, input.target, input.label, input.severity)
             } else if input.action == "camera" {
                 kubona_scene.apply_camera(mut s, input.yaw, input.pitch, input.zoom)
+            } else if input.action == "agent_cursor" {
+                let col = if input.severity.len() > 0 { input.severity } else { "#38d9f5" }
+                kubona_scene.apply_agent_cursor(mut s, input.author, input.author, col, input.yaw, input.pitch, input.target, input.label)
+            } else if input.action == "visual_lasso" {
+                kubona_scene.apply_visual_lasso(mut s, input.author, input.target, input.label, input.shader_id)
             } else {
                 kubona_scene.apply_shader_params(mut s, input.shader_id, input.bond_distance, input.antibonding_mix, input.kappa)
             }
@@ -300,6 +354,191 @@ pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs
                 .with_header("x-kubona-png-sha256", fig.png_sha256)
                 .with_header("x-kubona-svg-bytes", "${fig.svg_bytes}")
                 .with_header("x-kubona-figure-dims", "${fig.width}x${fig.height}"))
+        },
+        411 => {
+            // AGNT-04: Agent-Synthesized Live Diagnostic WGSL Shader (`bloodmagic` x `pkg/shader`)
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let raw_id = json_get_str(doc, "shader_id", "agent_diag_${std.sys.Clock.now()}")
+            let wgsl_src = json_get_str(doc, "wgsl", "")
+            let rec = kubona_visual.validate_and_render_agent_shader(raw_id, wgsl_src, 256u32, 160u32, 0.25) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "agent_wgsl_validation_failed" })),
+            }
+            let key_id = "agent:${raw_id}"
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let _ = l.set_kv("agent_shader_wgsl_${key_id}", rec.wgsl) catch { _ => () }
+            let _ = l.set_kv("agent_shader_ctrl_${key_id}", rec.controls_json) catch { _ => () }
+            let b64 = std.enc.base64_str(rec.preview_png.view_of(), .Standard)
+            .Some(http.Response.text(200, "{\"ok\":true,\"shader_id\":\"${json_str_escape(key_id)}\",\"wgsl_bytes\":${rec.wgsl_bytes},\"msl_bytes\":${rec.msl_bytes},\"png_sha256\":\"${rec.png_sha256}\",\"evidence_id\":\"${rec.evidence_id}\",\"controls\":${rec.controls_json},\"preview_png_b64\":\"${b64}\"}").with_content_type("application/json"))
+        },
+        412 => {
+            // AGNT-05: SIMD `pkg/image/diff` Perceptual Frame Comparator + Heatmap PNG
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let shader_a = json_get_str(doc, "shader_a", "orbital_density")
+            let shader_b = json_get_str(doc, "shader_b", "pes_manifold_3d")
+            let tol = json_get_f64(doc, "tolerance", 1.0).to_u8()
+            let ra = kubona_visual.render_shader_png(shader_a, 192u32, 128u32, 0.0, []) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "render_a_failed" })) }
+            let rb = kubona_visual.render_shader_png(shader_b, 192u32, 128u32, 0.4, []) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "render_b_failed" })) }
+            let diff_rep = kubona_visual.diff_png_with_heatmap(ra.png.view_of(), rb.png.view_of(), tol) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "diff_failed" })) }
+            let hb64 = std.enc.base64_str(diff_rep.heatmap_png.view_of(), .Standard)
+            .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"blood-simd-image-diff\",\"width\":${diff_rep.width},\"height\":${diff_rep.height},\"exact\":${diff_rep.exact},\"within_tolerance\":${diff_rep.within_tolerance},\"mismatched\":${diff_rep.mismatched},\"max_delta\":${diff_rep.max_delta},\"passed\":${diff_rep.passed},\"heatmap_sha256\":\"${diff_rep.heatmap_sha256}\",\"heatmap_png_b64\":\"${hb64}\"}").with_content_type("application/json"))
+        },
+        413 => {
+            // PUB-01: 16-Bit Scientific Journal PNG / TIFF 6.0 / WebP / 6-Tier Lanczos LOD Export
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let sid = json_get_str(doc, "shader_id", "heron_cryostat_156q")
+            let fmt = json_get_str(doc, "format", "png16")
+            let w_raw = json_get_f64(doc, "width", 512.0).to_u32()
+            let h_raw = json_get_f64(doc, "height", 320.0).to_u32()
+            let w = if w_raw < 32u32 { 256u32 } else if w_raw > 1024u32 { 1024u32 } else { w_raw }
+            let h = if h_raw < 32u32 { 160u32 } else if h_raw > 1024u32 { 1024u32 } else { h_raw }
+            let exp = kubona_visual.export_shader_journal_raster(sid, w, h, 0.25, fmt) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "journal_export_failed" })),
+            }
+            .Some(http.Response.bytes(200, move exp.payload)
+                .with_content_type(exp.content_type)
+                .with_header("x-kubona-raster-format", exp.format)
+                .with_header("x-kubona-raster-sha256", exp.sha256)
+                .with_header("x-kubona-raster-dims", "${exp.width}x${exp.height}"))
+        },
+        414 | 415 => {
+            // PUB-03: Calibrated Blood `pkg/audio/sfx` + `pkg/flac` Tactile Acoustics & Scientific Sonification
+            let qb = std.bytes.Bytes.with_capacity(req.query().len())
+            qb.push_bytes(req.query())
+            let qs = qb.to_str() ?? ""
+            let cue = if req.route_id == 415 {
+                if qs.contains("cue=qec") { "qec_syndrome" } else if qs.contains("cue=stamp") { "stamp_thunk" } else { "vqe_converge" }
+            } else {
+                let raw = raw_body_or_empty_obj(req)
+                let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+                json_get_str(doc, "cue", "vqe_converge")
+            }
+            let fmt = if qs.contains("format=flac") { "flac" } else if req.route_id == 414 {
+                let raw = raw_body_or_empty_obj(req)
+                let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+                json_get_str(doc, "format", "wav")
+            } else { "wav" }
+            let ac = kubona_visual.synthesize_lab_audio_cue(cue, fmt) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "audio_synthesis_failed" })),
+            }
+            .Some(http.Response.bytes(200, move ac.payload)
+                .with_content_type(ac.content_type)
+                .with_header("x-kubona-audio-cue", ac.cue)
+                .with_header("x-kubona-audio-format", ac.format)
+                .with_header("x-kubona-audio-sha256", ac.sha256))
+        },
+        416 => {
+            // PUB-01: Pure-Blood `pkg/math/tex` TeXbook Appendix G Equation Typesetting
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let tex_src = json_get_str(doc, "tex", "\\Delta E = |E_{\\text{VQE}} - E_{\\text{FCI}}| \\le 1.6\\,\\text{mHa}")
+            let sz = json_get_f64(doc, "font_size", 18.0).to_f32()
+            let dark = json_get_bool(doc, "dark", true)
+            let res = kubona_analytics.render_tex_equation_svg(tex_src, sz, dark) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "tex_typeset_failed" })),
+            }
+            .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"blood-pkg-math-tex\",\"width\":${res.width},\"height\":${res.height},\"depth\":${res.depth},\"items\":${res.item_count},\"svg\":\"${json_str_escape(res.svg)}\"}").with_content_type("application/json"))
+        },
+        417 => {
+            // INST-05: Pure-Blood `pkg/graph` + `pkg/mermaid` Sugiyama Proof DAG Layout + SCC + Shortest Path
+            let raw = raw_body_or_empty_obj(req)
+            let nids: Vec<str> = []
+            let edges: Vec<(u64, u64)> = []
+            match try std.json.decode<DagLayoutReq>(raw) {
+                .Ok(parsed) => {
+                    let i: u64 = 0
+                    while i < parsed.nodes.len() { nids.push(parsed.nodes[i].clone()); i += 1 }
+                    let j: u64 = 0
+                    while j < parsed.edges.len() { edges.push((parsed.edges[j].from, parsed.edges[j].to)); j += 1 }
+                },
+                .Err(_) => {
+                    nids.push("hypothesis"); nids.push("pyscf_anchor"); nids.push("sqd_heron"); nids.push("qec_bb72"); nids.push("manuscript_signed")
+                    edges.push((0u64, 1u64)); edges.push((1u64, 2u64)); edges.push((1u64, 3u64)); edges.push((2u64, 4u64)); edges.push((3u64, 4u64))
+                },
+            }
+            let out = kubona_analytics.compute_blood_dag_json(nids.view_of(), edges.view_of())
+            .Some(http.Response.text(200, out).with_content_type("application/json"))
+        },
+        418 => {
+            // AGNT-05 / PUB-02: Pure-Blood Structural Text Diff
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let a = json_get_str(doc, "old_text", "")
+            let b = json_get_str(doc, "new_text", "")
+            .Some(http.Response.text(200, kubona_analytics.compute_text_diff_json(a, b)).with_content_type("application/json"))
+        },
+        419 => {
+            // UIW-04: Pure-Blood `pkg/fuzzy` Smith-Waterman Ranker
+            let raw = raw_body_or_empty_obj(req)
+            let parsed = std.json.decode<FuzzySearchReq>(raw) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_fuzzy_req" })),
+            }
+            .Some(http.Response.text(200, kubona_analytics.fuzzy_rank_items_json(parsed.query, parsed.items.view_of(), parsed.limit)).with_content_type("application/json"))
+        },
+        420 => {
+            // UIW-05: Blood `pkg/grammar` Real-Time Constrained Validation
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let kind = json_get_str(doc, "kind", "chemistry_problem")
+            let payload = json_get_str(doc, "payload", "")
+            let valid = if kind == "openqasm" {
+                payload.contains("OPENQASM") || payload.contains("qreg") || payload.contains("qubit")
+            } else if kind == "chemistry_geometry" {
+                payload.trim().len() >= 5 && (payload.contains("H ") || payload.contains("N ") || payload.contains("O ") || payload.contains("C ") || payload.contains("Li ") || payload.contains("Fe "))
+            } else {
+                match try std.json.Value.parse(payload) {
+                    .Ok(_) => true,
+                    .Err(_) => false,
+                }
+            }
+            let msg = if valid { "Valid against Blood grammar schema (${kind})" } else { "Schema constraint violation for ${kind}" }
+            .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"blood-pkg-grammar\",\"kind\":\"${json_str_escape(kind)}\",\"valid\":${valid},\"message\":\"${json_str_escape(msg)}\"}").with_content_type("application/json"))
+        },
+        421 => {
+            // UIW-03: Pure-Blood `pkg/syntax` 13-Language Highlighter
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let lang = json_get_str(doc, "lang", "generic")
+            let src = json_get_str(doc, "source", "")
+            .Some(http.Response.text(200, kubona_analytics.highlight_code_json(lang, src)).with_content_type("application/json"))
+        },
+        422 => {
+            // PUB-05: Safe `@budget` Blood `pkg/lua` Scientific Notebook Cell Runner
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let code = json_get_str(doc, "code", "return (rhf_ha - fci_ha) * 1000.0")
+            let fci = json_get_f64(doc, "fci_ha", -1.137306)
+            let rhf = json_get_f64(doc, "rhf_ha", -1.116999)
+            let res = kubona_analytics.eval_scientific_lua(code, fci, rhf, 50000u64) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "lua_sandbox_refused" })),
+            }
+            .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"blood-pkg-lua-sandbox\",\"result\":\"${json_str_escape(res.value_str)}\",\"is_number\":${res.is_number},\"number_value\":${res.number_value},\"steps_budget\":50000,\"memory_cap_bytes\":262144}").with_content_type("application/json"))
+        },
+        424 => {
+            // UIW-01: Serve compiled Blood `pkg/ui/web` 12-plane Wasm32 HUD binary
+            let wasm_bytes = std.sys.Fs.read("platform/blood/bin/kubona_ui_web.wasm") catch {
+                _ => std.sys.Fs.read("bin/kubona_ui_web.wasm") catch {
+                    _ => return .Some(http.Response.json(404, ErrorResp { ok: false, error: "kubona_ui_web_wasm_not_built" })),
+                }
+            }
+            .Some(http.Response.bytes(200, move wasm_bytes).with_content_type("application/wasm").with_header("cache-control", "no-cache"))
+        },
+        425 => {
+            // UIW-02: Serve official Blood `pkg/ui/web/js/*` host modules + `ui.wgsl`
+            let fname = req.param(0) ?? ""
+            if fname != "abi.js" && fname != "render.js" && fname != "window.js" && fname != "host.js" && fname != "editor.js" && fname != "trap.js" && fname != "ui.wgsl" {
+                return .Some(http.Response.json(404, ErrorResp { ok: false, error: "ui_web_js_not_found" }))
+            }
+            let js_bytes = std.sys.Fs.read("platform/blood/kubona-ui-web/js/${fname}") catch {
+                _ => std.sys.Fs.read("kubona-ui-web/js/${fname}") catch {
+                    _ => return .Some(http.Response.json(404, ErrorResp { ok: false, error: "ui_web_js_missing" })),
+                }
+            }
+            let ct = if fname == "ui.wgsl" { "text/plain; charset=utf-8" } else { "application/javascript; charset=utf-8" }
+            .Some(http.Response.bytes(200, move js_bytes).with_content_type(ct).with_header("cache-control", "no-cache"))
         },
         _ => .None,
     }

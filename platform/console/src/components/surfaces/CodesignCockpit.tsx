@@ -14,6 +14,8 @@ import type { ChartSpec } from '@/components/data/chart';
 import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 
+const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
+
 // Circuit co-design cockpit (read-only scoring).
 // Talks only to Go (:8080) read-only routes; validity ground truth stays
 // Python-owned (kickmix evaluator). No job-submission endpoints (hard rule).
@@ -1344,6 +1346,13 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           </div>
         )}
       </details>
+
+      {/* Instrument 3: BB-[[72,12,6]] Tanner Lattice & Parity Matrix (Chromosphere WebGPU) */}
+      <div className="space-y-2" data-testid="bb72-tanner-panel">
+        <React.Suspense fallback={<div className="text-caption text-muted">Loading BB-[[72,12,6]] Tanner lattice…</div>}>
+          <LazyBloodShaderViewport defaultShader="bb72_tanner_lattice" compact />
+        </React.Suspense>
+      </div>
 
       <div className="rounded-card border border-warning-edge bg-warning-wash p-4 text-[12px] text-warning-ink">
         Validity ground truth is the Python kickmix evaluator (simulator-only, Aer local). This cockpit scores numbers only — never verdicts. Paper gains (12×/32×/39×/…) are Anthropic-claimed until independently rerun.

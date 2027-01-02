@@ -1,0 +1,77 @@
+namespace kubona_visual
+
+test "chromosphere heron cryostat 156q and bb72 tanner shaders compile and render deterministically" {
+    let h = render_shader_png("heron_cryostat_156q", 96u32, 64u32, 0.5, [])?
+    assert h.png.len() > 500
+    assert h.wgsl_bytes > 1000
+    assert h.msl_bytes > 1000
+    assert h.evidence_id.starts_with("ev_")
+
+    let bb = render_shader_png("bb72_tanner_lattice", 96u32, 64u32, 0.5, [])?
+    assert bb.png.len() > 500
+    assert bb.wgsl_bytes > 1000
+}
+
+test "agent-synthesized custom WGSL shader validates reflects controls and renders CPU golden PNG" {
+    let wgsl = "// @shader name(\"Agent Diagnostic Nodal Plane\") tags(agent, custom)
+struct Params {
+  // @range(0.1, 4.0) step(0.1) default(1.5) label(\"Nodal Frequency\")
+  freq: f32,
+  // @color default(#38d9f5) label(\"Signal Ink\")
+  ink: vec3f,
+}
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let v = 0.5 + 0.5 * sin(uv.x * params.freq * 6.28318);
+  return vec4f(params.ink * v, 1.0);
+}"
+    let rec = validate_and_render_agent_shader("agent_nodal_v1", wgsl, 64u32, 48u32, 0.25)?
+    assert rec.wgsl_bytes > 200
+    assert rec.msl_bytes > 200
+    assert rec.controls_json.contains("Nodal Frequency")
+    assert rec.preview_png.len() > 150
+    assert rec.evidence_id.starts_with("ev_")
+}
+
+test "SIMD image.diff perceptual heatmap catches frame delta and passes identical frames" {
+    let a = render_shader_png("heron_cryostat_156q", 64u32, 48u32, 0.0, [])?
+    let b = render_shader_png("heron_cryostat_156q", 64u32, 48u32, 1.2, [])?
+    let same = diff_png_with_heatmap(a.png.view_of(), a.png.view_of(), 0u8)?
+    assert same.passed
+    assert same.mismatched == 0
+    assert same.heatmap_png.len() > 100
+
+    let delta = diff_png_with_heatmap(a.png.view_of(), b.png.view_of(), 0u8)?
+    assert !delta.passed
+    assert delta.mismatched > 0
+    assert delta.heatmap_png.len() > 100
+}
+
+test "16-bit scientific journal PNG TIFF lossless WebP and Lanczos LOD exports succeed" {
+    let p16 = export_shader_journal_raster("bb72_tanner_lattice", 64u32, 48u32, 0.0, "png16")?
+    assert p16.payload.len() > 400
+    assert p16.content_type == "image/png"
+
+    let t16 = export_shader_journal_raster("bb72_tanner_lattice", 64u32, 48u32, 0.0, "tiff16")?
+    assert t16.payload.len() > 400
+    assert t16.content_type == "image/tiff"
+
+    let wp = export_shader_journal_raster("bb72_tanner_lattice", 64u32, 48u32, 0.0, "webp")?
+    assert wp.payload.len() > 100
+    assert wp.content_type == "image/webp"
+
+    let lod = export_shader_journal_raster("bb72_tanner_lattice", 256u32, 192u32, 0.0, "lod_128")?
+    assert lod.width == 128u32
+    assert lod.payload.len() > 200
+}
+
+test "calibrated Blood audio.sfx WAV and lossless RFC 9639 FLAC cues synthesize cleanly" {
+    let wav = synthesize_lab_audio_cue("vqe_converge", "wav")?
+    assert wav.content_type == "audio/wav"
+    assert wav.payload.len() > 10000
+    assert wav.payload[0] == 'R' && wav.payload[1] == 'I' && wav.payload[2] == 'F' && wav.payload[3] == 'F'
+
+    let fl = synthesize_lab_audio_cue("stamp_thunk", "flac")?
+    assert fl.content_type == "audio/flac"
+    assert fl.payload.len() > 2000
+    assert fl.payload[0] == 'f' && fl.payload[1] == 'L' && fl.payload[2] == 'a' && fl.payload[3] == 'C'
+}

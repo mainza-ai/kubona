@@ -7,6 +7,7 @@ import { fetchQirCompile, type QirCompileReceipt } from '@/lib/api';
 import { asRecord } from '@/lib/guards';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { Button } from '@/components/ui/Button';
+import { computeBloodDagLayout, probeBloodVisualCapability } from '@/lib/blood-visual';
 import {
   buildFallbackDagLayout,
   DAG_NODE_H,
@@ -42,6 +43,7 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
   const [receipt, setReceipt] = useState<QirCompileReceipt | null | undefined>(undefined);
   const [compileError, setCompileError] = useState<string | null>(null);
   const [compiling, setCompiling] = useState(false);
+  const [bloodDagMeta, setBloodDagMeta] = useState<{ acyclic: boolean; sccCount: number; shortestPath: string[] } | null>(null);
   const hasSettledExperiments = (campaign?.experiments?.length ?? 0) > 0;
   const [dagViewMode, setDagViewMode] = useState<'auto' | 'provenance' | 'circuit'>('auto');
   const activeDagMode = dagViewMode === 'auto' ? (hasSettledExperiments ? 'provenance' : 'circuit') : dagViewMode;
@@ -218,6 +220,35 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
 
   const graph = workerGraph?.key === layoutKey ? workerGraph.layout : fallbackGraph;
   const selected = graph.nodes.find((n) => n.id === selectedId) ?? null;
+
+  // Verify DAG topology & shortest provenance path via Blood `pkg/graph` (capability-gated)
+  useEffect(() => {
+    if (graph.nodes.length === 0) return;
+    let active = true;
+    const nodeIds = graph.nodes.map((n) => n.id);
+    const idToIdx = new Map(nodeIds.map((id, i) => [id, i]));
+    const edges = graph.edges
+      .map((e) => ({ from: idToIdx.get(e.source) ?? -1, to: idToIdx.get(e.target) ?? -1 }))
+      .filter((e) => e.from >= 0 && e.to >= 0);
+    void probeBloodVisualCapability().then(async (supported) => {
+      if (!active || !supported) return;
+      try {
+        const res = await computeBloodDagLayout(nodeIds, edges);
+        if (active && res.ok) {
+          setBloodDagMeta({
+            acyclic: res.is_acyclic,
+            sccCount: res.scc_count,
+            shortestPath: res.shortest_path,
+          });
+        }
+      } catch {
+        // fallback layout remains authoritative
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [graph.nodes, graph.edges]);
   const provenance = campaign?.notebook?.provenance_hash;
   // The campaign currently stores the synthesized proposal DAG, not an
   // executed circuit graph. Keep the measured result in the Measurement /
@@ -248,6 +279,15 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
       <div className="pt-20 pb-1 flex flex-wrap items-center justify-center gap-2 font-code text-[12px] text-muted shrink-0">
         <ProvenanceBadge kind={proposedOnly ? 'proposed' : 'measured'} detail={isProvenanceDag ? 'Multi-domain settled campaign provenance graph.' : proposedOnly ? 'Synthesized proposal; the execution result is in Measurement/Claim.' : 'Executed circuit evidence.'} />
         <span>{dagLabel} · {graph.nodes.length} nodes · {graph.edges.length} edges · {campaign?.target_system || 'untargeted'}</span>
+        {bloodDagMeta && (
+          <span
+            className="rounded-capsule border border-info-edge bg-info-wash px-2 py-0.5 text-[11px] text-info-ink"
+            data-testid="blood-pkg-graph-badge"
+          >
+            Blood pkg/graph: {bloodDagMeta.acyclic ? 'DAG verified' : 'cycle'} · {bloodDagMeta.sccCount} SCC
+            {bloodDagMeta.shortestPath.length > 0 ? ` · path(${bloodDagMeta.shortestPath.length})` : ''}
+          </span>
+        )}
         {hasSettledExperiments && (campaign?.quantum_factors?.dag_nodes?.length ?? 0) > 0 && (
           <Button
             size="compact"

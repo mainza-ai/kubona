@@ -1,6 +1,9 @@
-/// Kubona Phase 5 Wasm32 Browser Compute Module (`--target wasm32-unknown-unknown --emit cdylib`).
-/// Exports pure-Blood (`caps: []`) QIR analysis, BioAlign v2 rigid TM-score, IFC checks,
-/// and canonical JSON evidence validation for sub-millisecond in-browser Observatory Console execution.
+/// Kubona Chromosphere Wasm32 Browser Compute Module (`--target wasm32-unknown-unknown --emit cdylib`).
+/// Exports 18 pure-Blood (`caps: []`) functions for sub-millisecond in-browser execution:
+/// QIR analysis, BioAlign v2 rigid TM-score, canonical JSON evidence check, IFC lattice,
+/// `pkg/fuzzy` ranking, `pkg/color` WCAG/luminance, `pkg/decimal` exact mHa delta,
+/// `pkg/rational` stoichiometry, 3D bond angle, `kubona_grammar` validation, `pkg/math/tex` SVG,
+/// `pkg/md` GFM HTML, `pkg/syntax` 13-language spans, pure-Blood LCS text diff, and `pkg/graph` DAG.
 Package {
     name: "kubona_wasm"
     src: "src"
@@ -8,8 +11,14 @@ Package {
     ffi: Ffi { symbols: ["kubona_wasm_*"] }
     deps: [
         Dep { name: "kubona_canonical" },
+        Dep { name: "kubona_grammar" },
         Dep { name: "kubona_ifc_core" },
         Dep { name: "kubona_qir_core" },
         Dep { name: "kubona_bioalign_core" },
+        Dep { name: "kubona_analytics" },
+        Dep { name: "color", source: .Blood },
+        Dep { name: "decimal", source: .Blood },
+        Dep { name: "rational", source: .Blood },
+        Dep { name: "fuzzy", source: .Blood },
     ]
 }

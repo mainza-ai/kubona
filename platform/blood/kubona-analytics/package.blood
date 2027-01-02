@@ -21,5 +21,10 @@ Package {
         Dep { name: "gguf", source: .Blood },
         Dep { name: "syntax", source: .Blood },
         Dep { name: "text.font", source: .Blood },
+        Dep { name: "math.tex", source: .Blood },
+        Dep { name: "md", source: .Blood },
+        Dep { name: "epub", source: .Blood },
+        Dep { name: "fuzzy", source: .Blood },
+        Dep { name: "graph", source: .Blood },
     ]
 }

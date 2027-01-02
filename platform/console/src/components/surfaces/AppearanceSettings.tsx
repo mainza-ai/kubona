@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   DEFAULT_APPEARANCE,
   TINT_OPTIONS,
@@ -11,9 +11,18 @@ import {
   type DensityMode,
   type ThemeMode,
 } from '@/lib/appearance';
+import {
+  checkBloodContrast,
+  probeBloodVisualCapability,
+  type BloodContrastResult,
+} from '@/lib/blood-visual';
+
+type CvdPreviewMode = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia';
 
 export function AppearanceSettings() {
   const [prefs, setPrefs] = useState<AppearancePreferences>(() => loadAppearance());
+  const [cvdMode, setCvdMode] = useState<CvdPreviewMode>('none');
+  const [contrastReport, setContrastReport] = useState<BloodContrastResult | null>(null);
 
   const update = (patch: Partial<AppearancePreferences>) => {
     const apply = () => {
@@ -33,19 +42,79 @@ export function AppearanceSettings() {
     }
   };
 
+  // Apply Machado CVD simulation preview attribute cleanly on documentElement
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (cvdMode === 'none') {
+      document.documentElement.removeAttribute('data-cvd-preview');
+    } else {
+      document.documentElement.setAttribute('data-cvd-preview', cvdMode);
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-cvd-preview');
+    };
+  }, [cvdMode]);
+
+  // Live Blood `pkg/color` WCAG 2.2 contrast audit (capability-gated)
+  useEffect(() => {
+    let active = true;
+    const isLight = prefs.theme === 'light';
+    const fg = isLight ? '#18181b' : '#f2f2f7';
+    const bg = isLight ? '#f8fafc' : '#111318';
+    void probeBloodVisualCapability().then(async (supported) => {
+      if (!active || !supported) return;
+      try {
+        const r = await checkBloodContrast(fg, bg);
+        if (active) setContrastReport(r);
+      } catch {
+        // leave null on offline
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [prefs.theme, prefs.contrast]);
+
   return (
     <section aria-label="Appearance settings" className="k-surface p-5 space-y-5">
+      {/* Hidden inline SVG Machado CVD color-vision deficiency simulation matrices */}
+      <svg className="sr-only" aria-hidden="true" width="0" height="0">
+        <defs>
+          <filter id="kubona-cvd-protanopia">
+            <feColorMatrix
+              type="matrix"
+              values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0"
+            />
+          </filter>
+          <filter id="kubona-cvd-deuteranopia">
+            <feColorMatrix
+              type="matrix"
+              values="0.625 0.375 0 0 0  0.700 0.300 0 0 0  0 0.300 0.700 0 0  0 0 0 1 0"
+            />
+          </filter>
+          <filter id="kubona-cvd-tritanopia">
+            <feColorMatrix
+              type="matrix"
+              values="0.950 0.050 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0"
+            />
+          </filter>
+        </defs>
+      </svg>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-body-strong font-semibold text-text">Appearance</h3>
           <p className="text-[12px] text-muted">
-            Warm-graphite surface ladder, light mode inversion, accent tints, and accessible legibility axes.
+            Warm-graphite surface ladder, light mode inversion, accent tints, Blood WCAG audit, and CVD legibility axes.
           </p>
         </div>
         <button
           type="button"
           className="k-button"
-          onClick={() => update(DEFAULT_APPEARANCE)}
+          onClick={() => {
+            setCvdMode('none');
+            update(DEFAULT_APPEARANCE);
+          }}
         >
           Reset defaults
         </button>
@@ -115,6 +184,38 @@ export function AppearanceSettings() {
             </button>
           ))}
         </div>
+      </div>
+
+      {/* Machado Color-Vision Deficiency Live Optical Preview + Blood pkg/color WCAG Audit */}
+      <div className="space-y-2 pt-1 border-t border-border">
+        <span className="k-field-label block">Color-Vision Deficiency (Machado CVD Optical Preview)</span>
+        <div className="k-segmented" role="radiogroup" aria-label="CVD optical simulation">
+          {(['none', 'protanopia', 'deuteranopia', 'tritanopia'] as CvdPreviewMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              role="radio"
+              aria-checked={cvdMode === mode}
+              onClick={() => setCvdMode(mode)}
+              className={`k-segmented-item ${cvdMode === mode ? 'is-selected' : ''}`}
+              data-testid={`cvd-preview-${mode}`}
+            >
+              {mode === 'none' ? 'Standard' : mode[0].toUpperCase() + mode.slice(1)}
+            </button>
+          ))}
+        </div>
+        {contrastReport && (
+          <div
+            className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[11px] text-label-secondary"
+            data-testid="blood-wcag-contrast-audit"
+          >
+            <span className="rounded-chip border border-success-edge bg-success-wash px-2 py-0.5 text-success-ink">
+              Blood pkg/color WCAG: {contrastReport.ratio.toFixed(2)}:1
+            </span>
+            <span>AA: {contrastReport.aa_normal ? 'PASS' : 'FAIL'}</span>
+            <span>AAA: {contrastReport.aaa_normal ? 'PASS' : 'FAIL'}</span>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-6 pt-1">

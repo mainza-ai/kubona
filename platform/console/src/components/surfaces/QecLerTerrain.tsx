@@ -20,7 +20,7 @@ export function QecLerTerrain({ sessionId, target }: { sessionId?: string; targe
   const [runs, setRuns] = useState<QecRunRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedFamily, setSelectedFamily] = useState<string>('auto');
-  const [showBloodTerrain, setShowBloodTerrain] = useState(false);
+  const [showBloodTerrain, setShowBloodTerrain] = useState(true);
 
   useEffect(() => {
     if (!sessionId) return;

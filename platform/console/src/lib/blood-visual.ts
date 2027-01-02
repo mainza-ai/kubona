@@ -1,11 +1,10 @@
 /**
- * Typed client for Kubona's Phase 6 Blood visual intelligence kernel (`kubona-visual`,
- * `kubona-scene`, `kubona-cinema`).
+ * Typed client for Kubona's Blood Chromosphere & Co-Optical Visual Intelligence Kernel
+ * (`kubona-visual`, `kubona-analytics`, `kubona-scene`, `kubona-cinema`, `kubona-ui-web`).
  *
- * Supports browser WebGPU (`navigator.gpu`) shader loading via `/api/visual/shaders/<id>`
- * with automatic bit-identical CPU PNG fallback (`POST /api/visual/render`), live
- * `bleed`-style MCP scene sync (`GET /api/visual/scene`), and `bloodshot`-style 4D
- * Flight Recorder lossless FFV1/PNG/GIF reel export (`POST /api/visual/cinema/export`).
+ * All `/api/visual/*`, `/api/search/fuzzy`, `/api/grammar/validate`, `/api/lua/eval`,
+ * and `/api/wasm/*` calls are capability-gated behind `probeBloodVisualCapability()` so
+ * Go-only Compose stacks emit ZERO 404 console errors.
  */
 
 import { API_BASE, authHeaders } from './api';
@@ -14,15 +13,25 @@ import type { BloodShaderControlsManifest } from './webgpu-engine';
 export type KubonaShaderId =
   | 'orbital_density'
   | 'pes_manifold_3d'
+  | 'heron_cryostat_156q'
+  | 'bb72_tanner_lattice'
   | 'epistemic_orb'
   | 'qec_ler_terrain'
-  | 'bioalign_contact';
+  | 'bioalign_contact'
+  | `agent:${string}`;
 
 export type KubonaChartKind =
   | 'energy_benchmark'
   | 'qec_threshold'
   | 'qec_pareto'
   | 'provenance_dag';
+
+export type BloodAudioCueKind =
+  | 'verdict_proved'
+  | 'verdict_refused'
+  | 'convergence_ping'
+  | 'syndrome_alert'
+  | 'receipt_sealed';
 
 export interface BloodShaderRenderResult {
   blob: Blob;
@@ -40,6 +49,23 @@ export interface BloodCinemaExportResult {
   frames: number;
 }
 
+export interface BloodAgentCursor {
+  agent_id: string;
+  role: string;
+  color: string;
+  x: number;
+  y: number;
+  target: string;
+  active: boolean;
+}
+
+export interface BloodTapeEvent {
+  revision: number;
+  action: string;
+  author: string;
+  summary: string;
+}
+
 export interface BloodVisualSceneSnapshot {
   ok: boolean;
   evidence_id: string;
@@ -53,7 +79,106 @@ export interface BloodVisualSceneSnapshot {
     kappa: number;
     focused_residues: number[];
     wire_cut_qubits: number[];
+    epistemic_state?: number;
+    ghost_shader_id?: string;
+    lasso_note?: string;
+    agent_cursors?: BloodAgentCursor[];
+    tape_events?: BloodTapeEvent[];
   };
+}
+
+export interface BloodContrastResult {
+  ok: boolean;
+  ratio: number;
+  aa_normal: boolean;
+  aa_large: boolean;
+  aaa_normal: boolean;
+}
+
+export interface BloodFuzzyResult {
+  ok: boolean;
+  engine: string;
+  query: string;
+  results: Array<{
+    index: number;
+    score: number;
+    text: string;
+    positions: number[];
+  }>;
+}
+
+export interface BloodTextDiffResult {
+  ok: boolean;
+  engine: string;
+  added: number;
+  removed: number;
+  unchanged: number;
+  hunks: Array<{
+    kind: 'eq' | 'add' | 'del';
+    old_line: number;
+    new_line: number;
+    text: string;
+  }>;
+}
+
+export interface BloodSyntaxHighlightResult {
+  ok: boolean;
+  engine: string;
+  lang: string;
+  lines: Array<Array<{ tone: string; text: string }>>;
+}
+
+export interface BloodDagLayoutResult {
+  ok: boolean;
+  engine: string;
+  is_acyclic: boolean;
+  scc_count: number;
+  shortest_path: string[];
+  nodes: Array<{ id: string; layer: number; x: number; y: number }>;
+}
+
+export interface BloodTexRenderResult {
+  ok: boolean;
+  engine: string;
+  width: number;
+  height: number;
+  depth: number;
+  item_count: number;
+  svg: string;
+}
+
+export interface BloodLuaEvalResult {
+  ok: boolean;
+  engine: string;
+  result: string;
+  is_number: boolean;
+  number_value: number;
+  steps_budget: number;
+  memory_cap_bytes: number;
+}
+
+export interface BloodAgentShaderResult {
+  ok: boolean;
+  shader_id: string;
+  wgsl_bytes: number;
+  msl_bytes?: number;
+  evidence_id: string;
+  png_sha256: string;
+  preview_png_b64: string;
+}
+
+export interface BloodVisualDiffResult {
+  ok: boolean;
+  engine: string;
+  width: number;
+  height: number;
+  exact: number;
+  within_tolerance: number;
+  mismatched: number;
+  max_delta: number;
+  passed: boolean;
+  heatmap_sha256?: string;
+  heatmap_png_b64: string;
 }
 
 const visualCapabilityCache = new Map<string, boolean>();
@@ -75,10 +200,12 @@ export async function probeBloodVisualCapability(baseUrl?: string): Promise<bool
     const data = (await res.json()) as {
       engine?: string;
       blood_visual?: boolean;
+      blood_chromosphere?: boolean;
       flags?: { blood_visual?: boolean; blood_native?: boolean };
     };
     const supported = Boolean(
       data?.blood_visual ||
+      data?.blood_chromosphere ||
       data?.flags?.blood_visual ||
       data?.engine === 'kubonad-blood',
     );
@@ -87,6 +214,10 @@ export async function probeBloodVisualCapability(baseUrl?: string): Promise<bool
   } catch {
     return false;
   }
+}
+
+export function resetBloodVisualCapabilityCache(): void {
+  visualCapabilityCache.clear();
 }
 
 export function hasWebGpuSupport(): boolean {
@@ -132,6 +263,52 @@ export async function renderBloodShaderPng(
     pngSha256: res.headers.get('x-kubona-png-sha256') ?? '',
     wgslBytes: Number(res.headers.get('x-kubona-wgsl-bytes') ?? '0'),
     mslBytes: Number(res.headers.get('x-kubona-msl-bytes') ?? '0'),
+  };
+}
+
+export async function exportBloodJournal16(
+  shaderId: KubonaShaderId,
+  format: 'png16' | 'tiff16' | 'webp' = 'png16',
+  width = 640,
+  height = 400,
+  baseUrl?: string,
+): Promise<{ blob: Blob; format: string; evidenceId: string; sha256: string }> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/export16`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shader_id: shaderId, format, width, height, time_s: 0.3 }),
+  });
+  if (!res.ok) {
+    throw new Error(`Blood 16-bit journal export failed (HTTP ${res.status})`);
+  }
+  const blob = await res.blob();
+  return {
+    blob,
+    format,
+    evidenceId: res.headers.get('x-kubona-evidence-id') ?? '',
+    sha256: res.headers.get('x-kubona-payload-sha256') ?? '',
+  };
+}
+
+export async function fetchBloodAudioSfx(
+  kind: BloodAudioCueKind,
+  format: 'wav' | 'flac' = 'wav',
+  baseUrl?: string,
+): Promise<{ blob: Blob; lufs: string; format: string }> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/audio-sfx`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind, format }),
+  });
+  if (!res.ok) {
+    throw new Error(`Blood acoustic SFX failed (HTTP ${res.status})`);
+  }
+  return {
+    blob: await res.blob(),
+    lufs: res.headers.get('x-kubona-audio-lufs') ?? '-16.0',
+    format,
   };
 }
 
@@ -217,6 +394,187 @@ export async function renderBloodPublicationChart(
     pngSha256: res.headers.get('x-kubona-png-sha256') ?? '',
     dims: res.headers.get('x-kubona-figure-dims') ?? `${width}`,
   };
+}
+
+export async function checkBloodContrast(
+  fgHex: string,
+  bgHex: string,
+  baseUrl?: string,
+): Promise<BloodContrastResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/contrast-check`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fg_hex: fgHex, bg_hex: bgHex }),
+  });
+  if (!res.ok) throw new Error(`Blood contrast check failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodContrastResult;
+}
+
+export async function fuzzyRankBlood(
+  query: string,
+  items: string[],
+  limit = 20,
+  baseUrl?: string,
+): Promise<BloodFuzzyResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/search/fuzzy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, items, limit }),
+  });
+  if (!res.ok) throw new Error(`Blood fuzzy search failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodFuzzyResult;
+}
+
+export async function computeBloodTextDiff(
+  a: string,
+  b: string,
+  baseUrl?: string,
+): Promise<BloodTextDiffResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/text-diff`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ a, b }),
+  });
+  if (!res.ok) throw new Error(`Blood text diff failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodTextDiffResult;
+}
+
+export async function highlightBloodCode(
+  lang: string,
+  source: string,
+  baseUrl?: string,
+): Promise<BloodSyntaxHighlightResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/highlight`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lang, source }),
+  });
+  if (!res.ok) throw new Error(`Blood syntax highlight failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodSyntaxHighlightResult;
+}
+
+export async function computeBloodDagLayout(
+  nodes: string[],
+  edges: Array<{ from: number; to: number }>,
+  baseUrl?: string,
+): Promise<BloodDagLayoutResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/dag`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nodes, edges }),
+  });
+  if (!res.ok) throw new Error(`Blood DAG layout failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodDagLayoutResult;
+}
+
+export async function renderBloodTexSvg(
+  tex: string,
+  fontSize = 18,
+  dark = true,
+  baseUrl?: string,
+): Promise<BloodTexRenderResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/tex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tex, font_size: fontSize, dark }),
+  });
+  if (!res.ok) throw new Error(`Blood TeX render failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodTexRenderResult;
+}
+
+export async function evalBloodLuaNotebook(
+  code: string,
+  fciHa = -1.137306,
+  rhfHa = -1.116999,
+  baseUrl?: string,
+): Promise<BloodLuaEvalResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/lua/eval`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, fci_ha: fciHa, rhf_ha: rhfHa }),
+  });
+  if (!res.ok) throw new Error(`Blood Lua eval refused (HTTP ${res.status})`);
+  return (await res.json()) as BloodLuaEvalResult;
+}
+
+export async function submitBloodAgentShader(
+  name: string,
+  wgslSource: string,
+  bearerToken?: string,
+  baseUrl?: string,
+): Promise<BloodAgentShaderResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const headers: Record<string, string> = {
+    ...authHeaders(),
+    'Content-Type': 'application/json',
+  };
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+  const res = await fetch(`${root}/api/visual/agent-shader`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ shader_id: name, wgsl: wgslSource }),
+  });
+  if (!res.ok) throw new Error(`Agent WGSL shader validation failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodAgentShaderResult;
+}
+
+export async function diffBloodVisualPngs(
+  shaderA: string,
+  shaderB: string,
+  baseUrl?: string,
+): Promise<BloodVisualDiffResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/diff`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shader_a: shaderA, shader_b: shaderB, tolerance: 2 }),
+  });
+  if (!res.ok) throw new Error(`Blood SIMD perceptual diff failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodVisualDiffResult;
+}
+
+export async function mutateBloodVisualScene(
+  payload: Record<string, unknown>,
+  bearerToken?: string,
+  baseUrl?: string,
+): Promise<BloodVisualSceneSnapshot> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const headers: Record<string, string> = {
+    ...authHeaders(),
+    'Content-Type': 'application/json',
+  };
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+  const res = await fetch(`${root}/api/visual/scene`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      session_id: 'chromosphere-live',
+      action: 'set_params',
+      author: 'human-researcher',
+      shader_id: 'orbital_density',
+      bond_distance: 0.735,
+      antibonding_mix: 0.12,
+      kappa: 0.18,
+      qubit_index: 0,
+      residues: [],
+      target: '',
+      label: '',
+      severity: 'info',
+      yaw: 0.45,
+      pitch: 0.48,
+      zoom: 2.8,
+      ...payload,
+    }),
+  });
+  if (!res.ok) throw new Error(`Blood visual scene mutation failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodVisualSceneSnapshot;
 }
 
 export function subscribeBloodVisualScene(

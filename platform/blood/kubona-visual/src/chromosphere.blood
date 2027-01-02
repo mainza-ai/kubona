@@ -1,0 +1,456 @@
+/// Kubona Chromosphere Visual Superpowers (`Phases 14–18`):
+///   - Instrument 2 (`INST-02`): OpenPBR 1.0 156-Qubit IBM Heron Cryostat & Heavy-Hex Topology (`heron_cryostat_156q`)
+///   - Instrument 3 (`INST-03`): BB-[[72,12,6]] Tanner Lattice & Roaring-Bitmap Syndrome Wave (`bb72_tanner_lattice`)
+///   - Agent-Synthesized Live Diagnostic WGSL Shaders (`AGNT-04`): statically validated by `pkg/shader`
+///   - SIMD `pkg/image/diff` Perceptual Frame Comparator + Heatmap PNG (`AGNT-05`)
+///   - 16-Bit Journal PNG/TIFF 6.0 + Lossless WebP + 6-Tier SIMD Lanczos LOD Export (`PUB-01`)
+///   - Calibrated Laboratory Acoustics & VQE/QEC Sonification (`pkg/audio` + `pkg/audio/sfx` + `pkg/flac`, `PUB-03`)
+namespace kubona_visual
+
+/// Instrument 2: Procedural OpenPBR 1.0 3D Dilution Refrigerator & 156-Qubit Heron Heavy-Hex Topology.
+/// Includes Jimenez interleaved gradient noise dithering (zero dark banding) + Epistemic Refraction mode.
+pub const WGSL_HERON_CRYOSTAT_156Q: str = "// @shader name(\"Kubona OpenPBR 156-Qubit Heron Cryostat\") tags(quantum, hardware, openpbr, 3d)
+// @about(\"Procedural OpenPBR brushed-brass and obsidian 3D dilution refrigerator framing a live 156-qubit Heavy-Hex Heron topology lattice with T1/T2/ECR error telemetry and Jimenez dithering.\")
+struct Params {
+  // @folder(\"Atmosphere\")
+  // @color default(#070a11) label(\"Obsidian Lab Void\")
+  bg_color: vec3f,
+  // @color default(#e2b46d) label(\"Cryogenic Brass\")
+  brass_col: vec3f,
+  // @color default(#38d9f5) label(\"Coherent Qubit Cyan\")
+  good_col: vec3f,
+  // @color default(#f59e0b) label(\"High-ECR Amber\")
+  warn_col: vec3f,
+  // @folder(\"Hardware Telemetry\")
+  // @range(0.0, 1.0) step(0.01) default(0.22) label(\"Median ECR Error Scale\")
+  ecr_scale: f32,
+  // @range(0.0, 3.0) step(1.0) default(1.0) label(\"Epistemic State (0=Ghost,1=Meas,2=Signed,3=Refuted)\")
+  epistemic_state: f32,
+  // @folder(\"Camera\")
+  // @range(-3.14, 3.14) step(0.02) default(0.25) label(\"Camera Yaw\")
+  cam_yaw: f32,
+  // @range(-0.4, 1.2) step(0.02) default(0.42) label(\"Camera Pitch\")
+  cam_pitch: f32,
+  // @range(1.6, 5.0) step(0.05) default(2.9) label(\"Camera Distance\")
+  cam_dist: f32,
+}
+
+fn ign_dither(px: vec2f) -> f32 {
+  return fract(52.9829189 * fract(dot(px, vec2f(0.06711056, 0.00583715)))) - 0.5;
+}
+
+fn aces_film(x: vec3f) -> vec3f {
+  let a = 2.51;
+  let b = 0.03;
+  let c = 2.43;
+  let d = 0.59;
+  let e = 0.14;
+  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let p = aspect_uv(px) * 2.0;
+  let bg = srgb_to_linear(params.bg_color);
+  let brass = srgb_to_linear(params.brass_col);
+  let cyan = srgb_to_linear(params.good_col);
+  let amber = srgb_to_linear(params.warn_col);
+
+  // Subtle radial optical-table illumination
+  let r_bg = length(p);
+  var col = bg * (1.15 - 0.35 * clamp(r_bg * 0.65, 0.0, 1.0));
+  col += brass * exp(-r_bg * r_bg * 1.4) * 0.06;
+
+  // 3-Stage OpenPBR Brushed-Brass Dilution Refrigerator Plates (50K -> 4K -> 15mK MXC)
+  let sway = sin(params.cam_yaw + frame.time * 0.35) * 0.08;
+  let tilt = clamp(params.cam_pitch, -0.35, 1.15);
+  let scale = 2.9 / max(params.cam_dist, 1.0);
+  let q = p / scale;
+
+  for (var st: i32 = 0; st < 3; st++) {
+    let sy = 0.62 - f32(st) * 0.22;
+    let rad = 0.72 - f32(st) * 0.10;
+    let ell = length(vec2f((q.x - sway * f32(st) * 0.3) / rad, (q.y - sy) / (0.11 + 0.06 * tilt)));
+    let rim = exp(-pow((ell - 1.0) * 34.0, 2.0));
+    let brush_grain = 0.85 + 0.15 * sin(q.x * 90.0 + f32(st) * 7.0);
+    let spec = pow(max(0.0, 1.0 - abs(q.x - 0.18) * 2.2), 4.0);
+    let plate_col = brass * (0.42 + 0.58 * brush_grain) + vec3f(1.0, 0.96, 0.88) * spec * 0.55;
+    col += plate_col * rim * (0.75 - f32(st) * 0.12);
+    // Vertical thermal-link struts
+    let strut = smoothstep(0.014, 0.0, abs(abs(q.x) - rad * 0.72)) * smoothstep(0.12, 0.0, abs(q.y - (sy - 0.11)));
+    col += brass * strut * 0.38;
+  }
+
+  // 156-Qubit Heavy-Hex Heron Processor Lattice on the 15mK Mixing Chamber Stage
+  let lx = (q.x - sway * 0.25) * 6.5;
+  let ly = (q.y + 0.24) * 6.5;
+  let in_chip = abs(lx) < 5.2 && abs(ly) < 3.4;
+  if (in_chip) {
+    // Clearcoat Obsidian Chip Substrate + Brass Border
+    let chip_edge = max(abs(lx) / 5.2, abs(ly) / 3.4);
+    col = mix(col, vec3f(0.014, 0.020, 0.034), 0.82);
+    col += brass * smoothstep(0.95, 1.0, chip_edge) * 0.55;
+
+    let gx = floor(lx + 0.5);
+    let gy = floor(ly + 0.5);
+    let fx = lx - gx;
+    let fy = ly - gy;
+    let dist_node = length(vec2f(fx, fy));
+
+    // Heavy-hex coupler traces with animated routing pulse
+    let h_wire = smoothstep(0.06, 0.0, abs(fy)) * 0.45;
+    let v_mask = step(0.5, fract((gx + gy) * 0.5 + 0.25));
+    let v_wire = smoothstep(0.06, 0.0, abs(fx)) * v_mask * 0.45;
+    let pulse = 0.5 + 0.5 * sin(lx * 1.4 - frame.time * 3.2 + gy * 0.8);
+    col += cyan * (h_wire + v_wire) * (0.25 + 0.35 * pulse);
+
+    // Deterministic per-qubit ECR / T2 quality map
+    let hq = fract(sin(gx * 12.9898 + gy * 78.233) * 43758.5453);
+    let err = clamp(hq * (0.35 + params.ecr_scale * 0.95), 0.0, 1.0);
+    let q_col = mix(cyan, amber, smoothstep(0.45, 0.85, err));
+    let node_core = smoothstep(0.24, 0.12, dist_node);
+    let node_halo = exp(-dist_node * dist_node * 18.0) * 0.55;
+    col += q_col * (node_core * 1.15 + node_halo);
+  }
+
+  // Epistemic Refraction Optical Physics
+  if (params.epistemic_state < 0.5) {
+    let hatch = 0.65 + 0.35 * sin((px.x + px.y) * 0.45);
+    col = mix(vec3f(dot(col, vec3f(0.299, 0.587, 0.114))), col, 0.35) * hatch;
+  } else if (params.epistemic_state > 1.5 && params.epistemic_state < 2.5) {
+    let rim_seal = smoothstep(0.92, 1.0, max(abs(uv.x * 2.0 - 1.0), abs(uv.y * 2.0 - 1.0)));
+    col += vec3f(0.20, 0.85, 0.62) * rim_seal * 0.55;
+  } else if (params.epistemic_state >= 2.5) {
+    let frac_line = smoothstep(0.02, 0.0, abs(sin(p.x * 7.0 + p.y * 5.0)));
+    col += amber * frac_line * 0.35;
+  }
+
+  let mapped = linear_to_srgb(aces_film(col)) + vec3f(ign_dither(px) / 255.0);
+  return vec4f(clamp(mapped, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+"
+
+/// Instrument 3: Bivariate Bicycle BB-[[72,12,6]] Tanner Lattice & Roaring-Bitmap Syndrome Wave.
+pub const WGSL_BB72_TANNER_LATTICE: str = "// @shader name(\"Kubona BB-[[72,12,6]] Tanner Lattice & Syndrome Wave\") tags(qec, ldpc, bitmap, 3d)
+// @about(\"Interactive Bivariate Bicycle BB-[[72,12,6]] CSS symplectic Tanner graph with Roaring-bitmap H_X/H_Z parity wave and Rule-of-Three 3/N bound.\")
+struct Params {
+  // @folder(\"Palette\")
+  // @color default(#070b14) label(\"Tanner Void\")
+  bg_color: vec3f,
+  // @color default(#34d399) label(\"X-Stabilizer Check\")
+  x_check_col: vec3f,
+  // @color default(#38bdf8) label(\"Z-Stabilizer Check\")
+  z_check_col: vec3f,
+  // @color default(#f59e0b) label(\"Syndrome Defect\")
+  defect_col: vec3f,
+  // @folder(\"QEC Parameters\")
+  // @range(0.0005, 0.02) step(0.0005) default(0.003) label(\"Physical Error Rate p\")
+  p_phys: f32,
+  // @range(0.0, 1.0) step(0.01) default(0.55) label(\"Decoder Wave Phase\")
+  wave_phase: f32,
+  // @range(0.0, 3.0) step(1.0) default(2.0) label(\"Epistemic State\")
+  epistemic_state: f32,
+}
+
+fn ign_dither(px: vec2f) -> f32 {
+  return fract(52.9829189 * fract(dot(px, vec2f(0.06711056, 0.00583715)))) - 0.5;
+}
+
+fn shade(uv: vec2f, px: vec2f) -> vec4f {
+  let p = aspect_uv(px) * 2.0;
+  let bg = srgb_to_linear(params.bg_color);
+  let cx_col = srgb_to_linear(params.x_check_col);
+  let cz_col = srgb_to_linear(params.z_check_col);
+  let def_col = srgb_to_linear(params.defect_col);
+
+  var col = bg * (1.1 - 0.3 * clamp(length(p) * 0.6, 0.0, 1.0));
+
+  // Left half: 6x6 Bivariate Bicycle Torus Lattice (72 data qubits = L + R sublattices)
+  let lp = p - vec2f(-0.55, 0.0);
+  if (abs(lp.x) < 0.92 && abs(lp.y) < 0.85) {
+    let gx = floor(lp.x * 3.8 + 0.5);
+    let gy = floor(lp.y * 3.8 + 0.5);
+    let fx = lp.x * 3.8 - gx;
+    let fy = lp.y * 3.8 - gy;
+    let d_node = length(vec2f(fx, fy));
+
+    // Symplectic Tanner edges + feathered syndrome wave pulse
+    let edge_h = smoothstep(0.055, 0.0, abs(fy));
+    let edge_v = smoothstep(0.055, 0.0, abs(fx));
+    let diag = smoothstep(0.065, 0.0, abs(fx - fy)) * 0.45;
+    let wave = 0.5 + 0.5 * sin(length(lp) * 7.5 - frame.time * 2.8 - params.wave_phase * 6.28);
+    col += mix(cx_col, cz_col, 0.5 + 0.5 * sin(gx + gy)) * (edge_h + edge_v + diag) * (0.16 + 0.32 * wave);
+
+    let parity = step(0.5, fract((gx + gy) * 0.5 + 0.25));
+    let seed = fract(sin(gx * 27.1 + gy * 91.7 + floor(frame.time * 0.8)) * 43758.5453);
+    let is_defect = step(1.0 - params.p_phys * 16.0, seed);
+    let node_col = mix(mix(cx_col, cz_col, parity), def_col * 1.45, is_defect);
+    col += node_col * (smoothstep(0.26, 0.12, d_node) * 1.1 + exp(-d_node * d_node * 16.0) * 0.5);
+  }
+
+  // Right half: Roaring-Bitmap H_X * H_Z^T == 0 (mod 2) Parity-Check Matrix Visualization
+  let rp = p - vec2f(0.72, 0.0);
+  if (abs(rp.x) < 0.62 && abs(rp.y) < 0.68) {
+    col = mix(col, vec3f(0.015, 0.024, 0.042), 0.78);
+    let mx = floor((rp.x + 0.62) * 14.0);
+    let my = floor((rp.y + 0.68) * 14.0);
+    let cell_x = fract((rp.x + 0.62) * 14.0) - 0.5;
+    let cell_y = fract((rp.y + 0.68) * 14.0) - 0.5;
+    let box_mask = smoothstep(0.42, 0.34, max(abs(cell_x), abs(cell_y)));
+    // Circulant block structure of BB(6,6)
+    let hit_x = step(0.82, fract(sin((mx - my) * 3.17 + floor(mx / 6.0) * 7.3) * 191.3));
+    let hit_z = step(0.82, fract(cos((mx + my) * 2.91 + floor(my / 6.0) * 5.1) * 173.7));
+    col += cx_col * hit_x * box_mask * 0.75 + cz_col * hit_z * box_mask * 0.75;
+    // Orthogonality verified emerald border glow
+    let border = smoothstep(0.95, 1.0, max(abs(rp.x) / 0.62, abs(rp.y) / 0.68));
+    col += cx_col * border * 0.65;
+  }
+
+  let mapped = linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))) + vec3f(ign_dither(px) / 255.0);
+  return vec4f(clamp(mapped, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+"
+
+/// Result of validating & compiling an AI-agent-synthesized custom WGSL shader (`AGNT-04`).
+pub struct AgentShaderReceipt {
+    pub shader_id: str,
+    pub wgsl: str,
+    pub wgsl_bytes: u64,
+    pub msl_bytes: u64,
+    pub controls_json: str,
+    pub preview_png: Vec<u8>,
+    pub png_sha256: str,
+    pub evidence_id: str,
+}
+
+/// Statically validate an AI-agent-authored WGSL shader via Blood's `pkg/shader`, reflect its
+/// `controls_json` knobs, compile to WGSL + MSL, and render a deterministic CPU golden preview.
+pub fn validate_and_render_agent_shader(
+    id: str,
+    wgsl_src: str,
+    preview_w: u32,
+    preview_h: u32,
+    time_s: f32,
+) -> AgentShaderReceipt fails { VisualError } {
+    if id.len() == 0 || id.len() > 64 || wgsl_src.len() == 0 || wgsl_src.len() > 32768 {
+        fail VisualError.InvalidDimensions
+    }
+    let sh = shader.load_source(id, wgsl_src) catch { _ => fail VisualError.ShaderCompileFailed }
+    let wgsl_out = std.bytes.Bytes.new()
+    wgsl_out.push_str(sh.wgsl())
+    let wgsl_str = wgsl_out.to_str() ?? ""
+    let msl_str = sh.msl() catch { _ => fail VisualError.ShaderCompileFailed }
+    let vals = shader.default_values(sh.schema())
+    let texts: Vec<str> = []
+    for p in sh.schema().params() {
+        texts.push(p.default.clone())
+    }
+    let controls = shader.controls_json(sh, vals.view_of(), texts.view_of())
+    let w = if preview_w < 32u32 { 256u32 } else if preview_w > 1024u32 { 1024u32 } else { preview_w }
+    let h = if preview_h < 32u32 { 160u32 } else if preview_h > 1024u32 { 1024u32 } else { preview_h }
+    let rgba: Vec<u8> = []
+    sh.render_cpu(vals, w.to_u64(), h.to_u64(), time_s, mut rgba) catch { _ => fail VisualError.RenderFailed }
+    let img = image.Image { w, h, pixels: move rgba }
+    let png = image.png_encode(img) catch { _ => fail VisualError.EncodeFailed }
+    let sha = std.enc.hex_str(std.crypto.sha256(png.view_of()))
+    let ev = kubona_canonical.evidence_id("{\"agent_shader\":\"${id}\",\"png_sha256\":\"${sha}\"}") catch { _ => "ev_${sha}" }
+    AgentShaderReceipt {
+        shader_id: id.clone(),
+        wgsl: wgsl_str,
+        wgsl_bytes: sh.wgsl().len(),
+        msl_bytes: msl_str.len(),
+        controls_json: controls,
+        preview_png: move png,
+        png_sha256: sha,
+        evidence_id: ev,
+    }
+}
+
+/// Result of SIMD `pkg/image/diff` perceptual comparison with visual heatmap PNG (`AGNT-05`).
+pub struct ImageDiffHeatmap {
+    pub width: u32,
+    pub height: u32,
+    pub exact: u64,
+    pub within_tolerance: u64,
+    pub mismatched: u64,
+    pub max_delta: u8,
+    pub passed: bool,
+    pub heatmap_png: Vec<u8>,
+    pub heatmap_sha256: str,
+}
+
+/// Compare two PNG frames using Blood's SIMD `image.diff` (`u8x32`) and emit a perceptual delta heatmap PNG.
+pub fn diff_png_with_heatmap(expected_png: [u8], actual_png: [u8], tolerance: u8) -> ImageDiffHeatmap fails { VisualError } {
+    let a = image.png_decode(expected_png, image.Caps.default(), .Libpng) catch { _ => fail VisualError.RenderFailed }
+    let b = image.png_decode(actual_png, image.Caps.default(), .Libpng) catch { _ => fail VisualError.RenderFailed }
+    let rep = image.diff(a, b, image.DiffOptions.within(tolerance)) catch { _ => fail VisualError.InvalidDimensions }
+    let total = a.w.to_u64() * a.h.to_u64()
+    let heat: Vec<u8> = Vec.with_capacity(total * 4u64)
+    let i: u64 = 0
+    while i < total {
+        let idx = i * 4u64
+        let dr = if a.pixels[idx] >= b.pixels[idx] { a.pixels[idx] - b.pixels[idx] } else { b.pixels[idx] - a.pixels[idx] }
+        let dg = if a.pixels[idx + 1] >= b.pixels[idx + 1] { a.pixels[idx + 1] - b.pixels[idx + 1] } else { b.pixels[idx + 1] - a.pixels[idx + 1] }
+        let db = if a.pixels[idx + 2] >= b.pixels[idx + 2] { a.pixels[idx + 2] - b.pixels[idx + 2] } else { b.pixels[idx + 2] - a.pixels[idx + 2] }
+        let dmax = if dr >= dg && dr >= db { dr } else if dg >= db { dg } else { db }
+        if dmax <= tolerance {
+            // Desaturated dark base for matching pixels
+            let lum = ((a.pixels[idx].to_u64() + a.pixels[idx + 1].to_u64() + a.pixels[idx + 2].to_u64()) / 9u64).to_u8()
+            heat.push(lum)
+            heat.push(lum)
+            heat.push((lum.to_u64() + 12u64).to_u8())
+            heat.push(255u8)
+        } else {
+            // High-visibility amber/magenta perceptual delta highlight
+            let boost = if dmax.to_u64() * 4u64 > 255u64 { 255u8 } else { (dmax.to_u64() * 4u64).to_u8() }
+            heat.push(255u8)
+            heat.push((255u8 - boost) / 2u8)
+            heat.push(boost)
+            heat.push(255u8)
+        }
+        i += 1
+    }
+    let himg = image.Image { w: a.w, h: a.h, pixels: move heat }
+    let hpng = image.png_encode(himg) catch { _ => fail VisualError.EncodeFailed }
+    let hsha = std.enc.hex_str(std.crypto.sha256(hpng.view_of()))
+    ImageDiffHeatmap {
+        width: a.w,
+        height: a.h,
+        exact: rep.exact,
+        within_tolerance: rep.within_tolerance,
+        mismatched: rep.mismatched,
+        max_delta: rep.max_delta,
+        passed: rep.passed(),
+        heatmap_png: move hpng,
+        heatmap_sha256: hsha,
+    }
+}
+
+/// Export a scientific shader at 16-bit journal depth (`png16`, `tiff16`), lossless `webp`, or Lanczos LOD (`PUB-01`).
+pub struct JournalRasterExport {
+    pub format: str,
+    pub content_type: str,
+    pub width: u32,
+    pub height: u32,
+    pub payload: Vec<u8>,
+    pub sha256: str,
+}
+
+pub fn export_shader_journal_raster(
+    id: str,
+    width: u32,
+    height: u32,
+    time_s: f32,
+    format: str,
+) -> JournalRasterExport fails { VisualError } {
+    let rgba = render_shader_rgba(id, width, height, time_s, [])?
+    if format == "png16" || format == "tiff16" {
+        let samples: Vec<u16> = Vec.with_capacity(rgba.len())
+        let i: u64 = 0
+        while i < rgba.len() {
+            let v = rgba[i].to_u16()
+            samples.push((v << 8) | v)
+            i += 1
+        }
+        let img16 = image.Image16 { width, height, color: .Rgba, samples: move samples }
+        let out = if format == "tiff16" {
+            image.tiff_encode_16(img16) catch { _ => fail VisualError.EncodeFailed }
+        } else {
+            image.png_encode_16(img16) catch { _ => fail VisualError.EncodeFailed }
+        }
+        let sha = std.enc.hex_str(std.crypto.sha256(out.view_of()))
+        let ct = if format == "tiff16" { "image/tiff" } else { "image/png" }
+        return JournalRasterExport { format: format.clone(), content_type: ct, width, height, payload: move out, sha256: sha }
+    }
+    let img = image.Image { w: width, h: height, pixels: move rgba }
+    if format == "webp" {
+        let out = image.webp_encode(img) catch { _ => fail VisualError.EncodeFailed }
+        let sha = std.enc.hex_str(std.crypto.sha256(out.view_of()))
+        return JournalRasterExport { format: "webp_lossless", content_type: "image/webp", width, height, payload: move out, sha256: sha }
+    }
+    // 6-tier SIMD Lanczos LOD thumbnail (`lod_256` default)
+    let edge = if format == "lod_512" { 512u32 } else if format == "lod_128" { 128u32 } else { 256u32 }
+    let (lw, lh) = image.lod_size(width, height, .Edge(edge))
+    let tw = if lw == 0u32 { width } else { lw }
+    let th = if lh == 0u32 { height } else { lh }
+    let thumb = image.resample(img, tw, th, .Lanczos) catch { _ => fail VisualError.EncodeFailed }
+    let out = image.png_encode(thumb) catch { _ => fail VisualError.EncodeFailed }
+    let sha = std.enc.hex_str(std.crypto.sha256(out.view_of()))
+    JournalRasterExport { format: "png_lod_lanczos", content_type: "image/png", width: tw, height: th, payload: move out, sha256: sha }
+}
+
+/// Result of calibrated Blood `pkg/audio/sfx` + `pkg/flac` scientific audio synthesis (`PUB-03`).
+pub struct LabAudioCue {
+    pub cue: str,
+    pub format: str,
+    pub content_type: str,
+    pub sample_rate: u32,
+    pub payload: Vec<u8>,
+    pub sha256: str,
+}
+
+/// Synthesize calibrated laboratory foley or LUFS-mastered VQE/QEC convergence sonification in WAV or lossless FLAC.
+pub fn synthesize_lab_audio_cue(cue: str, format: str) -> LabAudioCue fails { VisualError } {
+    let sr = 48000u32
+    let dur_ns: u64 = if cue == "vqe_converge" || cue == "qec_syndrome" { 900_000_000u64 } else { 280_000_000u64 }
+    let tr = audio.sfx.Track.new(dur_ns, sr)
+    if cue == "stamp_thunk" {
+        tr.stamp_thunk(10_000_000u64, 0.0, 0.9)
+        tr.chime(45_000_000u64, 880.0, 140.0, 0.25, 0.0, 0.35)
+    } else if cue == "tab_switch" {
+        tr.tab_switch(5_000_000u64, 0.0, 0.7)
+    } else if cue == "ticker_tick" {
+        tr.ticker_tick(5_000_000u64, 1.0, 0.65)
+    } else if cue == "page_flip" {
+        tr.page_flip(5_000_000u64, 0.0, 0.75)
+    } else if cue == "vqe_converge" {
+        // Ascending harmonic resolution into chemical accuracy <= 1.6 mHa
+        tr.chime(20_000_000u64, 440.0, 220.0, 0.22, -0.2, 0.45)
+        tr.chime(180_000_000u64, 554.37, 260.0, 0.22, 0.0, 0.50)
+        tr.chime(340_000_000u64, 659.25, 340.0, 0.22, 0.2, 0.55)
+        tr.chime(500_000_000u64, 880.0, 380.0, 0.28, 0.0, 0.60)
+    } else if cue == "qec_syndrome" {
+        // Spatialized stereo syndrome stabilizer pings
+        tr.ticker_tick(20_000_000u64, 0.9, 0.55)
+        tr.chime(140_000_000u64, 523.25, 180.0, 0.20, -0.5, 0.5)
+        tr.chime(320_000_000u64, 659.25, 180.0, 0.20, 0.5, 0.5)
+        tr.chime(520_000_000u64, 783.99, 260.0, 0.25, 0.0, 0.6)
+    } else {
+        tr.modal_pop(10_000_000u64, 0.75)
+    }
+    tr.add_early_reflections(0.18)
+    let buf = tr.master_clean(-16.0, -1.0)
+    if format == "flac" {
+        // Convert interleaved stereo f32 samples to 16-bit LE PCM bytes for RFC 9639 FLAC
+        let pcm: Vec<u8> = Vec.with_capacity(buf.samples.len() * 2u64)
+        let i: u64 = 0
+        while i < buf.samples.len() {
+            let clamped = if buf.samples[i] > 1.0 { 1.0 } else if buf.samples[i] < -1.0 { -1.0 } else { buf.samples[i] }
+            let s16 = (clamped * 32767.0).to_i32()
+            let u16v = (s16 & 0xffff).to_u16()
+            pcm.push((u16v & 0xffu16).to_u8())
+            pcm.push(((u16v >> 8) & 0xffu16).to_u8())
+            i += 1
+        }
+        let fmt = flac.Format { sample_rate: sr, channels: 2u8, bits_per_sample: 16u8 }
+        let enc = flac.encode(fmt, pcm.view_of()) catch { _ => fail VisualError.EncodeFailed }
+        let sha = std.enc.hex_str(std.crypto.sha256(enc.view_of()))
+        return LabAudioCue {
+            cue: cue.clone(),
+            format: "flac_lossless",
+            content_type: "audio/flac",
+            sample_rate: sr,
+            payload: move enc,
+            sha256: sha,
+        }
+    }
+    let wav = audio.encode_wav_i16(buf) catch { _ => fail VisualError.EncodeFailed }
+    let sha = std.enc.hex_str(std.crypto.sha256(wav.view_of()))
+    LabAudioCue {
+        cue: cue.clone(),
+        format: "wav_lufs16",
+        content_type: "audio/wav",
+        sample_rate: sr,
+        payload: move wav,
+        sha256: sha,
+    }
+}

@@ -35,7 +35,7 @@ interface EpistemicManifoldProps {
 
 export function EpistemicManifold({ campaign, sessionId, onOpenTribunal }: EpistemicManifoldProps) {
   const [showDeepMath, setShowDeepMath] = useState(false);
-  const [showBloodOrb, setShowBloodOrb] = useState(false);
+  const [showBloodOrb, setShowBloodOrb] = useState(true);
   const [data, setData] = useState<EpistemicResponse | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
 

@@ -104,7 +104,7 @@ export function QecReceiptWidget({
         <div className="p-2.5 rounded-row bg-card border border-border">
           <dt className="text-muted text-caption">Sample</dt>
           <dd data-metric className="font-mono text-body-strong font-semibold text-text">{latest.shots} shots</dd>
-          <dd className="text-caption text-faint font-mono">{latest.errors} errors · {latest.seeds.join(',') || 'seed not recorded'}</dd>
+          <dd className="text-caption text-faint font-mono">{latest.errors} errors · {(latest.seeds ?? []).join(',') || 'seed not recorded'}</dd>
         </div>
       </dl>
 

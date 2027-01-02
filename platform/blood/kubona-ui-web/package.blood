@@ -1,0 +1,14 @@
+/// Kubona Chromosphere Browser Native 12-Plane HUD (`pkg/ui/web`, Wasm32 `cdylib`).
+/// Zero-import WebAssembly UI engine driving WebGPU/Canvas2D quads, vector telemetry strokes,
+/// spring-animated epistemic meters, and full DOM accessibility mirror in the Observatory Console.
+Package {
+    name: "kubona_ui_web"
+    src: "src"
+    caps: []
+    ffi: Ffi { symbols: ["open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*"] }
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.web", source: .Blood, allow_ffi: true },
+        Dep { name: "motion", source: .Blood },
+    ]
+}

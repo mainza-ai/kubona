@@ -13,18 +13,21 @@ import { PdfCanvasPreview } from './PdfCanvasPreview';
 import { buildManuscript, updateManuscriptDraft } from '@/domain/publication';
 import { MathText } from '@/components/common/MathText';
 
+const LazyBloodDiffViewer = React.lazy(() => import('@/components/chromosphere/BloodDiffViewer'));
+
 interface PublicationPreviewProps {
   sessionId: string;
   detail: ManuscriptDetail;
   onUpdated?: (detail: ManuscriptDetail) => void;
 }
 
-type PreviewTab = 'reader' | 'pdf' | 'figures' | 'sections';
+type PreviewTab = 'reader' | 'pdf' | 'figures' | 'sections' | 'diff';
 
 export function PublicationPreview({ sessionId, detail, onUpdated }: PublicationPreviewProps) {
   const { manuscript } = detail;
   const hasHtml = manuscript.artifacts.some((a) => a.name === 'paper.html');
   const hasPdf = manuscript.artifacts.some((a) => a.name === 'main.pdf');
+  const hasEpub = manuscript.artifacts.some((a) => a.name === 'paper.epub');
   const hasBuildLog = manuscript.artifacts.some((a) => a.name === 'build.log');
   const figureArtifacts = useMemo(
     () =>
@@ -221,11 +224,29 @@ export function PublicationPreview({ sessionId, detail, onUpdated }: Publication
           >
             LaTeX Source ({manuscript.sections.length})
           </Button>
+          <Button
+            size="compact"
+            variant={tab === 'diff' ? 'primary' : 'ghost'}
+            role="tab"
+            aria-selected={tab === 'diff'}
+            onClick={() => setTab('diff')}
+          >
+            Blood Diff
+          </Button>
         </div>
         <div className="flex items-center gap-1.5">
           {tab === 'reader' && readerHtml && (
             <Button size="compact" variant="ghost" onClick={downloadPrintableHtml}>
               Download HTML5
+            </Button>
+          )}
+          {hasEpub && (
+            <Button
+              size="compact"
+              variant="ghost"
+              onClick={() => void downloadManuscriptArtifact(sessionId, manuscript.id, 'paper.epub')}
+            >
+              Download EPUB 3
             </Button>
           )}
           {hasBuildLog && (
@@ -490,6 +511,17 @@ export function PublicationPreview({ sessionId, detail, onUpdated }: Publication
               </details>
             ))}
           </div>
+        )}
+        {tab === 'diff' && (
+          <React.Suspense fallback={<p className="text-caption text-muted">Loading Blood LCS diff…</p>}>
+            <LazyBloodDiffViewer
+              title="Manuscript LaTeX Revision Diff"
+              baselineLabel="Draft Outline"
+              candidateLabel={`Build ${(manuscript.build_hash || 'current').slice(0, 8)}`}
+              baselineText={`% ${manuscript.title}\n\\section{Abstract}\nPending verified anchor.\n\\section{Results}\nAwaiting settled ledger rows.`}
+              candidateText={manuscript.sections.map((s) => `\\section{${s.title}}\n${s.latex}`).join('\n\n') || manuscript.title}
+            />
+          </React.Suspense>
         )}
       </div>
 

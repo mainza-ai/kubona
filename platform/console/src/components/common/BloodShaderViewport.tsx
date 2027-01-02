@@ -4,8 +4,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Select, Slider } from '@/components/ui/Forms';
+import ChromosphereAgentOverlay from '@/components/chromosphere/ChromosphereAgentOverlay';
 import {
   exportBloodCinemaReel,
+  exportBloodJournal16,
+  fetchBloodAudioSfx,
   fetchBloodShaderControls,
   fetchBloodShaderWgsl,
   fetchBloodVisualScene,
@@ -20,6 +23,7 @@ import {
 } from '@/lib/blood-visual';
 import {
   startBloodWebGpuCanvas,
+  type BloodShaderControlsManifest,
   type WebGpuLiveSession,
 } from '@/lib/webgpu-engine';
 
@@ -29,14 +33,26 @@ export interface BloodShaderViewportProps {
   initialParams?: Record<string, number>;
   /** Compact mode when embedded inside a scientific surface card. */
   compact?: boolean;
+  /** Show Co-Optical Human + AI Agent Symbiosis controls (default true). */
+  showCoOptical?: boolean;
 }
 
 const SHADER_OPTIONS: { value: KubonaShaderId; label: string }[] = [
-  { value: 'orbital_density', label: '3D Orbital Density (Raymarched Volumetric)' },
-  { value: 'pes_manifold_3d', label: '3D Morse PES Manifold & Vault Ghost' },
-  { value: 'epistemic_orb', label: '3D Epistemic Wavefunction & Swarm Rings' },
-  { value: 'qec_ler_terrain', label: 'Cividis QEC LER Terrain (NULL-masked)' },
-  { value: 'bioalign_contact', label: 'BioAlign v2 PAE Contact & Hinge Map' },
+  { value: 'orbital_density', label: '1 · Volumetric Orbital (H2 / H2O / N2 / FeMoco)' },
+  { value: 'pes_manifold_3d', label: '2 · 3D Morse PES Manifold & Vault Ghost' },
+  { value: 'heron_cryostat_156q', label: '3 · 156-Qubit IBM Heron Cryostat (OpenPBR Brass)' },
+  { value: 'bb72_tanner_lattice', label: '4 · BB-[[72,12,6]] Tanner Lattice & Parity Matrix' },
+  { value: 'epistemic_orb', label: '5 · Epistemic Wavefunction & Tribunal Swarm' },
+  { value: 'qec_ler_terrain', label: '6 · Cividis QEC LER Terrain (NULL-masked)' },
+  { value: 'bioalign_contact', label: '7 · BioAlign v2 PAE Contact & Hinge Map' },
+];
+
+const SPATIAL_ZOOM_SCALES: Array<{ key: string; label: string; shader: KubonaShaderId }> = [
+  { key: '1', label: '1 · Micro', shader: 'orbital_density' },
+  { key: '2', label: '2 · Quantum', shader: 'pes_manifold_3d' },
+  { key: '3', label: '3 · Hardware', shader: 'heron_cryostat_156q' },
+  { key: '4', label: '4 · QEC', shader: 'bb72_tanner_lattice' },
+  { key: '5', label: '5 · Epistemic', shader: 'epistemic_orb' },
 ];
 
 const SPECIES_OPTIONS: { value: string; label: string }[] = [
@@ -53,6 +69,13 @@ const CHART_OPTIONS: { value: KubonaChartKind; label: string }[] = [
   { value: 'provenance_dag', label: 'Cryptographic Provenance DAG' },
 ];
 
+const EPISTEMIC_STATES = [
+  { id: 0, label: 'PROVED', tone: 'success' as const },
+  { id: 1, label: 'HYPOTHESIS', tone: 'warning' as const },
+  { id: 2, label: 'CONFLICT', tone: 'danger' as const },
+  { id: 3, label: 'REFUSED', tone: 'info' as const },
+];
+
 function roundTwo(v: number): number {
   return Math.round(v * 100) / 100;
 }
@@ -61,13 +84,23 @@ export default function BloodShaderViewport({
   defaultShader = 'orbital_density',
   initialParams,
   compact = false,
+  showCoOptical = true,
 }: BloodShaderViewportProps) {
   const [shaderId, setShaderId] = useState<KubonaShaderId>(defaultShader);
   const [speciesIdx, setSpeciesIdx] = useState<string>('0');
   const [bondDistance, setBondDistance] = useState<number>(initialParams?.bond_distance ?? 0.735);
   const [kappa, setKappa] = useState<number>(initialParams?.kappa ?? 0.18);
   const [focusRes, setFocusRes] = useState<number>(initialParams?.focus_res ?? 45);
+  const [epistemicState, setEpistemicState] = useState<number>(0);
   const [chartKind, setChartKind] = useState<KubonaChartKind>('energy_benchmark');
+  const [controlsManifest, setControlsManifest] = useState<BloodShaderControlsManifest | null>(null);
+  const [dynamicParams, setDynamicParams] = useState<Record<string, number>>({});
+  const [showVernier, setShowVernier] = useState<boolean>(false);
+
+  // Living Provenance X-Ray Loupe (`Alt/Opt` or Toggle)
+  const [loupeEnabled, setLoupeEnabled] = useState<boolean>(false);
+  const [loupePos, setLoupePos] = useState<{ x: number; y: number } | null>(null);
+  const [camReadout, setCamReadout] = useState<{ yaw: number; pitch: number }>({ yaw: 0.45, pitch: 0.52 });
 
   const [renderMode, setRenderMode] = useState<'loading' | 'webgpu' | 'cpu_png' | 'unavailable' | 'error'>('loading');
   const [fps, setFps] = useState<number>(0);
@@ -78,7 +111,7 @@ export default function BloodShaderViewport({
   const [chartUrl, setChartUrl] = useState<string | null>(null);
   const [chartDims, setChartDims] = useState<string>('');
   const [scene, setScene] = useState<BloodVisualSceneSnapshot['scene'] | null>(null);
-  const [status, setStatus] = useState<string>('Initializing Blood GPU viewport…');
+  const [status, setStatus] = useState<string>('Initializing Chromosphere WebGPU Optical Bench…');
   const [busy, setBusy] = useState<boolean>(false);
 
   // Interactive 4D cinema scrubber state
@@ -87,13 +120,13 @@ export default function BloodShaderViewport({
   const [cinemaPlaying, setCinemaPlaying] = useState<boolean>(false);
   const cinemaFramesCount = 6;
 
-  // Interactive pointer orbit refs
+  // Interactive pointer orbit refs (clamped elevated pitch prevents BUG-VIS-05 under-surface slip)
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gpuSessionRef = useRef<WebGpuLiveSession | null>(null);
   const orbitRef = useRef<{ yaw: number; pitch: number; dist: number; dragging: boolean; lastX: number; lastY: number }>({
     yaw: 0.45,
-    pitch: 0.35,
-    dist: 2.8,
+    pitch: 0.52,
+    dist: 3.1,
     dragging: false,
     lastX: 0,
     lastY: 0,
@@ -117,7 +150,7 @@ export default function BloodShaderViewport({
         if (cancelled) return;
         if (!supported) {
           setRenderMode('unavailable');
-          setStatus('Blood visual kernel inactive on this daemon (enable kubonad-blood)');
+          setStatus('Blood visual kernel inactive on this daemon');
           return;
         }
         setRenderMode('loading');
@@ -129,6 +162,7 @@ export default function BloodShaderViewport({
         ]);
         if (cancelled) return;
         setWgslLen(wgsl.length);
+        setControlsManifest(controls);
         if (snap?.scene) setScene(snap.scene);
 
         const initialOverrides: Record<string, number> = {
@@ -137,8 +171,9 @@ export default function BloodShaderViewport({
           bond_distance: bondDistance,
           kappa,
           focus_res: focusRes,
+          epistemic_state: epistemicState,
           cam_yaw: orbitRef.current.yaw,
-          cam_pitch: orbitRef.current.pitch,
+          cam_pitch: Math.max(0.28, orbitRef.current.pitch),
           cam_dist: orbitRef.current.dist,
         };
 
@@ -167,16 +202,15 @@ export default function BloodShaderViewport({
               gpuSessionRef.current = session;
               setLumaStd(Math.round(stats.std * 10) / 10);
               setRenderMode('webgpu');
-              setStatus(`Live WebGPU pipeline active (${shaderId} · ${wgsl.length} B WGSL · drag to orbit)`);
+              setStatus(`Chromosphere WebGPU live (${shaderId} · ${wgsl.length} B WGSL · drag to orbit · Alt=Loupe)`);
               return;
             }
-            // Blank headless WebGPU adapter detected: cleanly dispose & fall back to bit-identical CPU PNG
             session.destroy();
           }
         }
 
         // Automatic bit-identical CPU PNG fallback when WebGPU adapter is unavailable or headless-blank
-        const rendered = await renderBloodShaderPng(shaderId, compact ? 420 : 640, compact ? 260 : 380, 0.35);
+        const rendered = await renderBloodShaderPng(shaderId, compact ? 480 : 640, compact ? 280 : 380, 0.35);
         if (cancelled) return;
         const url = URL.createObjectURL(rendered.blob);
         setPreviewUrl((prev) => {
@@ -204,7 +238,7 @@ export default function BloodShaderViewport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shaderId, webgpuCapable, compact]);
 
-  // Live MCP `bleed`-style SSE scene synchronization (only when daemon advertises blood_visual)
+  // Live MCP `bleed`-style SSE scene synchronization
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | null = null;
@@ -224,6 +258,10 @@ export default function BloodShaderViewport({
           const res = nextScene.focused_residues[0];
           setFocusRes(res);
           applyUniform('focus_res', res);
+        }
+        if (typeof nextScene.epistemic_state === 'number') {
+          setEpistemicState(nextScene.epistemic_state);
+          applyUniform('epistemic_state', nextScene.epistemic_state);
         }
       });
     });
@@ -265,6 +303,10 @@ export default function BloodShaderViewport({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  if (renderMode === 'unavailable') {
+    return null;
+  }
+
   const handleRenderProof = async () => {
     setBusy(true);
     setStatus('Rendering cryptographic CPU PNG proof…');
@@ -279,6 +321,45 @@ export default function BloodShaderViewport({
       setStatus(`Proof captured (${shaderId} · sha256 ${rendered.pngSha256.slice(0, 12)}…)`);
     } catch (err) {
       setStatus(err instanceof Error ? err.message : 'Proof render failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExport16 = async (format: 'png16' | 'tiff16') => {
+    setBusy(true);
+    setStatus(`Exporting 16-bit journal ${format.toUpperCase()}…`);
+    try {
+      const res = await exportBloodJournal16(shaderId, format, 640, 380);
+      const url = URL.createObjectURL(res.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kubona-${shaderId.replace(':', '_')}.${format === 'tiff16' ? 'tiff' : 'png'}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setEvidenceId(res.evidenceId);
+      setStatus(`Exported 16-bit ${format.toUpperCase()} (${res.blob.size} B · sha256 ${res.sha256.slice(0, 12)}…)`);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : '16-bit journal export failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSonifyFlac = async () => {
+    setBusy(true);
+    setStatus('Synthesizing calibrated Blood pkg/audio/sfx RFC 9639 FLAC cue…');
+    try {
+      const cue = await fetchBloodAudioSfx('verdict_proved', 'flac');
+      const url = URL.createObjectURL(cue.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kubona-${shaderId.replace(':', '_')}-sonification.flac`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setStatus(`Synthesized lossless FLAC (${cue.blob.size} B · LUFS ${cue.lufs})`);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'FLAC audio synthesis failed');
     } finally {
       setBusy(false);
     }
@@ -317,7 +398,7 @@ export default function BloodShaderViewport({
       } else {
         const a = document.createElement('a');
         a.href = url;
-        a.download = `kubona-${shaderId}.kbf1`;
+        a.download = `kubona-${shaderId.replace(':', '_')}.kbf1`;
         a.click();
         URL.revokeObjectURL(url);
       }
@@ -338,13 +419,24 @@ export default function BloodShaderViewport({
   };
 
   const onPointerMove = (ev: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = ev.currentTarget.getBoundingClientRect();
+    if (loupeEnabled || ev.altKey) {
+      setLoupePos({
+        x: Math.max(0, Math.min(rect.width, ev.clientX - rect.left)),
+        y: Math.max(0, Math.min(rect.height, ev.clientY - rect.top)),
+      });
+    } else if (loupePos) {
+      setLoupePos(null);
+    }
     if (!orbitRef.current.dragging) return;
     const dx = ev.clientX - orbitRef.current.lastX;
     const dy = ev.clientY - orbitRef.current.lastY;
     orbitRef.current.lastX = ev.clientX;
     orbitRef.current.lastY = ev.clientY;
     orbitRef.current.yaw += dx * 0.01;
-    orbitRef.current.pitch = Math.max(-1.2, Math.min(1.2, orbitRef.current.pitch + dy * 0.01));
+    const minPitch = shaderId === 'pes_manifold_3d' ? 0.28 : -1.15;
+    orbitRef.current.pitch = Math.max(minPitch, Math.min(1.18, orbitRef.current.pitch + dy * 0.01));
+    setCamReadout({ yaw: orbitRef.current.yaw, pitch: orbitRef.current.pitch });
     applyUniform('cam_yaw', orbitRef.current.yaw);
     applyUniform('cam_pitch', orbitRef.current.pitch);
   };
@@ -359,34 +451,70 @@ export default function BloodShaderViewport({
     applyUniform('cam_dist', orbitRef.current.dist);
   };
 
+  const activeEpistemic = EPISTEMIC_STATES[epistemicState] ?? EPISTEMIC_STATES[0];
+  const shaderSelectOptions = SHADER_OPTIONS.some((o) => o.value === shaderId)
+    ? SHADER_OPTIONS
+    : [...SHADER_OPTIONS, { value: shaderId, label: `Agent Shader · ${shaderId}` }];
+
   return (
     <div
-      className="space-y-3 rounded-card border border-border bg-field p-3 text-caption"
+      className="chromo-optical-bench space-y-3 p-3 text-caption"
       data-testid="blood-shader-viewport"
     >
+      {/* Top Optical Bench Telemetry + 5-Scale Spatial Zoom Rail */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={renderMode === 'webgpu' ? 'success' : renderMode === 'cpu_png' ? 'info' : 'neutral'}>
             {renderMode === 'webgpu'
-              ? `WebGPU · ${fps > 0 ? `${fps} FPS` : 'live'}`
+              ? `Chromosphere WebGPU · ${fps > 0 ? `${fps} FPS` : 'live'}`
               : renderMode === 'cpu_png'
                 ? 'CPU PNG Proof'
                 : renderMode === 'error'
                   ? 'Visual Offline'
                   : 'Compiling WGSL…'}
           </Badge>
+          <Badge tone={activeEpistemic.tone}>Epistemic: {activeEpistemic.label}</Badge>
           {scene && (
             <Badge tone="neutral">
-              MCP scene rev {scene.revision} · {scene.molecule}
+              MCP rev {scene.revision} · {scene.molecule}
             </Badge>
           )}
           {wgslLen > 0 && (
             <span className="font-mono text-caption text-muted">{wgslLen} B WGSL</span>
           )}
         </div>
+
+        {/* 5-Scale Spatial Zoom Rail (`Keys 1-5`) */}
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="5-Scale Spatial Zoom">
+          {SPATIAL_ZOOM_SCALES.map((sc) => (
+            <button
+              key={sc.key}
+              type="button"
+              onClick={() => setShaderId(sc.shader)}
+              className={`rounded-chip border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                shaderId === sc.shader
+                  ? 'border-accent bg-accent-soft text-accent-ink'
+                  : 'border-border bg-fill text-label-secondary hover:bg-fill-hover'
+              }`}
+              title={`Switch Optical Bench to ${sc.label}`}
+            >
+              {sc.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Action Toolbar: Proof, 16-bit PNG/TIFF, FLAC, 4D GIF/FFV1, Loupe, Vernier */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleRenderProof(); }}>
             Capture Proof
+          </Button>
+          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleExport16('png16'); }}>
+            16-bit PNG
+          </Button>
+          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleExport16('tiff16'); }}>
+            16-bit TIFF
           </Button>
           <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('gif'); }}>
             4D GIF
@@ -394,14 +522,46 @@ export default function BloodShaderViewport({
           <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('ffv1'); }}>
             Lossless FFV1
           </Button>
+          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleSonifyFlac(); }}>
+            FLAC Audio
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            variant={loupeEnabled ? 'primary' : 'ghost'}
+            size="compact"
+            onClick={() => setLoupeEnabled((v) => !v)}
+            data-testid="chromosphere-loupe-toggle"
+          >
+            {loupeEnabled ? 'X-Ray Loupe On' : 'X-Ray Loupe'}
+          </Button>
+          <Button
+            variant={showVernier ? 'primary' : 'ghost'}
+            size="compact"
+            onClick={() => setShowVernier((v) => !v)}
+          >
+            {showVernier ? 'Hide Vernier' : `Vernier (${controlsManifest?.params.length ?? 0})`}
+          </Button>
+          <Button
+            variant="ghost"
+            size="compact"
+            onClick={() => {
+              const next = (epistemicState + 1) % EPISTEMIC_STATES.length;
+              setEpistemicState(next);
+              applyUniform('epistemic_state', next);
+            }}
+          >
+            Cycle Refraction
+          </Button>
         </div>
       </div>
 
+      {/* Primary Shader & Domain Controls */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         <Select
-          label="Blood WGSL Shader"
+          label="Blood WGSL Optical Instrument"
           value={shaderId}
-          options={SHADER_OPTIONS}
+          options={shaderSelectOptions}
           onChange={(e) => setShaderId(e.target.value as KubonaShaderId)}
         />
         {shaderId === 'orbital_density' && (
@@ -459,12 +619,48 @@ export default function BloodShaderViewport({
         )}
       </div>
 
-      {/* Live WebGPU 60-120 FPS Viewport (always mounted so canvasRef is ready; hidden only when CPU fallback is shown) */}
+      {/* Auto-Generated Frosted-Glass `controls_json` Vernier Inspector */}
+      {showVernier && controlsManifest && controlsManifest.params.length > 0 && (
+        <div
+          className="chromo-glass rounded-card p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
+          data-testid="chromosphere-vernier-inspector"
+        >
+          {controlsManifest.params
+            .filter((p) => p.type === 'f32' || p.type === 'u32' || p.type === 'i32')
+            .slice(0, 9)
+            .map((p) => {
+              const min = p.min ?? 0;
+              const max = p.max ?? 5;
+              const step = p.step ?? (p.type === 'f32' ? 0.05 : 1);
+              const def = Array.isArray(p.lanes) && p.lanes.length > 0
+                ? Number(p.lanes[0])
+                : Number(p.value ?? p.default ?? min);
+              const cur = dynamicParams[p.key] ?? (Number.isFinite(def) ? def : min);
+              return (
+                <Slider
+                  key={p.key}
+                  label={`${p.label || p.key} (${roundTwo(cur)})`}
+                  min={min}
+                  max={max}
+                  step={step}
+                  value={cur}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setDynamicParams((prev) => ({ ...prev, [p.key]: v }));
+                    applyUniform(p.key, v);
+                  }}
+                />
+              );
+            })}
+        </div>
+      )}
+
+      {/* Live WebGPU 60-120 FPS Viewport + Living Provenance X-Ray Loupe */}
       <div className="relative overflow-hidden rounded-control border border-border bg-canvas">
         <canvas
           ref={canvasRef}
-          width={compact ? 520 : 640}
-          height={compact ? 300 : 380}
+          width={compact ? 540 : 680}
+          height={compact ? 310 : 400}
           data-testid="blood-webgpu-canvas"
           data-render-mode={renderMode}
           data-webgpu-luma-std={lumaStd !== null ? String(lumaStd) : ''}
@@ -472,8 +668,9 @@ export default function BloodShaderViewport({
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onPointerLeave={() => setLoupePos(null)}
           onWheel={onWheel}
-          className={`block w-full cursor-grab active:cursor-grabbing ${renderMode === 'cpu_png' || renderMode === 'unavailable' ? 'hidden' : ''}`}
+          className={`block w-full cursor-grab active:cursor-grabbing ${renderMode === 'cpu_png' ? 'hidden' : ''}`}
         />
         {renderMode === 'cpu_png' && previewUrl && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -483,9 +680,44 @@ export default function BloodShaderViewport({
             className="block max-h-96 w-full object-contain"
           />
         )}
+
+        {/* Living Provenance X-Ray Loupe (`Alt/Opt` hover or Toggle) */}
+        {(loupeEnabled || loupePos) && (
+          <div
+            data-testid="chromosphere-provenance-loupe"
+            className="chromo-loupe-ring absolute z-10 flex flex-col justify-center px-3 py-2 font-mono text-[10px] text-text"
+            style={{
+              width: 176,
+              height: 112,
+              left: `${Math.max(10, Math.min(360, (loupePos?.x ?? 110) - 88))}px`,
+              top: `${Math.max(10, Math.min(180, (loupePos?.y ?? 70) - 56))}px`,
+            }}
+          >
+            <div className="text-accent-ink font-semibold truncate">{shaderId}</div>
+            <div className="text-muted">WGSL {wgslLen} B · {activeEpistemic.label}</div>
+            <div className="text-label-secondary truncate">
+              cam ({camReadout.yaw.toFixed(2)}, {camReadout.pitch.toFixed(2)})
+            </div>
+            <div className="text-faint truncate">
+              {evidenceId ? evidenceId.slice(0, 18) : `luma_std=${lumaStd ?? '—'}`}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Interactive 4D Cinema Scrubber */}
+      {/* Phase 18 Co-Optical Human + AI Agent Visual Symbiosis Layer */}
+      {showCoOptical && (
+        <ChromosphereAgentOverlay
+          activeShader={shaderId}
+          evidenceId={evidenceId}
+          agentCursors={scene?.agent_cursors}
+          tapeEvents={scene?.tape_events}
+          onSwitchShader={(nextId) => setShaderId(nextId)}
+          onStatus={(msg) => setStatus(msg)}
+        />
+      )}
+
+      {/* Interactive 4D Chrono-Scrubber */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-2.5 py-1.5">
         <div className="flex items-center gap-1.5">
           <Button
@@ -510,7 +742,7 @@ export default function BloodShaderViewport({
         <span className="font-mono text-caption text-muted">
           {scene && scene.focused_residues.length > 0
             ? `MCP focus: res ${scene.focused_residues.join(', ')}`
-            : 'Drag canvas to orbit · scroll to zoom'}
+            : 'Drag canvas to orbit · scroll to zoom · hold Alt for X-Ray Loupe'}
         </span>
       </div>
 
