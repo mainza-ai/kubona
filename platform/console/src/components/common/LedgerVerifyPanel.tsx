@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { API_BASE, verifyLedger } from '@/lib/api';
+import { Button } from '@/components/ui/Button';
 
 const AUDIT_TABLES = ['ledger_events', 'qec_runs', 'manuscripts', 'lab_claims', 'sessions'] as const;
 
@@ -89,19 +90,16 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-mono text-caption text-muted">SELECT * FROM</span>
           {AUDIT_TABLES.map((tbl) => (
-            <button
+            <Button
               key={tbl}
-              type="button"
+              size="compact"
+              variant={sqlTable === tbl && sqlRows !== null ? 'primary' : 'secondary'}
               onClick={() => void inspectTable(tbl)}
               disabled={sqlBusy}
-              className={`px-2 py-0.5 rounded-chip border font-mono text-caption ${
-                sqlTable === tbl && sqlRows !== null
-                  ? 'border-accent bg-accent-soft text-text'
-                  : 'border-border bg-fill text-label-secondary hover:bg-fill-hover'
-              }`}
+              className="font-mono text-caption"
             >
               {tbl}
-            </button>
+            </Button>
           ))}
         </div>
         {sqlError && <p className="text-caption font-mono text-warning-ink">{sqlError}</p>}

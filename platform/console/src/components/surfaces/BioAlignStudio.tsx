@@ -2090,7 +2090,7 @@ export function BioAlignStudio({
               <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-border/60">
                 <span className="font-semibold text-text">Blood pkg/kmeans Fold Constellation · 10-PDB Structural Cohort</span>
                 <span className="text-accent-ink">
-                  {activeHit ? `Active TM=${activeHit.tm_score.toFixed(3)} · RMSD=${activeHit.rmsd.toFixed(2)} Å` : 'Ready for Kabsch / 2M alignment'}
+                  {activeHit ? `Active TM=${formatDecimal(activeHit.tm_score, 3)} · RMSD=${formatDecimal(activeHit.rmsd, 2)} Å` : 'Ready for Kabsch / 2M alignment'}
                 </span>
               </div>
               <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-micro">
