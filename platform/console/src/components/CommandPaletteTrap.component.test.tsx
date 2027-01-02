@@ -33,7 +33,8 @@ describe('CommandPalette focus trap in a real browser', () => {
     const input = screen.getByLabelText('Search surfaces and actions');
     await input.fill('tribunal');
 
-    await expect.element(screen.getByText(/Epistemic Tribunal Room/)).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: /Epistemic Tribunal Room/ })).toBeVisible();
+    await expect.element(screen.getByTestId('command-palette-inline-preview')).toBeVisible();
     expect(screen.container.textContent).not.toContain('4D Flight Recorder');
 
     await userEvent.keyboard('{Escape}');

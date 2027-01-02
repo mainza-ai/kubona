@@ -27,9 +27,6 @@ importers:
       '@types/three':
         specifier: ^0.187.0
         version: 0.187.0
-      elkjs:
-        specifier: ^0.12.2
-        version: 0.12.2
       katex:
         specifier: ^0.19.1
         version: 0.19.1
@@ -1390,9 +1387,6 @@ packages:
 
   electron-to-chromium@1.5.444:
     resolution: {integrity: sha512-5ss/uJfoDYDHT0lfJzT6FbcskIzROIOPf0BbbFkGcvDzoJU7i//9GDrwwIHQVmIsrAGiF3ihpADBRIsrEFt1rQ==}
-
-  elkjs@0.12.2:
-    resolution: {integrity: sha512-YC42gyUwsOeKWB/EVTr1abEnNhDEoz+qeLshCBufNW0qrJPcxk+/s1lih4Sbke4BOgjficJGvJ2D9jL/QTC/ew==}
 
   emoji-regex@9.2.2:
     resolution: {integrity: sha512-L18DaJsXSUk2+42pv8mLs5jJT2hqFkFE4j21wOmgbUqsZ2hL72NsUU785g9RXgo3s0ZNgVl42TiHp3ZtOv/Vyg==}
@@ -3910,8 +3904,6 @@ snapshots:
       gopd: 1.2.0
 
   electron-to-chromium@1.5.444: {}
-
-  elkjs@0.12.2: {}
 
   emoji-regex@9.2.2: {}
 

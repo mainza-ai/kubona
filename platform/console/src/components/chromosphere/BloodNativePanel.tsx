@@ -36,12 +36,6 @@ interface UiWebSurface {
   close: () => void;
 }
 
-interface UiWebRenderer {
-  mode?: string;
-  draw: (frame: UiWebFrame, width: number, height: number, scale: number) => void;
-  destroy?: () => void;
-}
-
 export interface BloodNativePanelProps {
   height?: number;
   onScaleSelect?: (scaleIdx: number) => void;
@@ -71,7 +65,6 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
     let cancelled = false;
     let rafId = 0;
     let surface: UiWebSurface | null = null;
-    let rend: UiWebRenderer | null = null;
 
     const boot = async () => {
       try {
@@ -89,7 +82,16 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
             openWindow: (bytes: ArrayBuffer, w: number, h: number, reduced: boolean) => Promise<UiWebSurface>;
           }>,
           import(/* webpackIgnore: true */ `${base}/api/wasm/ui-web/render.js`) as Promise<{
-            renderer: (canvas: HTMLCanvasElement, fail: (err: unknown) => void) => Promise<UiWebRenderer>;
+            drawQuads2d?: (
+              ctx: CanvasRenderingContext2D,
+              frame: UiWebFrame,
+              w: number,
+              h: number,
+              scale: number,
+              layer?: string,
+              clear?: boolean,
+              band?: number,
+            ) => void;
             labels: (
               ctx: CanvasRenderingContext2D,
               runs: unknown[],
@@ -121,29 +123,30 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
         const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
         surface = await winMod.openWindow(wasmBytes, width, height, reduced);
         surfaceRef.current = surface;
-        rend = await rendMod.renderer(back, (err) => {
-          if (!cancelled) setErrorMsg(String(err));
-        });
         if (cancelled) {
           surface.close();
-          rend?.destroy?.();
           return;
         }
 
+        const backCtx = back.getContext('2d');
         const ink = labelsCanvas.getContext('2d');
         const paintStep = (kind = 0, mods = 0, a = 0, b = 0) => {
           if (cancelled || !surface || surface.dead) return;
           const now = performance.now();
           const frame = surface.step(now, kind, mods, a, b);
-          rend?.draw(frame, width, height, dpr);
-          if (ink) rendMod.labels(ink, frame.runs, width, height, dpr);
+          if (backCtx && typeof rendMod.drawQuads2d === 'function') {
+            rendMod.drawQuads2d(backCtx, frame, width, height, dpr, 'all', true, -1);
+          }
+          if (ink && typeof rendMod.labels === 'function') {
+            rendMod.labels(ink, frame.runs, width, height, dpr);
+          }
           setStats({
             abi: frame.abi,
             quads: frame.count,
             runs: frame.runs.length,
             strokes: frame.strokeCount,
             controls: frame.controls.length,
-            rendererMode: rend?.mode ?? 'webgpu/2d',
+            rendererMode: 'blood-ui-web-2d',
             memKb: Math.round(frame.memoryBytes / 1024),
           });
           setControls(
@@ -190,7 +193,6 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
       stepTriggerRef.current = null;
       surface?.close();
       surfaceRef.current = null;
-      rend?.destroy?.();
     };
   }, [height]);
 

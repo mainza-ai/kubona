@@ -6,11 +6,14 @@
  * WebGPU chunks onto the `/` critical boot path on non-Blood stacks.
  */
 
-import { API_BASE } from './api';
+import { API_BASE, configureApiBase } from './api';
 
 const visualCapabilityCache = new Map<string, boolean>();
 
 export async function probeBloodVisualCapability(baseUrl?: string): Promise<boolean> {
+  if (baseUrl === undefined && process.env.NODE_ENV === 'production' && typeof window !== 'undefined') {
+    await configureApiBase();
+  }
   const root = baseUrl !== undefined ? baseUrl : API_BASE;
   const cached = visualCapabilityCache.get(root);
   if (cached !== undefined) return cached;

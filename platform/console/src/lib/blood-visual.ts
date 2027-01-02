@@ -267,7 +267,7 @@ export async function fetchBloodAudioSfx(
   const res = await fetch(`${root}/api/visual/audio-sfx`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind, format }),
+    body: JSON.stringify({ cue: kind, kind, format }),
   });
   if (!res.ok) {
     throw new Error(`Blood acoustic SFX failed (HTTP ${res.status})`);
@@ -403,7 +403,7 @@ export async function computeBloodTextDiff(
   const res = await fetch(`${root}/api/visual/text-diff`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ a, b }),
+    body: JSON.stringify({ old_text: a, new_text: b, a, b }),
   });
   if (!res.ok) throw new Error(`Blood text diff failed (HTTP ${res.status})`);
   return (await res.json()) as BloodTextDiffResult;
@@ -452,7 +452,11 @@ export async function renderBloodTexSvg(
     body: JSON.stringify({ tex, font_size: fontSize, dark }),
   });
   if (!res.ok) throw new Error(`Blood TeX render failed (HTTP ${res.status})`);
-  return (await res.json()) as BloodTexRenderResult;
+  const parsed = (await res.json()) as BloodTexRenderResult & { items?: number };
+  return {
+    ...parsed,
+    item_count: typeof parsed.item_count === 'number' ? parsed.item_count : Number(parsed.items ?? 0),
+  };
 }
 
 export function getBloodWasmBaseUrl(): string {
@@ -570,6 +574,24 @@ export function subscribeBloodVisualScene(
     es.removeEventListener('scene', handler);
     es.close();
   };
+}
+
+export interface BloodOtelTelemetry {
+  ok: boolean;
+  engine?: string;
+  traceparent?: string;
+  requests_total?: number;
+  p50_ms?: number;
+  p95_ms?: number;
+  p99_ms?: number;
+  hll_unique_sessions?: number;
+}
+
+export async function fetchBloodOtelTelemetry(baseUrl?: string): Promise<BloodOtelTelemetry> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/ops/telemetry`);
+  if (!res.ok) throw new Error(`Blood OTel telemetry unavailable (HTTP ${res.status})`);
+  return (await res.json()) as BloodOtelTelemetry;
 }
 
 export async function fetchBloodVisualScene(baseUrl?: string): Promise<BloodVisualSceneSnapshot> {

@@ -23,6 +23,23 @@ export interface BloodWasmExports {
   ) => number;
   kubona_wasm_evidence_check: (ptr: number, len: number) => bigint;
   kubona_wasm_ifc_public_to_restricted: () => number;
+  kubona_wasm_fuzzy_score?: (qPtr: number, qLen: number, cPtr: number, cLen: number) => bigint;
+  kubona_wasm_wcag_contrast?: (fr: number, fg: number, fb: number, br: number, bg: number, bb: number) => number;
+  kubona_wasm_relative_luminance?: (r: number, g: number, b: number) => number;
+  kubona_wasm_decimal_diff_mha?: (aPtr: number, aLen: number, bPtr: number, bLen: number) => number;
+  kubona_wasm_rational_stoich_eq?: (na: bigint, da: bigint, nb: bigint, db: bigint) => number;
+  kubona_wasm_bond_angle_deg?: (
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+  ) => number;
+  kubona_wasm_grammar_validate_chem?: (ptr: number, len: number) => number;
+  kubona_wasm_tex_svg?: (ptr: number, len: number, outPtr: number, outLen: number) => number;
+  kubona_wasm_md_html?: (ptr: number, len: number, outPtr: number, outLen: number) => number;
+  kubona_wasm_syntax_json?: (lPtr: number, lLen: number, sPtr: number, sLen: number, outPtr: number, outLen: number) => number;
+  kubona_wasm_text_diff_json?: (aPtr: number, aLen: number, bPtr: number, bLen: number, outPtr: number, outLen: number) => number;
+  kubona_wasm_dag_json?: (ptr: number, len: number, outPtr: number, outLen: number) => number;
+  kubona_wasm_fuzzy_rank_json?: (qPtr: number, qLen: number, iPtr: number, iLen: number, outPtr: number, outLen: number) => number;
 }
 
 export interface WasmQirSummary {
@@ -36,9 +53,23 @@ export interface BloodWasmCompute {
   bioalignRigidTm: (queryFlatXyz: Float64Array, targetFlatXyz: Float64Array) => number | null;
   validateEvidenceJson: (jsonText: string) => boolean;
   verifyIfcMonotonicity: () => boolean;
+  fuzzyScore: (query: string, candidate: string) => number | null;
+  wcagContrast: (fg: [number, number, number], bg: [number, number, number]) => number | null;
+  relativeLuminance: (rgb: [number, number, number]) => number | null;
+  decimalDiffMha: (energyA: string, energyB: string) => number | null;
+  rationalStoichEq: (numA: number, denA: number, numB: number, denB: number) => boolean;
+  bondAngleDeg: (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => number | null;
+  validateChemGrammar: (jsonText: string) => boolean;
+  renderTexSvg: (tex: string) => string | null;
+  renderMdHtml: (markdown: string) => string | null;
+  highlightSyntaxJson: (lang: string, source: string) => string | null;
+  textDiffJson: (oldText: string, newText: string) => string | null;
+  dagLayoutJson: (edgesLines: string) => string | null;
+  fuzzyRankJson: (query: string, itemsLines: string) => string | null;
 }
 
 const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
 
 export function wrapBloodWasmExports(raw: BloodWasmExports): BloodWasmCompute {
   if (typeof raw.__wasm_call_ctors === 'function') {
@@ -114,6 +145,151 @@ export function wrapBloodWasmExports(raw: BloodWasmExports): BloodWasmCompute {
 
     verifyIfcMonotonicity(): boolean {
       return raw.kubona_wasm_ifc_public_to_restricted() === 1;
+    },
+
+    fuzzyScore(query: string, candidate: string): number | null {
+      if (typeof raw.kubona_wasm_fuzzy_score !== 'function') return null;
+      return withUtf8Buffer(query, (qPtr, qLen) =>
+        withUtf8Buffer(candidate, (cPtr, cLen) => Number(raw.kubona_wasm_fuzzy_score!(qPtr, qLen, cPtr, cLen))),
+      );
+    },
+
+    wcagContrast(fg: [number, number, number], bg: [number, number, number]): number | null {
+      if (typeof raw.kubona_wasm_wcag_contrast !== 'function') return null;
+      return raw.kubona_wasm_wcag_contrast(fg[0], fg[1], fg[2], bg[0], bg[1], bg[2]);
+    },
+
+    relativeLuminance(rgb: [number, number, number]): number | null {
+      if (typeof raw.kubona_wasm_relative_luminance !== 'function') return null;
+      return raw.kubona_wasm_relative_luminance(rgb[0], rgb[1], rgb[2]);
+    },
+
+    decimalDiffMha(energyA: string, energyB: string): number | null {
+      if (typeof raw.kubona_wasm_decimal_diff_mha !== 'function') return null;
+      return withUtf8Buffer(energyA, (aPtr, aLen) =>
+        withUtf8Buffer(energyB, (bPtr, bLen) => {
+          const v = raw.kubona_wasm_decimal_diff_mha!(aPtr, aLen, bPtr, bLen);
+          return Number.isFinite(v) && v >= 0 ? v : null;
+        }),
+      );
+    },
+
+    rationalStoichEq(numA: number, denA: number, numB: number, denB: number): boolean {
+      if (typeof raw.kubona_wasm_rational_stoich_eq !== 'function') return false;
+      return raw.kubona_wasm_rational_stoich_eq(BigInt(numA), BigInt(denA), BigInt(numB), BigInt(denB)) === 1;
+    },
+
+    bondAngleDeg(a: [number, number, number], b: [number, number, number], c: [number, number, number]): number | null {
+      if (typeof raw.kubona_wasm_bond_angle_deg !== 'function') return null;
+      const v = raw.kubona_wasm_bond_angle_deg(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      return Number.isFinite(v) && v >= 0 ? v : null;
+    },
+
+    validateChemGrammar(jsonText: string): boolean {
+      if (typeof raw.kubona_wasm_grammar_validate_chem !== 'function') return false;
+      return withUtf8Buffer(jsonText, (ptr, len) => raw.kubona_wasm_grammar_validate_chem!(ptr, len) === 1);
+    },
+
+    renderTexSvg(tex: string): string | null {
+      if (typeof raw.kubona_wasm_tex_svg !== 'function') return null;
+      return withUtf8Buffer(tex, (ptr, len) => {
+        const cap = 65536;
+        const outPtr = raw.blood_alloc(cap, 16) >>> 0;
+        if (outPtr === 0) return null;
+        try {
+          const n = raw.kubona_wasm_tex_svg!(ptr, len, outPtr, cap) >>> 0;
+          if (n === 0 || n > cap) return null;
+          return textDecoder.decode(new Uint8Array(raw.memory.buffer, outPtr, n));
+        } finally {
+          raw.blood_free(outPtr, cap);
+        }
+      });
+    },
+
+    renderMdHtml(markdown: string): string | null {
+      if (typeof raw.kubona_wasm_md_html !== 'function') return null;
+      return withUtf8Buffer(markdown, (ptr, len) => {
+        const cap = 65536;
+        const outPtr = raw.blood_alloc(cap, 16) >>> 0;
+        if (outPtr === 0) return null;
+        try {
+          const n = raw.kubona_wasm_md_html!(ptr, len, outPtr, cap) >>> 0;
+          if (n === 0 || n > cap) return null;
+          return textDecoder.decode(new Uint8Array(raw.memory.buffer, outPtr, n));
+        } finally {
+          raw.blood_free(outPtr, cap);
+        }
+      });
+    },
+
+    highlightSyntaxJson(lang: string, source: string): string | null {
+      if (typeof raw.kubona_wasm_syntax_json !== 'function') return null;
+      return withUtf8Buffer(lang, (lPtr, lLen) =>
+        withUtf8Buffer(source, (sPtr, sLen) => {
+          const cap = 65536;
+          const outPtr = raw.blood_alloc(cap, 16) >>> 0;
+          if (outPtr === 0) return null;
+          try {
+            const n = raw.kubona_wasm_syntax_json!(lPtr, lLen, sPtr, sLen, outPtr, cap) >>> 0;
+            if (n === 0 || n > cap) return null;
+            return textDecoder.decode(new Uint8Array(raw.memory.buffer, outPtr, n));
+          } finally {
+            raw.blood_free(outPtr, cap);
+          }
+        }),
+      );
+    },
+
+    textDiffJson(oldText: string, newText: string): string | null {
+      if (typeof raw.kubona_wasm_text_diff_json !== 'function') return null;
+      return withUtf8Buffer(oldText, (aPtr, aLen) =>
+        withUtf8Buffer(newText, (bPtr, bLen) => {
+          const cap = 65536;
+          const outPtr = raw.blood_alloc(cap, 16) >>> 0;
+          if (outPtr === 0) return null;
+          try {
+            const n = raw.kubona_wasm_text_diff_json!(aPtr, aLen, bPtr, bLen, outPtr, cap) >>> 0;
+            if (n === 0 || n > cap) return null;
+            return textDecoder.decode(new Uint8Array(raw.memory.buffer, outPtr, n));
+          } finally {
+            raw.blood_free(outPtr, cap);
+          }
+        }),
+      );
+    },
+
+    dagLayoutJson(edgesLines: string): string | null {
+      if (typeof raw.kubona_wasm_dag_json !== 'function') return null;
+      return withUtf8Buffer(edgesLines, (ptr, len) => {
+        const cap = 65536;
+        const outPtr = raw.blood_alloc(cap, 16) >>> 0;
+        if (outPtr === 0) return null;
+        try {
+          const n = raw.kubona_wasm_dag_json!(ptr, len, outPtr, cap) >>> 0;
+          if (n === 0 || n > cap) return null;
+          return textDecoder.decode(new Uint8Array(raw.memory.buffer, outPtr, n));
+        } finally {
+          raw.blood_free(outPtr, cap);
+        }
+      });
+    },
+
+    fuzzyRankJson(query: string, itemsLines: string): string | null {
+      if (typeof raw.kubona_wasm_fuzzy_rank_json !== 'function') return null;
+      return withUtf8Buffer(query, (qPtr, qLen) =>
+        withUtf8Buffer(itemsLines, (iPtr, iLen) => {
+          const cap = 65536;
+          const outPtr = raw.blood_alloc(cap, 16) >>> 0;
+          if (outPtr === 0) return null;
+          try {
+            const n = raw.kubona_wasm_fuzzy_rank_json!(qPtr, qLen, iPtr, iLen, outPtr, cap) >>> 0;
+            if (n === 0 || n > cap) return null;
+            return textDecoder.decode(new Uint8Array(raw.memory.buffer, outPtr, n));
+          } finally {
+            raw.blood_free(outPtr, cap);
+          }
+        }),
+      );
     },
   };
 }

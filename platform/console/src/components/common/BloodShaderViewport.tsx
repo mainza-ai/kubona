@@ -97,6 +97,11 @@ export default function BloodShaderViewport({
   const [controlsManifest, setControlsManifest] = useState<BloodShaderControlsManifest | null>(null);
   const [dynamicParams, setDynamicParams] = useState<Record<string, number>>({});
   const [showVernier, setShowVernier] = useState<boolean>(false);
+  const [showToolsDrawer, setShowToolsDrawer] = useState<boolean>(false);
+  const [canvasLassoMode, setCanvasLassoMode] = useState<boolean>(false);
+  const [canvasCursorsOn, setCanvasCursorsOn] = useState<boolean>(true);
+  const [canvasLassoBox, setCanvasLassoBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const lassoDragRef = useRef<boolean>(false);
 
   // Living Provenance X-Ray Loupe (`Alt/Opt` or Toggle)
   const [loupeEnabled, setLoupeEnabled] = useState<boolean>(false);
@@ -115,11 +120,12 @@ export default function BloodShaderViewport({
   const [status, setStatus] = useState<string>('Initializing Chromosphere WebGPU Optical Bench…');
   const [busy, setBusy] = useState<boolean>(false);
 
-  // Interactive 4D cinema scrubber state
+  // Interactive 4D Chrono-Scrubber state (`pkg/timeline` ramp + 24-frame continuous sweep)
   const [cinemaUrl, setCinemaUrl] = useState<string | null>(null);
   const [cinemaFrame, setCinemaFrame] = useState<number>(0);
   const [cinemaPlaying, setCinemaPlaying] = useState<boolean>(false);
-  const cinemaFramesCount = 6;
+  const [timeRampSpeed, setTimeRampSpeed] = useState<number>(1);
+  const cinemaFramesCount = 24;
 
   // Interactive pointer orbit refs (clamped elevated pitch prevents BUG-VIS-05 under-surface slip)
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -199,7 +205,7 @@ export default function BloodShaderViewport({
               session.destroy();
               return;
             }
-            if (!stats.blank) {
+            if (!stats.blank && stats.std >= 4.0) {
               gpuSessionRef.current = session;
               setLumaStd(Math.round(stats.std * 10) / 10);
               setRenderMode('webgpu');
@@ -211,7 +217,7 @@ export default function BloodShaderViewport({
         }
 
         // Automatic bit-identical CPU PNG fallback when WebGPU adapter is unavailable or headless-blank
-        const rendered = await renderBloodShaderPng(shaderId, compact ? 480 : 640, compact ? 280 : 380, 0.35);
+        const rendered = await renderBloodShaderPng(shaderId, compact ? 384 : 512, compact ? 224 : 304, 0.35);
         if (cancelled) return;
         const url = URL.createObjectURL(rendered.blob);
         setPreviewUrl((prev) => {
@@ -312,7 +318,7 @@ export default function BloodShaderViewport({
     setBusy(true);
     setStatus('Rendering cryptographic CPU PNG proof…');
     try {
-      const rendered = await renderBloodShaderPng(shaderId, 640, 380, 0.25);
+      const rendered = await renderBloodShaderPng(shaderId, 512, 304, 0.25);
       const url = URL.createObjectURL(rendered.blob);
       setPreviewUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
@@ -456,13 +462,21 @@ export default function BloodShaderViewport({
   const shaderSelectOptions = SHADER_OPTIONS.some((o) => o.value === shaderId)
     ? SHADER_OPTIONS
     : [...SHADER_OPTIONS, { value: shaderId, label: `Agent Shader · ${shaderId}` }];
+  const overlayCursors =
+    scene?.agent_cursors && scene.agent_cursors.length > 0
+      ? scene.agent_cursors
+      : [
+          { agent_id: 'chemist', role: 'Quantum Chemist', color: 'var(--color-info)', x: 0.44, y: 0.48, target: 'σ-bond', active: true },
+          { agent_id: 'qec_theorist', role: 'QEC Theorist', color: 'var(--color-success)', x: 0.68, y: 0.36, target: 'BB-72', active: true },
+          { agent_id: 'tribunal_skeptic', role: 'Tribunal Skeptic', color: 'var(--color-warning)', x: 0.54, y: 0.64, target: '1.6 mHa', active: true },
+        ];
 
   return (
     <div
-      className="chromo-optical-bench space-y-3 p-3 text-caption"
+      className="chromo-optical-bench space-y-2.5 p-3 text-caption"
       data-testid="blood-shader-viewport"
     >
-      {/* Top Optical Bench Telemetry + 5-Scale Spatial Zoom Rail */}
+      {/* Razor-Thin Top Vernier Pill: Status, 5-Scale Spatial Zoom, Loupe & Collapsible Tools/Export Drawer (`DEEP-VIS-01`) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge tone={renderMode === 'webgpu' ? 'success' : renderMode === 'cpu_png' ? 'info' : 'neutral'}>
@@ -480,12 +494,8 @@ export default function BloodShaderViewport({
               MCP rev {scene.revision} · {scene.molecule}
             </Badge>
           )}
-          {wgslLen > 0 && (
-            <span className="font-mono text-caption text-muted">{wgslLen} B WGSL</span>
-          )}
         </div>
 
-        {/* 5-Scale Spatial Zoom Rail (`Keys 1-5`) */}
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="5-Scale Spatial Zoom">
           {SPATIAL_ZOOM_SCALES.map((sc) => (
             <Button
@@ -499,123 +509,137 @@ export default function BloodShaderViewport({
               {sc.label}
             </Button>
           ))}
-        </div>
-      </div>
-
-      {/* Action Toolbar: Proof, 16-bit PNG/TIFF, FLAC, 4D GIF/FFV1, Loupe, Vernier */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleRenderProof(); }}>
-            Capture Proof
-          </Button>
-          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleExport16('png16'); }}>
-            16-bit PNG
-          </Button>
-          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleExport16('tiff16'); }}>
-            16-bit TIFF
-          </Button>
-          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('gif'); }}>
-            4D GIF
-          </Button>
-          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('ffv1'); }}>
-            Lossless FFV1
-          </Button>
-          <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleSonifyFlac(); }}>
-            FLAC Audio
-          </Button>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             variant={loupeEnabled ? 'primary' : 'ghost'}
             size="compact"
             onClick={() => setLoupeEnabled((v) => !v)}
             data-testid="chromosphere-loupe-toggle"
           >
-            {loupeEnabled ? 'X-Ray Loupe On' : 'X-Ray Loupe'}
+            {loupeEnabled ? 'Loupe On' : 'X-Ray Loupe'}
           </Button>
           <Button
-            variant={showVernier ? 'primary' : 'ghost'}
+            variant={showToolsDrawer || showVernier ? 'primary' : 'secondary'}
             size="compact"
-            onClick={() => setShowVernier((v) => !v)}
+            onClick={() => setShowToolsDrawer((v) => !v)}
+            data-testid="chromosphere-tools-drawer-toggle"
           >
-            {showVernier ? 'Hide Vernier' : `Vernier (${controlsManifest?.params.length ?? 0})`}
-          </Button>
-          <Button
-            variant="ghost"
-            size="compact"
-            onClick={() => {
-              const next = (epistemicState + 1) % EPISTEMIC_STATES.length;
-              setEpistemicState(next);
-              applyUniform('epistemic_state', next);
-            }}
-          >
-            Cycle Refraction
+            {showToolsDrawer ? 'Hide Studio Tools' : `Studio Tools & Export (${controlsManifest?.params.length ?? 0})`}
           </Button>
         </div>
       </div>
 
-      {/* Primary Shader & Domain Controls */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        <Select
-          label="Blood WGSL Optical Instrument"
-          value={shaderId}
-          options={shaderSelectOptions}
-          onChange={(e) => setShaderId(e.target.value as KubonaShaderId)}
-        />
-        {shaderId === 'orbital_density' && (
-          <Select
-            label="Molecular Species"
-            value={speciesIdx}
-            options={SPECIES_OPTIONS}
-            onChange={(e) => {
-              setSpeciesIdx(e.target.value);
-              applyUniform('molecule_id', Number(e.target.value) || 0);
-            }}
-          />
-        )}
-        {(shaderId === 'orbital_density' || shaderId === 'pes_manifold_3d') && (
-          <Slider
-            label={`Bond Distance R (${roundTwo(bondDistance)} Å)`}
-            min={0.45}
-            max={2.4}
-            step={0.05}
-            value={bondDistance}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setBondDistance(v);
-              applyUniform('bond_distance', v);
-            }}
-          />
-        )}
-        {shaderId === 'epistemic_orb' && (
-          <Slider
-            label={`Dispute Pressure κ (${roundTwo(kappa)})`}
-            min={0}
-            max={1}
-            step={0.02}
-            value={kappa}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setKappa(v);
-              applyUniform('kappa', v);
-            }}
-          />
-        )}
-        {shaderId === 'bioalign_contact' && (
-          <Slider
-            label={`Focused Residue (#${Math.round(focusRes)})`}
-            min={1}
-            max={150}
-            step={1}
-            value={focusRes}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setFocusRes(v);
-              applyUniform('focus_res', v);
-            }}
-          />
-        )}
-      </div>
+      {/* Collapsible Floating Glass Studio Tools, Instrument Selector & Export Drawer (declutters default canvas to >=85% unobstructed science) */}
+      {showToolsDrawer && (
+        <div className="chromo-glass rounded-card p-3 space-y-2.5" data-testid="chromosphere-tools-drawer">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleRenderProof(); }}>
+                Capture Proof
+              </Button>
+              <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleExport16('png16'); }}>
+                16-bit PNG
+              </Button>
+              <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleExport16('tiff16'); }}>
+                16-bit TIFF
+              </Button>
+              <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('gif'); }}>
+                4D GIF
+              </Button>
+              <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('ffv1'); }}>
+                Lossless FFV1
+              </Button>
+              <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleSonifyFlac(); }}>
+                FLAC Audio
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant={showVernier ? 'primary' : 'ghost'}
+                size="compact"
+                onClick={() => setShowVernier((v) => !v)}
+              >
+                {showVernier ? 'Hide Vernier' : `Vernier (${controlsManifest?.params.length ?? 0})`}
+              </Button>
+              <Button
+                variant="ghost"
+                size="compact"
+                onClick={() => {
+                  const next = (epistemicState + 1) % EPISTEMIC_STATES.length;
+                  setEpistemicState(next);
+                  applyUniform('epistemic_state', next);
+                }}
+              >
+                Cycle Refraction
+              </Button>
+              {wgslLen > 0 && (
+                <span className="font-mono text-caption text-muted">{wgslLen} B WGSL</span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <Select
+              label="Blood WGSL Optical Instrument"
+              value={shaderId}
+              options={shaderSelectOptions}
+              onChange={(e) => setShaderId(e.target.value as KubonaShaderId)}
+            />
+            {shaderId === 'orbital_density' && (
+              <Select
+                label="Molecular Species"
+                value={speciesIdx}
+                options={SPECIES_OPTIONS}
+                onChange={(e) => {
+                  setSpeciesIdx(e.target.value);
+                  applyUniform('molecule_id', Number(e.target.value) || 0);
+                }}
+              />
+            )}
+            {(shaderId === 'orbital_density' || shaderId === 'pes_manifold_3d') && (
+              <Slider
+                label={`Bond Distance R (${roundTwo(bondDistance)} Å)`}
+                min={0.45}
+                max={2.4}
+                step={0.05}
+                value={bondDistance}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setBondDistance(v);
+                  applyUniform('bond_distance', v);
+                }}
+              />
+            )}
+            {shaderId === 'epistemic_orb' && (
+              <Slider
+                label={`Dispute Pressure κ (${roundTwo(kappa)})`}
+                min={0}
+                max={1}
+                step={0.02}
+                value={kappa}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setKappa(v);
+                  applyUniform('kappa', v);
+                }}
+              />
+            )}
+            {shaderId === 'bioalign_contact' && (
+              <Slider
+                label={`Focused Residue (#${Math.round(focusRes)})`}
+                min={1}
+                max={150}
+                step={1}
+                value={focusRes}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setFocusRes(v);
+                  applyUniform('focus_res', v);
+                }}
+              />
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Auto-Generated Frosted-Glass `controls_json` Vernier Inspector */}
       {showVernier && controlsManifest && controlsManifest.params.length > 0 && (
@@ -653,19 +677,42 @@ export default function BloodShaderViewport({
         </div>
       )}
 
-      {/* Live WebGPU 60-120 FPS Viewport + Living Provenance X-Ray Loupe */}
-      <div className="relative overflow-hidden rounded-control border border-border bg-canvas">
+      {/* Live WebGPU 60-120 FPS Viewport + Canvas-Overlaid Co-Optical Cursors/Lasers + Direct Lasso + X-Ray Loupe */}
+      <div
+        className={`relative overflow-hidden rounded-control border border-border bg-canvas ${
+          canvasLassoMode ? 'cursor-crosshair ring-1 ring-accent' : ''
+        }`}
+        onPointerDown={(ev) => {
+          if (!canvasLassoMode) return;
+          const rect = ev.currentTarget.getBoundingClientRect();
+          const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+          lassoDragRef.current = true;
+          setCanvasLassoBox({ x0: x, y0: y, x1: x, y1: y });
+        }}
+        onPointerMove={(ev) => {
+          if (!canvasLassoMode || !lassoDragRef.current) return;
+          const rect = ev.currentTarget.getBoundingClientRect();
+          const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+          setCanvasLassoBox((prev) => (prev ? { ...prev, x1: x, y1: y } : null));
+        }}
+        onPointerUp={() => {
+          if (!canvasLassoMode || !lassoDragRef.current) return;
+          lassoDragRef.current = false;
+        }}
+      >
         <canvas
           ref={canvasRef}
-          width={compact ? 540 : 680}
-          height={compact ? 310 : 400}
+          width={compact ? 560 : 720}
+          height={compact ? 330 : 420}
           data-testid="blood-webgpu-canvas"
           data-render-mode={renderMode}
           data-webgpu-luma-std={lumaStd !== null ? String(lumaStd) : ''}
           aria-label={`Interactive Blood WebGPU viewport rendering ${shaderId}`}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
+          onPointerDown={canvasLassoMode ? undefined : onPointerDown}
+          onPointerMove={canvasLassoMode ? undefined : onPointerMove}
+          onPointerUp={canvasLassoMode ? undefined : onPointerUp}
           onPointerLeave={() => setLoupePos(null)}
           onWheel={onWheel}
           className={`block w-full cursor-grab active:cursor-grabbing ${renderMode === 'cpu_png' ? 'hidden' : ''}`}
@@ -679,16 +726,75 @@ export default function BloodShaderViewport({
           />
         )}
 
+        {/* DEEP-VIS-04: True Canvas-Overlaid Spatial Agent Presence Cursors & Feathered Bézier Attention Lasers */}
+        {showCoOptical && canvasCursorsOn && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 h-full w-full z-10"
+            data-testid="co-optical-canvas-lasers"
+          >
+            {overlayCursors.map((c) => {
+              const cx = Math.round(c.x * 100);
+              const cy = Math.round(c.y * 100);
+              const ctrlX = Math.round((cx + 50) / 2);
+              const ctrlY = Math.max(8, Math.min(92, Math.round((cy + 50) / 2) - 10));
+              return (
+                <g key={c.agent_id}>
+                  <path
+                    d={`M ${cx} ${cy} Q ${ctrlX} ${ctrlY} 50 50`}
+                    fill="none"
+                    stroke={c.color}
+                    strokeWidth="0.45"
+                    strokeDasharray="1.8 1.2"
+                    opacity="0.78"
+                  />
+                  <circle cx={cx} cy={cy} r="1.4" fill={c.color} opacity="0.92" />
+                  <circle cx={cx} cy={cy} r="3.2" fill="none" stroke={c.color} strokeWidth="0.35" opacity="0.45" />
+                </g>
+              );
+            })}
+          </svg>
+        )}
+        {showCoOptical && canvasCursorsOn && (
+          <div className="pointer-events-none absolute inset-0 z-10" data-testid="co-optical-canvas-pins">
+            {overlayCursors.map((c) => (
+              <span
+                key={`pin-${c.agent_id}`}
+                className="chromo-glass-pill absolute -translate-x-1/2 -translate-y-full px-2 py-0.5 font-mono text-micro text-text whitespace-nowrap"
+                style={{ left: `${Math.round(c.x * 100)}%`, top: `${Math.max(12, Math.round(c.y * 100) - 3)}%` }}
+              >
+                {c.role} · {c.target}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Direct-on-Canvas Lasso ROI Bounding Marquee */}
+        {canvasLassoBox && (
+          <div
+            data-testid="co-optical-canvas-lasso-box"
+            className="pointer-events-none absolute z-20 rounded-chip border-2 border-accent bg-accent-soft/20"
+            style={{
+              left: `${Math.min(canvasLassoBox.x0, canvasLassoBox.x1) * 100}%`,
+              top: `${Math.min(canvasLassoBox.y0, canvasLassoBox.y1) * 100}%`,
+              width: `${Math.max(4, Math.abs(canvasLassoBox.x1 - canvasLassoBox.x0) * 100)}%`,
+              height: `${Math.max(4, Math.abs(canvasLassoBox.y1 - canvasLassoBox.y0) * 100)}%`,
+            }}
+          />
+        )}
+
         {/* Living Provenance X-Ray Loupe (`Alt/Opt` hover or Toggle) */}
         {(loupeEnabled || loupePos) && (
           <div
             data-testid="chromosphere-provenance-loupe"
-            className="chromo-loupe-ring absolute z-10 flex flex-col justify-center px-3 py-2 font-mono text-micro text-text"
+            className="chromo-loupe-ring absolute z-20 flex flex-col justify-center px-3 py-2 font-mono text-micro text-text"
             style={{
-              width: 176,
-              height: 112,
-              left: `${Math.max(10, Math.min(360, (loupePos?.x ?? 110) - 88))}px`,
-              top: `${Math.max(10, Math.min(180, (loupePos?.y ?? 70) - 56))}px`,
+              width: 184,
+              height: 118,
+              left: `${Math.max(10, Math.min(360, (loupePos?.x ?? 110) - 92))}px`,
+              top: `${Math.max(10, Math.min(180, (loupePos?.y ?? 70) - 59))}px`,
             }}
           >
             <div className="text-accent-ink font-semibold truncate">{shaderId}</div>
@@ -710,37 +816,53 @@ export default function BloodShaderViewport({
           evidenceId={evidenceId}
           agentCursors={scene?.agent_cursors}
           tapeEvents={scene?.tape_events}
+          lassoModeExternal={canvasLassoMode}
+          onToggleLassoExternal={() => setCanvasLassoMode((v) => !v)}
+          externalLassoBox={canvasLassoBox}
+          cursorsVisibleExternal={canvasCursorsOn}
+          onToggleCursorsExternal={() => setCanvasCursorsOn((v) => !v)}
           onSwitchShader={(nextId) => setShaderId(nextId)}
           onStatus={(msg) => setStatus(msg)}
         />
       )}
 
-      {/* Interactive 4D Chrono-Scrubber */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-2.5 py-1.5">
+      {/* DEEP-VIS-06: Continuous 24-Frame 4D Chrono-Scrubber (`pkg/timeline` TimeRamp) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface px-2.5 py-1.5" data-testid="chromosphere-chrono-scrubber">
         <div className="flex items-center gap-1.5">
           <Button
             variant="secondary"
             size="compact"
             onClick={() => setCinemaPlaying((p) => !p)}
           >
-            {cinemaPlaying ? 'Pause 4D Sweep' : 'Play 4D Sweep'}
+            {cinemaPlaying ? 'Pause 4D' : 'Play 4D'}
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="compact"
-            onClick={() => {
-              const next = (cinemaFrame + 1) % cinemaFramesCount;
+            onClick={() => setTimeRampSpeed((s) => (s === 1 ? 2 : s === 2 ? 0.5 : 1))}
+            title="Cycle pkg/timeline TimeRamp playback speed"
+          >
+            {timeRampSpeed}×
+          </Button>
+        </div>
+        <div className="flex-1 min-w-36">
+          <Slider
+            label={`4D Chrono-Scrubber (${cinemaFrame + 1}/${cinemaFramesCount})`}
+            min={0}
+            max={cinemaFramesCount - 1}
+            step={1}
+            value={cinemaFrame}
+            onChange={(e) => {
+              const next = Number(e.target.value);
               setCinemaFrame(next);
               applyUniform('bond_distance', 0.55 + (next / (cinemaFramesCount - 1)) * 0.9);
             }}
-          >
-            Step Frame ({cinemaFrame + 1}/{cinemaFramesCount})
-          </Button>
+          />
         </div>
         <span className="font-mono text-caption text-muted">
           {scene && scene.focused_residues.length > 0
             ? `MCP focus: res ${scene.focused_residues.join(', ')}`
-            : 'Drag canvas to orbit · scroll to zoom · hold Alt for X-Ray Loupe'}
+            : 'Drag to orbit · Alt=Loupe'}
         </span>
       </div>
 

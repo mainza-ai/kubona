@@ -41,7 +41,7 @@ export function AppearanceSettings() {
     }
   };
 
-  // Apply Machado CVD simulation preview attribute cleanly on documentElement
+  // Apply Machado CVD simulation preview attribute cleanly on documentElement (persists across surfaces until cleared)
   useEffect(() => {
     if (typeof document === 'undefined') return;
     if (cvdMode === 'none') {
@@ -49,9 +49,6 @@ export function AppearanceSettings() {
     } else {
       document.documentElement.setAttribute('data-cvd-preview', cvdMode);
     }
-    return () => {
-      document.documentElement.removeAttribute('data-cvd-preview');
-    };
   }, [cvdMode]);
 
   // Live Blood `pkg/color` WCAG 2.2 contrast audit (capability-gated)
@@ -77,30 +74,6 @@ export function AppearanceSettings() {
 
   return (
     <section aria-label="Appearance settings" className="k-surface p-5 space-y-5">
-      {/* Hidden inline SVG Machado CVD color-vision deficiency simulation matrices */}
-      <svg className="sr-only" aria-hidden="true" width="0" height="0">
-        <defs>
-          <filter id="kubona-cvd-protanopia">
-            <feColorMatrix
-              type="matrix"
-              values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0"
-            />
-          </filter>
-          <filter id="kubona-cvd-deuteranopia">
-            <feColorMatrix
-              type="matrix"
-              values="0.625 0.375 0 0 0  0.700 0.300 0 0 0  0 0.300 0.700 0 0  0 0 0 1 0"
-            />
-          </filter>
-          <filter id="kubona-cvd-tritanopia">
-            <feColorMatrix
-              type="matrix"
-              values="0.950 0.050 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0"
-            />
-          </filter>
-        </defs>
-      </svg>
-
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-body-strong font-semibold text-text">Appearance</h3>

@@ -9,6 +9,8 @@ enum Tab {
     QuantumQir,
     BioAlign,
     PqcSecurity,
+    FuzzyDiff,
+    VisualDag,
 }
 
 @derive(Copy)
@@ -128,21 +130,25 @@ pub fn fetch_live_telemetry(base_url: str) -> LiveTelemetry needs { http.Client 
 
 fn tab_label(t: Tab) -> str {
     match t {
-        .Overview => "1:Overview",
-        .QuantumQir => "2:Quantum/QIR",
-        .BioAlign => "3:BioAlign v2",
-        .PqcSecurity => "4:PQC/Ledger",
+        .Overview => "1:Over",
+        .QuantumQir => "2:QIR",
+        .BioAlign => "3:Bio",
+        .PqcSecurity => "4:PQC",
+        .FuzzyDiff => "5:Diff",
+        .VisualDag => "6:Vis",
     }
 }
 
 fn draw(s: FlightState, mut v: tui.View<Msg>) {
     v.col(tui.Box { padding: .all(1) }) { mut v =>
-        v.text("KUBONA BLOOD FLIGHT RECORDER (v0.3.0) — Live SSH & HPC Telemetry", .{ bold: true })
-        v.row(tui.Box { gap: 2 }) { mut v =>
+        v.text("KUBONA BLOOD FLIGHT RECORDER (v0.4.0) — Live SSH & Chromosphere Telemetry", .{ bold: true })
+        v.row(tui.Box { gap: 1 }) { mut v =>
             v.button("tab_ov", tab_label(.Overview), .SelectTab(.Overview))
             v.button("tab_qir", tab_label(.QuantumQir), .SelectTab(.QuantumQir))
             v.button("tab_bio", tab_label(.BioAlign), .SelectTab(.BioAlign))
             v.button("tab_pqc", tab_label(.PqcSecurity), .SelectTab(.PqcSecurity))
+            v.button("tab_fzd", tab_label(.FuzzyDiff), .SelectTab(.FuzzyDiff))
+            v.button("tab_vis", tab_label(.VisualDag), .SelectTab(.VisualDag))
             v.button("btn_ref", "Refresh + PQC", .RefreshTelemetry)
         }
         v.text("------------------------------------------------------------------------", .{ dim: true })
@@ -168,8 +174,26 @@ fn draw(s: FlightState, mut v: tui.View<Msg>) {
                 v.text("Archival Rail: OpenSSL 3.5+ FIPS 205 SLH-DSA-SHA2-128s + schema-33 Merkle", .{})
                 v.text("CBOM Assets:   ${s.telemetry.cbom_assets} CycloneDX 1.7 assets | PQC 0x11EC=${s.pqc_ok}", .{})
             },
+            .FuzzyDiff => {
+                let items: [str; 4] = [
+                    "heron_cryostat_156q (OpenPBR 3D Brass)",
+                    "bb72_tanner_lattice (3D Torus + Circulant)",
+                    "orbital_density (Volumetric H2/N2/FeMoco)",
+                    "bioalign_contact (PAE Domain Map)",
+                ]
+                let fz = kubona_analytics.fuzzy_rank_items_json("heron", items, 3u64)
+                let df = kubona_analytics.compute_text_diff_json("schema=36\nengine=v2", "schema=37\nengine=chromosphere-v3")
+                v.text("Blood pkg/fuzzy:  Smith-Waterman live query='heron' (${fz.len()} B JSON)", .{})
+                v.text("Blood pkg/diff:   engine=blood-pkg-diff-myers (${df.len()} B Myers hunks)", .{})
+                v.text("CLI Flags:        --fuzzy <query> | --diff | --url <api_url>", .{})
+            },
+            .VisualDag => {
+                v.text("Chromosphere:     7 WGSL Shaders + Kitty APC (--graphics=kitty) + Braille (--graphics=braille)", .{})
+                v.text("Provenance DAG:   [Session]->[Proposal]->[PySCF FCI=-1.1373]->[Verdict PROVED]->[Merkle]", .{})
+                v.text("CLI Visual Mode:  --graphics=kitty|braille --render-shader heron_cryostat_156q", .{ dim: true })
+            },
         }
-        v.text("Keys: Tab/Enter select | 1-4 switch tabs | r refresh live telemetry | q quit", .{ dim: true })
+        v.text("Keys: Tab/Enter select | 1-6 switch tabs | r refresh live telemetry | q quit", .{ dim: true })
     }
 }
 
@@ -193,6 +217,8 @@ fn on_key(mut s: FlightState, ev: terminal.Event) -> tui.Action needs { kubona_c
     if tui.matches_chord(tui.chord('2', 0), ev) { s.tab = .QuantumQir; return .Redraw }
     if tui.matches_chord(tui.chord('3', 0), ev) { s.tab = .BioAlign; return .Redraw }
     if tui.matches_chord(tui.chord('4', 0), ev) { s.tab = .PqcSecurity; return .Redraw }
+    if tui.matches_chord(tui.chord('5', 0), ev) { s.tab = .FuzzyDiff; return .Redraw }
+    if tui.matches_chord(tui.chord('6', 0), ev) { s.tab = .VisualDag; return .Redraw }
     if tui.matches_chord(tui.chord('r', 0), ev) {
         s.pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
         s.pqc_checks += 1
@@ -338,5 +364,13 @@ test "kubona_tui renders headless Flight Recorder frames and verifies live PQC 0
         state.tab = .BioAlign
         app.draw { mut v => draw(state, mut v) }
         assert app.contains("kubona-bioalign-core")
+
+        state.tab = .FuzzyDiff
+        app.draw { mut v => draw(state, mut v) }
+        assert app.contains("blood-pkg-diff-myers")
+
+        state.tab = .VisualDag
+        app.draw { mut v => draw(state, mut v) }
+        assert app.contains("Chromosphere:")
     }
 }

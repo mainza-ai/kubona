@@ -1554,13 +1554,10 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
                 let lc = kubona_jobs.loop_summary_counts(l) catch {
                     _ => return http.Response.json(500, ErrorResp { ok: false, error: "loops_query_failed" }),
                 }
-                http.Response.json(200, LoopsSummaryResp {
-                    ok: true,
-                    total: lc.total,
-                    running: lc.running,
-                    completed: lc.completed,
-                    failed: lc.failed,
-                })
+                http.Response.text(
+                    200,
+                    "{\"ok\":true,\"total\":${lc.total},\"running\":${lc.running},\"completed\":${lc.completed},\"failed\":${lc.failed},\"loops\":[]}"
+                ).with_content_type("application/json")
             },
             22 => {
                 if !check_write_auth(req, ApiCtx.token_sha256()) {

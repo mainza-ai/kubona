@@ -1289,21 +1289,27 @@ export default function Home() {
     if (typeof window === 'undefined' || urlReady.current) return;
     urlReady.current = true;
     const parsed = parseShellParams(window.location?.search ?? '');
+    const sp = new URLSearchParams(window.location?.search ?? '');
     setSurface(parsed.surface);
     setProofsTab(parsed.proofsTab);
     setGalleryView(parsed.galleryView);
     setMeshTab(parsed.meshTab);
     setArenaView(parsed.arenaView);
+    if (sp.get('view') === 'spatial') {
+      queueMicrotask(() => setMoleculeObjectViewOpen(true));
+    }
   }, []);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onPopState = () => {
       const parsed = parseShellParams(window.location?.search ?? '');
+      const sp = new URLSearchParams(window.location?.search ?? '');
       setSurface(parsed.surface);
       setProofsTab(parsed.proofsTab);
       setGalleryView(parsed.galleryView);
       setMeshTab(parsed.meshTab);
       setArenaView(parsed.arenaView);
+      setMoleculeObjectViewOpen(sp.get('view') === 'spatial');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);

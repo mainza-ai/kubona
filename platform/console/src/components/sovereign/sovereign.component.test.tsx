@@ -373,7 +373,8 @@ describe('ProofDagView in a real browser', () => {
     expect(root).not.toBeNull();
     const svg = screen.container.querySelector('[data-testid="proof-dag"] svg') as SVGSVGElement;
     expect(svg.textContent).toContain('Rz');
-    expect(svg.querySelectorAll('path')).toHaveLength(1);
+    expect(svg.querySelectorAll('path:not(.chromo-dag-pulse)')).toHaveLength(1);
+    expect(svg.querySelectorAll('path.chromo-dag-pulse')).toHaveLength(1);
     // One focusable node per real DAG node.
     expect(screen.container.querySelectorAll('[data-testid="proof-dag"] g[role="button"]')).toHaveLength(2);
   });

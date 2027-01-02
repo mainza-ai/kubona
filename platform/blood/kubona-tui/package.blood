@@ -16,6 +16,6 @@ Package {
         Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] },
         Dep { name: "kubona_crypto", allow_ffi: true, caps: [.Fs, .Random] },
         Dep { name: "kubona_visual" },
-        Dep { name: "kubona_analytics" },
+        Dep { name: "kubona_analytics", allow_ffi: true },
     ]
 }

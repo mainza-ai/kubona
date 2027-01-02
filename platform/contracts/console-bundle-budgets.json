@@ -46,10 +46,6 @@
       "reason": "three.js renderer (\u2248543 KiB) enters only when the observatory opens; SpatialCanvas3D dynamic-imports it so first paint never pays for it. Recorded 2026-11-14."
     },
     {
-      "marker": "ELK",
-      "reason": "elkjs bundled layout engine (\u22481.4 MiB) is used by the proof-DAG Web Worker on demand; it is never in the document first load. Recorded 2026-11-14."
-    },
-    {
       "marker": "PDFDocumentProxy",
       "reason": "PDF.js viewer (~459 KiB) enters only when the compiled-PDF tab opens; PdfCanvasPreview dynamic-imports it, so first paint never pays for it. The renderer worker is a same-origin static asset copied from the installed package, not part of the JS graph. Recorded 2026-12-03."
     }

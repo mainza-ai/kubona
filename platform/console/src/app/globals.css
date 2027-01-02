@@ -2149,7 +2149,17 @@ dialog::backdrop {
   animation: chromoLaserPulse 2.4s ease-in-out infinite;
 }
 
+@keyframes chromoDagPulse {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}
+
+.chromo-dag-pulse {
+  animation: chromoDagPulse 1.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .chromo-dag-pulse,
   .chromo-agent-laser,
   .animate-orb-breathing,
   .animate-orb-curiosity,

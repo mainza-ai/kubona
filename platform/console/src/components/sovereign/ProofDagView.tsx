@@ -399,13 +399,23 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
             const pathD = graph.edgePaths[e.id];
             if (pathD) {
               return (
-                <path
-                  key={e.id}
-                  d={pathD}
-                  fill="none"
-                  stroke="url(#dagEdge)"
-                  strokeWidth="1.5"
-                />
+                <g key={e.id}>
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke="url(#dagEdge)"
+                    strokeWidth="1.5"
+                  />
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke="var(--color-accent)"
+                    strokeWidth="2"
+                    strokeDasharray="6 18"
+                    className="chromo-dag-pulse"
+                    opacity="0.72"
+                  />
+                </g>
               );
             }
             const a = graph.pos[e.source];

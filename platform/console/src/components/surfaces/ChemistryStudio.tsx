@@ -1,6 +1,9 @@
 'use client';
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
+import { probeBloodVisualCapability } from '@/lib/blood-capability';
+
+const LazyBloodShaderViewport = lazy(() => import('@/components/common/BloodShaderViewport'));
 import { Activity, AlertTriangle, Atom, Beaker, Check, FlaskConical, Play } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Field, Select, TextArea } from '@/components/ui/Forms';
@@ -58,6 +61,16 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
   const [tab, setTab] = useState<StudioTab>('problem');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [bloodActive, setBloodActive] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void probeBloodVisualCapability().then((ok) => {
+      if (active) setBloodActive(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [notice, setNotice] = useState<string | null>(null);
   const [runs, setRuns] = useState<ChemistryRunRecord[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -1129,6 +1142,14 @@ export function ChemistryStudio({ sessionId }: { sessionId: string | null }) {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {bloodActive && (
+        <div className="pt-2">
+          <Suspense fallback={<div className="text-caption text-muted">Loading Blood 3D Volumetric Orbital Bench…</div>}>
+            <LazyBloodShaderViewport defaultShader="orbital_density" compact />
+          </Suspense>
         </div>
       )}
     </section>

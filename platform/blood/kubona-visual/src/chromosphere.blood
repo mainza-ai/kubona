@@ -7,13 +7,14 @@
 ///   - Calibrated Laboratory Acoustics & VQE/QEC Sonification (`pkg/audio` + `pkg/audio/sfx` + `pkg/flac`, `PUB-03`)
 namespace kubona_visual
 
-/// Instrument 2: Procedural OpenPBR 1.0 3D Dilution Refrigerator & 156-Qubit Heron Heavy-Hex Topology.
-/// Includes Jimenez interleaved gradient noise dithering (zero dark banding) + Epistemic Refraction mode.
-pub const WGSL_HERON_CRYOSTAT_156Q: str = "// @shader name(\"Kubona OpenPBR 156-Qubit Heron Cryostat\") tags(quantum, hardware, openpbr, 3d)
-// @about(\"Procedural OpenPBR brushed-brass and obsidian 3D dilution refrigerator framing a live 156-qubit Heavy-Hex Heron topology lattice with T1/T2/ECR error telemetry and Jimenez dithering.\")
+/// Instrument 2 (`DEEP-VIS-02`): True 3D Raymarched OpenPBR 1.0 Dilution Refrigerator & Tilted 156-Qubit Heron Heavy-Hex Die.
+/// Uses analytic 3D cylinder/plate/torus SDF raymarching, anisotropic brushed-brass Cook-Torrance specular,
+/// tilted 3D Heavy-Hex silicon wafer on the 15mK MXC stage, Epistemic Refraction, ACES filmic, and Jimenez dithering.
+pub const WGSL_HERON_CRYOSTAT_156Q: str = "// @shader name(\"Kubona 3D OpenPBR 156-Qubit Heron Cryostat\") tags(quantum, hardware, openpbr, 3d)
+// @about(\"True 3D raymarched OpenPBR brushed-brass and copper dilution refrigerator framing a tilted 156-qubit Heavy-Hex Heron processor die with calibrated T1/T2/ECR telemetry and Jimenez dithering.\")
 struct Params {
   // @folder(\"Atmosphere\")
-  // @color default(#070a11) label(\"Obsidian Lab Void\")
+  // @color default(#060911) label(\"Obsidian Lab Void\")
   bg_color: vec3f,
   // @color default(#e2b46d) label(\"Cryogenic Brass\")
   brass_col: vec3f,
@@ -27,11 +28,11 @@ struct Params {
   // @range(0.0, 3.0) step(1.0) default(1.0) label(\"Epistemic State (0=Ghost,1=Meas,2=Signed,3=Refuted)\")
   epistemic_state: f32,
   // @folder(\"Camera\")
-  // @range(-3.14, 3.14) step(0.02) default(0.25) label(\"Camera Yaw\")
+  // @range(-3.14, 3.14) step(0.02) default(0.35) label(\"Camera Yaw\")
   cam_yaw: f32,
-  // @range(-0.4, 1.2) step(0.02) default(0.42) label(\"Camera Pitch\")
+  // @range(-0.35, 1.2) step(0.02) default(0.38) label(\"Camera Pitch\")
   cam_pitch: f32,
-  // @range(1.6, 5.0) step(0.05) default(2.9) label(\"Camera Distance\")
+  // @range(2.2, 5.2) step(0.05) default(3.4) label(\"Camera Distance\")
   cam_dist: f32,
 }
 
@@ -48,6 +49,58 @@ fn aces_film(x: vec3f) -> vec3f {
   return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
 }
 
+fn sd_cyl(p: vec3f, r: f32, h: f32) -> f32 {
+  let d = abs(vec2f(length(p.xz), p.y)) - vec2f(r, h);
+  return min(max(d.x, d.y), 0.0) + length(max(d, vec2f(0.0)));
+}
+
+fn sd_box(p: vec3f, b: vec3f) -> f32 {
+  let q = abs(p) - b;
+  return length(max(q, vec3f(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+// Returns vec2f(distance, material_id: 1=brass, 2=copper_coax, 3=obsidian_wafer)
+fn map_cryo(p: vec3f) -> vec2f {
+  // 4 tiered cryogenic plates: 50K, 4K, 800mK Still, 15mK MXC
+  var d_brass = sd_cyl(p - vec3f(0.0, 0.88, 0.0), 0.96, 0.045);
+  d_brass = min(d_brass, sd_cyl(p - vec3f(0.0, 0.44, 0.0), 0.84, 0.04));
+  d_brass = min(d_brass, sd_cyl(p - vec3f(0.0, 0.02, 0.0), 0.72, 0.038));
+  d_brass = min(d_brass, sd_cyl(p - vec3f(0.0, -0.38, 0.0), 0.62, 0.042));
+
+  // 4 structural gold-plated thermal support columns
+  let a = atan2(p.z, p.x);
+  let sector = 1.5707963;
+  let ca = fract((a + sector * 0.5) / sector) * sector - sector * 0.5;
+  let r_xz = length(p.xz);
+  let p_rep = vec3f(r_xz * cos(ca) - 0.56, p.y - 0.25, r_xz * sin(ca));
+  d_brass = min(d_brass, sd_cyl(p_rep, 0.032, 0.64));
+
+  // Central RF coaxial bundle + mixing-chamber canister
+  let d_coax = min(
+    sd_cyl(p - vec3f(0.0, 0.24, 0.0), 0.14, 0.62),
+    sd_cyl(p - vec3f(0.24, 0.24, 0.18), 0.045, 0.58)
+  );
+
+  // Tilted 3D Clearcoat Obsidian 156-Qubit Heron Processor Wafer below MXC
+  let pw = p - vec3f(0.0, -0.66, 0.10);
+  let wt = 0.42;
+  let pwt = vec3f(pw.x, pw.y * cos(wt) - pw.z * sin(wt), pw.y * sin(wt) + pw.z * cos(wt));
+  let d_wafer = sd_box(pwt, vec3f(0.72, 0.032, 0.46));
+
+  var res = vec2f(d_brass, 1.0);
+  if (d_coax < res.x) { res = vec2f(d_coax, 2.0); }
+  if (d_wafer < res.x) { res = vec2f(d_wafer, 3.0); }
+  return res;
+}
+
+fn calc_norm(p: vec3f) -> vec3f {
+  let e = 0.0025;
+  let dx = map_cryo(p + vec3f(e, 0.0, 0.0)).x - map_cryo(p - vec3f(e, 0.0, 0.0)).x;
+  let dy = map_cryo(p + vec3f(0.0, e, 0.0)).x - map_cryo(p - vec3f(0.0, e, 0.0)).x;
+  let dz = map_cryo(p + vec3f(0.0, 0.0, e)).x - map_cryo(p - vec3f(0.0, 0.0, e)).x;
+  return normalize(vec3f(dx, dy, dz));
+}
+
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let p = aspect_uv(px) * 2.0;
   let bg = srgb_to_linear(params.bg_color);
@@ -55,61 +108,100 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let cyan = srgb_to_linear(params.good_col);
   let amber = srgb_to_linear(params.warn_col);
 
-  // Subtle radial optical-table illumination
+  // Studio optical-table radial vignette
   let r_bg = length(p);
-  var col = bg * (1.15 - 0.35 * clamp(r_bg * 0.65, 0.0, 1.0));
-  col += brass * exp(-r_bg * r_bg * 1.4) * 0.06;
+  var col = bg * (1.2 - 0.35 * clamp(r_bg * 0.6, 0.0, 1.0));
+  col += brass * exp(-r_bg * r_bg * 1.8) * 0.055;
+  col += cyan * exp(-length(p - vec2f(0.0, -0.45)) * 2.4) * 0.04;
 
-  // 3-Stage OpenPBR Brushed-Brass Dilution Refrigerator Plates (50K -> 4K -> 15mK MXC)
-  let sway = sin(params.cam_yaw + frame.time * 0.35) * 0.08;
-  let tilt = clamp(params.cam_pitch, -0.35, 1.15);
-  let scale = 2.9 / max(params.cam_dist, 1.0);
-  let q = p / scale;
+  // Orbiting 3D perspective camera
+  let yaw = params.cam_yaw + frame.time * 0.22;
+  let pitch = clamp(params.cam_pitch, -0.3, 1.15);
+  let dist = clamp(params.cam_dist, 2.2, 5.2);
+  let ro = vec3f(dist * cos(pitch) * sin(yaw), dist * sin(pitch) + 0.05, dist * cos(pitch) * cos(yaw));
+  let ta = vec3f(0.0, -0.02, 0.0);
+  let ww = normalize(ta - ro);
+  let uu = normalize(cross(ww, vec3f(0.0, 1.0, 0.0)));
+  let vv = cross(uu, ww);
+  let rd = normalize(p.x * uu + p.y * vv + 2.15 * ww);
 
-  for (var st: i32 = 0; st < 3; st++) {
-    let sy = 0.62 - f32(st) * 0.22;
-    let rad = 0.72 - f32(st) * 0.10;
-    let ell = length(vec2f((q.x - sway * f32(st) * 0.3) / rad, (q.y - sy) / (0.11 + 0.06 * tilt)));
-    let rim = exp(-pow((ell - 1.0) * 34.0, 2.0));
-    let brush_grain = 0.85 + 0.15 * sin(q.x * 90.0 + f32(st) * 7.0);
-    let spec = pow(max(0.0, 1.0 - abs(q.x - 0.18) * 2.2), 4.0);
-    let plate_col = brass * (0.42 + 0.58 * brush_grain) + vec3f(1.0, 0.96, 0.88) * spec * 0.55;
-    col += plate_col * rim * (0.75 - f32(st) * 0.12);
-    // Vertical thermal-link struts
-    let strut = smoothstep(0.014, 0.0, abs(abs(q.x) - rad * 0.72)) * smoothstep(0.12, 0.0, abs(q.y - (sy - 0.11)));
-    col += brass * strut * 0.38;
+  var t = 0.2;
+  var hit = -1.0;
+  var mat_id = 0.0;
+  for (var i: i32 = 0; i < 64; i++) {
+    let pos = ro + rd * t;
+    let h = map_cryo(pos);
+    if (h.x < 0.002) {
+      hit = t;
+      mat_id = h.y;
+      break;
+    }
+    t += h.x * 0.85;
+    if (t > 9.0) { break; }
   }
 
-  // 156-Qubit Heavy-Hex Heron Processor Lattice on the 15mK Mixing Chamber Stage
-  let lx = (q.x - sway * 0.25) * 6.5;
-  let ly = (q.y + 0.24) * 6.5;
-  let in_chip = abs(lx) < 5.2 && abs(ly) < 3.4;
-  if (in_chip) {
-    // Clearcoat Obsidian Chip Substrate + Brass Border
-    let chip_edge = max(abs(lx) / 5.2, abs(ly) / 3.4);
-    col = mix(col, vec3f(0.014, 0.020, 0.034), 0.82);
-    col += brass * smoothstep(0.95, 1.0, chip_edge) * 0.55;
+  if (hit > 0.0) {
+    let pos = ro + rd * hit;
+    let n = calc_norm(pos);
+    let l1 = normalize(vec3f(0.65, 0.85, 0.55));
+    let l2 = normalize(vec3f(-0.75, -0.25, 0.55));
+    let v = -rd;
+    let h1 = normalize(l1 + v);
+    let ndl1 = max(dot(n, l1), 0.0);
+    let ndl2 = max(dot(n, l2), 0.0);
+    let fres = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+    let ao = clamp(0.55 + 0.45 * (pos.y + 0.8), 0.25, 1.0);
 
-    let gx = floor(lx + 0.5);
-    let gy = floor(ly + 0.5);
-    let fx = lx - gx;
-    let fy = ly - gy;
-    let dist_node = length(vec2f(fx, fy));
+    if (mat_id < 1.5) {
+      // Anisotropic brushed cryogenic gold/brass
+      let brush = 0.86 + 0.14 * sin(atan2(pos.z, pos.x) * 48.0 + pos.y * 40.0);
+      let spec = pow(max(dot(n, h1), 0.0), 36.0);
+      col = brass * brush * (0.14 + 0.95 * ndl1 + 0.22 * ndl2) * ao;
+      col += (brass * 0.6 + vec3f(0.95, 0.92, 0.84) * 0.55) * spec * 1.15;
+      col += cyan * fres * 0.22;
+    } else if (mat_id < 2.5) {
+      // Copper RF coax shielding
+      let cop = vec3f(0.76, 0.36, 0.20);
+      let spec = pow(max(dot(n, h1), 0.0), 28.0);
+      col = cop * (0.15 + 0.85 * ndl1) * ao + vec3f(1.0, 0.78, 0.65) * spec * 0.8;
+    } else {
+      // Tilted 3D Clearcoat Obsidian 156-Qubit Heavy-Hex Heron Processor Die
+      let pw = pos - vec3f(0.0, -0.66, 0.10);
+      let wt = 0.42;
+      let pwt = vec3f(pw.x, pw.y * cos(wt) - pw.z * sin(wt), pw.y * sin(wt) + pw.z * cos(wt));
+      let spec = pow(max(dot(n, h1), 0.0), 64.0);
+      col = vec3f(0.015, 0.022, 0.038) * (0.5 + 0.8 * ndl1) + vec3f(0.45, 0.65, 0.9) * (spec * 0.45 + fres * 0.25);
 
-    // Heavy-hex coupler traces with animated routing pulse
-    let h_wire = smoothstep(0.06, 0.0, abs(fy)) * 0.45;
-    let v_mask = step(0.5, fract((gx + gy) * 0.5 + 0.25));
-    let v_wire = smoothstep(0.06, 0.0, abs(fx)) * v_mask * 0.45;
-    let pulse = 0.5 + 0.5 * sin(lx * 1.4 - frame.time * 3.2 + gy * 0.8);
-    col += cyan * (h_wire + v_wire) * (0.25 + 0.35 * pulse);
+      // Gold wirebond border
+      let edge = max(abs(pwt.x) / 0.72, abs(pwt.z) / 0.46);
+      col += brass * smoothstep(0.92, 1.0, edge) * 0.85;
 
-    // Deterministic per-qubit ECR / T2 quality map
-    let hq = fract(sin(gx * 12.9898 + gy * 78.233) * 43758.5453);
-    let err = clamp(hq * (0.35 + params.ecr_scale * 0.95), 0.0, 1.0);
-    let q_col = mix(cyan, amber, smoothstep(0.45, 0.85, err));
-    let node_core = smoothstep(0.24, 0.12, dist_node);
-    let node_halo = exp(-dist_node * dist_node * 18.0) * 0.55;
-    col += q_col * (node_core * 1.15 + node_halo);
+      // 156-Qubit Heavy-Hex Coupler Lattice on top wafer face
+      if (pwt.y > 0.018 && edge < 0.93) {
+        let lx = pwt.x * 9.8;
+        let lz = pwt.z * 9.8;
+        let gx = floor(lx + 0.5);
+        let gz = floor(lz + 0.5);
+        let fx = lx - gx;
+        let fz = lz - gz;
+        let d_q = length(vec2f(fx, fz));
+        // Heavy-hex staggered vertical bridges (brickwork topology)
+        let h_bus = smoothstep(0.075, 0.0, abs(fz));
+        let v_on = step(0.5, fract((gx + gz) * 0.5 + 0.25));
+        let v_bus = smoothstep(0.075, 0.0, abs(fx)) * v_on;
+        let route_pulse = 0.45 + 0.55 * sin(lx * 1.15 - frame.time * 3.6 + gz * 0.7);
+        col += cyan * (h_bus + v_bus) * (0.30 + 0.55 * route_pulse);
+
+        // Structured radial + bimodal Heron FakeMarrakesh ECR error profile
+        let rad_err = clamp(length(vec2f(gx / 7.0, gz / 4.5)) * 0.52, 0.0, 0.8);
+        let hot_spot = exp(-length(vec2f(gx - 2.0, gz + 1.0)) * 0.85) * 0.55;
+        let err = clamp((rad_err + hot_spot) * (0.45 + params.ecr_scale * 1.1), 0.0, 1.0);
+        let q_col = mix(cyan, amber, smoothstep(0.38, 0.78, err));
+        let core = smoothstep(0.24, 0.10, d_q);
+        let halo = exp(-d_q * d_q * 15.0) * 0.65;
+        col += q_col * (core * 1.4 + halo);
+      }
+    }
   }
 
   // Epistemic Refraction Optical Physics
@@ -117,7 +209,7 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     let hatch = 0.65 + 0.35 * sin((px.x + px.y) * 0.45);
     col = mix(vec3f(dot(col, vec3f(0.299, 0.587, 0.114))), col, 0.35) * hatch;
   } else if (params.epistemic_state > 1.5 && params.epistemic_state < 2.5) {
-    let rim_seal = smoothstep(0.92, 1.0, max(abs(uv.x * 2.0 - 1.0), abs(uv.y * 2.0 - 1.0)));
+    let rim_seal = smoothstep(0.94, 1.0, max(abs(uv.x * 2.0 - 1.0), abs(uv.y * 2.0 - 1.0)));
     col += vec3f(0.20, 0.85, 0.62) * rim_seal * 0.55;
   } else if (params.epistemic_state >= 2.5) {
     let frac_line = smoothstep(0.02, 0.0, abs(sin(p.x * 7.0 + p.y * 5.0)));
@@ -129,12 +221,13 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
 }
 "
 
-/// Instrument 3: Bivariate Bicycle BB-[[72,12,6]] Tanner Lattice & Roaring-Bitmap Syndrome Wave.
-pub const WGSL_BB72_TANNER_LATTICE: str = "// @shader name(\"Kubona BB-[[72,12,6]] Tanner Lattice & Syndrome Wave\") tags(qec, ldpc, bitmap, 3d)
-// @about(\"Interactive Bivariate Bicycle BB-[[72,12,6]] CSS symplectic Tanner graph with Roaring-bitmap H_X/H_Z parity wave and Rule-of-Three 3/N bound.\")
+/// Instrument 3 (`DEEP-VIS-03`): True 3D Raymarched Bivariate Bicycle BB-[[72,12,6]] Torus Tanner Lattice
+/// + Clean Non-Overlapping Circulant Block H_X / H_Z Roaring-Bitmap Parity Matrix Panel (`H_X H_Z^T == 0 mod 2`).
+pub const WGSL_BB72_TANNER_LATTICE: str = "// @shader name(\"Kubona 3D BB-[[72,12,6]] Torus Tanner Lattice\") tags(qec, ldpc, bitmap, 3d)
+// @about(\"True 3D raymarched Bivariate Bicycle BB-[[72,12,6]] torus Tanner lattice with travelling decoder syndrome waves alongside a clean non-overlapping circulant H_X/H_Z parity-check incidence matrix.\")
 struct Params {
   // @folder(\"Palette\")
-  // @color default(#070b14) label(\"Tanner Void\")
+  // @color default(#060a13) label(\"Tanner Void\")
   bg_color: vec3f,
   // @color default(#34d399) label(\"X-Stabilizer Check\")
   x_check_col: vec3f,
@@ -155,6 +248,15 @@ fn ign_dither(px: vec2f) -> f32 {
   return fract(52.9829189 * fract(dot(px, vec2f(0.06711056, 0.00583715)))) - 0.5;
 }
 
+fn aces_film(x: vec3f) -> vec3f {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+}
+
+fn sd_torus(p: vec3f, t: vec2f) -> f32 {
+  let q = vec2f(length(p.xz) - t.x, p.y);
+  return length(q) - t.y;
+}
+
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let p = aspect_uv(px) * 2.0;
   let bg = srgb_to_linear(params.bg_color);
@@ -162,50 +264,101 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let cz_col = srgb_to_linear(params.z_check_col);
   let def_col = srgb_to_linear(params.defect_col);
 
-  var col = bg * (1.1 - 0.3 * clamp(length(p) * 0.6, 0.0, 1.0));
+  var col = bg * (1.15 - 0.3 * clamp(length(p) * 0.55, 0.0, 1.0));
 
-  // Left half: 6x6 Bivariate Bicycle Torus Lattice (72 data qubits = L + R sublattices)
-  let lp = p - vec2f(-0.55, 0.0);
-  if (abs(lp.x) < 0.92 && abs(lp.y) < 0.85) {
-    let gx = floor(lp.x * 3.8 + 0.5);
-    let gy = floor(lp.y * 3.8 + 0.5);
-    let fx = lp.x * 3.8 - gx;
-    let fy = lp.y * 3.8 - gy;
-    let d_node = length(vec2f(fx, fy));
+  // Left region (x < 0.36): True 3D Raymarched BB(6,6) Torus with 6x6 L+R Sublattice Tanner Graph
+  let lp = p - vec2f(-0.56, 0.0);
+  if (p.x < 0.38) {
+    let yaw = frame.time * 0.32 + params.wave_phase * 2.0;
+    let pitch = 0.58;
+    let ro = vec3f(3.0 * cos(pitch) * sin(yaw), 3.0 * sin(pitch), 3.0 * cos(pitch) * cos(yaw));
+    let ta = vec3f(0.0, 0.0, 0.0);
+    let ww = normalize(ta - ro);
+    let uu = normalize(cross(ww, vec3f(0.0, 1.0, 0.0)));
+    let vv = cross(uu, ww);
+    let rd = normalize(lp.x * uu + lp.y * vv + 1.85 * ww);
 
-    // Symplectic Tanner edges + feathered syndrome wave pulse
-    let edge_h = smoothstep(0.055, 0.0, abs(fy));
-    let edge_v = smoothstep(0.055, 0.0, abs(fx));
-    let diag = smoothstep(0.065, 0.0, abs(fx - fy)) * 0.45;
-    let wave = 0.5 + 0.5 * sin(length(lp) * 7.5 - frame.time * 2.8 - params.wave_phase * 6.28);
-    col += mix(cx_col, cz_col, 0.5 + 0.5 * sin(gx + gy)) * (edge_h + edge_v + diag) * (0.16 + 0.32 * wave);
+    var t = 0.4;
+    var hit = -1.0;
+    for (var i: i32 = 0; i < 56; i++) {
+      let d = sd_torus(ro + rd * t, vec2f(0.86, 0.34));
+      if (d < 0.002) { hit = t; break; }
+      t += d * 0.9;
+      if (t > 7.5) { break; }
+    }
 
-    let parity = step(0.5, fract((gx + gy) * 0.5 + 0.25));
-    let seed = fract(sin(gx * 27.1 + gy * 91.7 + floor(frame.time * 0.8)) * 43758.5453);
-    let is_defect = step(1.0 - params.p_phys * 16.0, seed);
-    let node_col = mix(mix(cx_col, cz_col, parity), def_col * 1.45, is_defect);
-    col += node_col * (smoothstep(0.26, 0.12, d_node) * 1.1 + exp(-d_node * d_node * 16.0) * 0.5);
+    if (hit > 0.0) {
+      let pos = ro + rd * hit;
+      let e = 0.002;
+      let n = normalize(vec3f(
+        sd_torus(pos + vec3f(e, 0.0, 0.0), vec2f(0.86, 0.34)) - sd_torus(pos - vec3f(e, 0.0, 0.0), vec2f(0.86, 0.34)),
+        sd_torus(pos + vec3f(0.0, e, 0.0), vec2f(0.86, 0.34)) - sd_torus(pos - vec3f(0.0, e, 0.0), vec2f(0.86, 0.34)),
+        sd_torus(pos + vec3f(0.0, 0.0, e), vec2f(0.86, 0.34)) - sd_torus(pos - vec3f(0.0, 0.0, e), vec2f(0.86, 0.34))
+      ));
+      let ldir = normalize(vec3f(0.6, 0.85, 0.5));
+      let ndl = max(dot(n, ldir), 0.0);
+      let fres = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+
+      // Intrinsic torus coordinates (theta, phi) mapped to 6x6 Bivariate Bicycle Z_6 x Z_6 grid
+      let theta = atan2(pos.z, pos.x);
+      let phi = atan2(pos.y, length(pos.xz) - 0.86);
+      let u6 = (theta / 6.2831853 + 0.5) * 6.0;
+      let v6 = (phi / 6.2831853 + 0.5) * 6.0;
+      let fu = fract(u6) - 0.5;
+      let fv = fract(v6) - 0.5;
+      let gu = floor(u6);
+      let gv = floor(v6);
+
+      // Shaded obsidian torus body + specular clearcoat rim
+      col = vec3f(0.018, 0.028, 0.048) * (0.35 + 0.85 * ndl) + cz_col * fres * 0.28;
+
+      // Symplectic X/Z stabilizer rings + long-range BB(6,6) diagonal couplers (x^3 + y + y^2)
+      let g_u = smoothstep(0.065, 0.0, abs(fu));
+      let g_v = smoothstep(0.065, 0.0, abs(fv));
+      let g_d = smoothstep(0.075, 0.0, abs(fu - fv)) * 0.55;
+      let wave = 0.45 + 0.55 * sin(theta * 2.0 + phi - frame.time * 2.6 - params.wave_phase * 6.28);
+      col += mix(cx_col, cz_col, 0.5 + 0.5 * sin(gu + gv)) * (g_u + g_v + g_d) * (0.28 + 0.55 * wave);
+
+      // 36 L + 36 R data/check vertices with calibrated syndrome excitation
+      let d_node = length(vec2f(fu, fv));
+      let is_x = step(0.5, fract((gu + gv) * 0.5 + 0.25));
+      let is_def = step(0.5, smoothstep(0.15, 0.0, length(vec2f(gu - 2.0, gv - 3.0)))) +
+                   step(0.5, smoothstep(0.15, 0.0, length(vec2f(gu - 4.0, gv - 1.0)))) * step(0.0025, params.p_phys);
+      let v_col = mix(mix(cx_col, cz_col, is_x), def_col * 1.65, clamp(is_def, 0.0, 1.0));
+      col += v_col * (smoothstep(0.24, 0.10, d_node) * 1.35 + exp(-d_node * d_node * 18.0) * 0.55);
+    } else {
+      // Soft atmospheric torus halo behind geometry
+      col += cz_col * exp(-abs(length(lp) - 0.62) * 5.0) * 0.05;
+    }
   }
 
-  // Right half: Roaring-Bitmap H_X * H_Z^T == 0 (mod 2) Parity-Check Matrix Visualization
-  let rp = p - vec2f(0.72, 0.0);
-  if (abs(rp.x) < 0.62 && abs(rp.y) < 0.68) {
-    col = mix(col, vec3f(0.015, 0.024, 0.042), 0.78);
-    let mx = floor((rp.x + 0.62) * 14.0);
-    let my = floor((rp.y + 0.68) * 14.0);
-    let cell_x = fract((rp.x + 0.62) * 14.0) - 0.5;
-    let cell_y = fract((rp.y + 0.68) * 14.0) - 0.5;
-    let box_mask = smoothstep(0.42, 0.34, max(abs(cell_x), abs(cell_y)));
-    // Circulant block structure of BB(6,6)
-    let hit_x = step(0.82, fract(sin((mx - my) * 3.17 + floor(mx / 6.0) * 7.3) * 191.3));
-    let hit_z = step(0.82, fract(cos((mx + my) * 2.91 + floor(my / 6.0) * 5.1) * 173.7));
-    col += cx_col * hit_x * box_mask * 0.75 + cz_col * hit_z * box_mask * 0.75;
-    // Orthogonality verified emerald border glow
-    let border = smoothstep(0.95, 1.0, max(abs(rp.x) / 0.62, abs(rp.y) / 0.68));
-    col += cx_col * border * 0.65;
+  // Right region (cleanly separated x in [0.46, 1.62]): Exact Circulant BB(6,6) H_X / H_Z Matrix (A = x^3+y+y^2, B = y^3+x+x^2)
+  let rx0 = 0.46;
+  let rx1 = 1.62;
+  let ry0 = -0.68;
+  let ry1 = 0.68;
+  if (p.x >= rx0 && p.x <= rx1 && p.y >= ry0 && p.y <= ry1) {
+    let nu = (p.x - rx0) / (rx1 - rx0);
+    let nv = (p.y - ry0) / (ry1 - ry0);
+    col = vec3f(0.012, 0.020, 0.036);
+    let mx = i32(floor(nu * 18.0));
+    let my = i32(floor(nv * 18.0));
+    let cx = fract(nu * 18.0) - 0.5;
+    let cy = fract(nv * 18.0) - 0.5;
+    let cell = smoothstep(0.42, 0.32, max(abs(cx), abs(cy)));
+    // Exact cyclic shift incidence of BB(6,6) polynomial blocks (x^3 + y + y^2) & (y^3 + x + x^2)
+    let dx = (mx - my + 18) % 6;
+    let bx = (mx / 6 - my / 6 + 6) % 3;
+    let hit_a = (dx == 0 && bx == 0) || (dx == 3 && bx == 0) || (dx == 1 && bx == 1) || (dx == 2 && bx == 2);
+    let hit_b = (dx == 0 && bx == 2) || (dx == 4 && bx == 1) || (dx == 5 && bx == 0);
+    if (hit_a) { col += cx_col * cell * 0.92; }
+    if (hit_b) { col += cz_col * cell * 0.88; }
+    // Subtle crisp emerald orthogonality border (H_X * H_Z^T == 0 mod 2)
+    let edge = max(abs(nu * 2.0 - 1.0), abs(nv * 2.0 - 1.0));
+    col += cx_col * smoothstep(0.965, 1.0, edge) * 0.72;
   }
 
-  let mapped = linear_to_srgb(clamp(col, vec3f(0.0), vec3f(1.0))) + vec3f(ign_dither(px) / 255.0);
+  let mapped = linear_to_srgb(aces_film(col)) + vec3f(ign_dither(px) / 255.0);
   return vec4f(clamp(mapped, vec3f(0.0), vec3f(1.0)), 1.0);
 }
 "
@@ -262,6 +415,52 @@ pub fn validate_and_render_agent_shader(
         preview_png: move png,
         png_sha256: sha,
         evidence_id: ev,
+    }
+}
+
+/// CPU-render a stored AI-agent WGSL shader with optional `controls_json` param overrides (`DEF-09` fix).
+pub fn render_agent_shader_png_kv(
+    id: str,
+    wgsl_src: str,
+    width: u32,
+    height: u32,
+    time_s: f32,
+    overrides: [(str, str)],
+) -> RenderResult fails { VisualError } {
+    if wgsl_src.len() == 0 { fail VisualError.ShaderCompileFailed }
+    let sh = shader.load_source(id, wgsl_src) catch { _ => fail VisualError.ShaderCompileFailed }
+    let msl_str = sh.msl() catch { _ => "" }
+    let settings: Vec<shader.Setting> = []
+    let oi: u64 = 0
+    while oi < overrides.len() {
+        let (k, v_str) = overrides[oi]
+        settings.push(shader.Setting { name: k.clone(), value: v_str.clone() })
+        oi += 1
+    }
+    let vals = if settings.len() == 0 {
+        shader.default_values(sh.schema())
+    } else {
+        shader.bind_values(sh.schema(), settings.view_of(), []) catch { _ => shader.default_values(sh.schema()) }
+    }
+    let w = if width < 32u32 { 256u32 } else if width > 1024u32 { 1024u32 } else { width }
+    let h = if height < 32u32 { 160u32 } else if height > 1024u32 { 1024u32 } else { height }
+    let rgba: Vec<u8> = []
+    sh.render_cpu(vals, w.to_u64(), h.to_u64(), time_s, mut rgba) catch { _ => fail VisualError.RenderFailed }
+    let rgba_sha = std.enc.hex_str(std.crypto.sha256(rgba.view_of()))
+    let img = image.Image { w, h, pixels: move rgba }
+    let png = image.png_encode(img) catch { _ => fail VisualError.EncodeFailed }
+    let sha = std.enc.hex_str(std.crypto.sha256(png.view_of()))
+    let ev = kubona_canonical.evidence_id("{\"agent_shader\":\"${id}\",\"png_sha256\":\"${sha}\"}") catch { _ => "ev_${sha}" }
+    RenderResult {
+        shader_id: id.clone(),
+        width: w,
+        height: h,
+        png: move png,
+        rgba_sha256: rgba_sha,
+        png_sha256: sha,
+        evidence_id: ev,
+        wgsl_bytes: sh.wgsl().len(),
+        msl_bytes: msl_str.len(),
     }
 }
 
@@ -389,7 +588,16 @@ pub struct LabAudioCue {
 }
 
 /// Synthesize calibrated laboratory foley or LUFS-mastered VQE/QEC convergence sonification in WAV or lossless FLAC.
-pub fn synthesize_lab_audio_cue(cue: str, format: str) -> LabAudioCue fails { VisualError } {
+pub fn synthesize_lab_audio_cue(cue_raw: str, format: str) -> LabAudioCue fails { VisualError } {
+    let cue = if cue_raw == "verdict_proved" || cue_raw == "convergence_ping" {
+        "vqe_converge"
+    } else if cue_raw == "receipt_sealed" {
+        "stamp_thunk"
+    } else if cue_raw == "syndrome_alert" || cue_raw == "verdict_refused" {
+        "qec_syndrome"
+    } else {
+        cue_raw
+    }
     let sr = 48000u32
     let dur_ns: u64 = if cue == "vqe_converge" || cue == "qec_syndrome" { 900_000_000u64 } else { 280_000_000u64 }
     let tr = audio.sfx.Track.new(dur_ns, sr)

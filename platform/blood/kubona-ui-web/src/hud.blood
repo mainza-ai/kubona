@@ -114,13 +114,28 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
     let title = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
     let sub = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(t.muted) })
     let card = v.style(ui.Style {
-        radius: 12.0,
+        radius: 14.0,
         corners: .Squircle,
-        bg: .Some(ui.Color.srgb(17u8, 24u8, 39u8, 0.88)),
+        bg: .Some(ui.Color.srgb(15u8, 23u8, 42u8, 0.84)),
         border_w: 1.0,
-        border: .Some(ui.Color.srgb(56u8, 189u8, 248u8, 0.28)),
+        border: .Some(ui.Color.srgb(56u8, 189u8, 248u8, 0.34)),
         pad: ui.Insets.all(10.0),
         clip_children: true,
+        glass: .Surface,
+        frost: 0.68,
+        shadow_blur: 14.0,
+        shadow_dy: 4.0,
+        shadow_alpha: 0.28,
+    })
+    let pill_badge = v.style(ui.Style {
+        radius: 999.0,
+        corners: .Capsule,
+        bg: .Some(ui.Color.srgb(14u8, 165u8, 233u8, 0.16)),
+        border_w: 1.0,
+        border: .Some(ui.Color.srgb(56u8, 189u8, 248u8, 0.42)),
+        pad: ui.Insets.xy(10.0, 4.0),
+        glass: .Pill,
+        frost: 0.55,
     })
     let btn_primary = ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 8.0, fill: false, disabled: false }
     let btn_secondary = ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 8.0, fill: false, disabled: false }
@@ -137,9 +152,11 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
 
     v.col("hud_root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
         v.row("hud_header", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            v.text("hud_title", "Blood Native 12-Plane Wasm HUD · Chromosphere", title)
+            v.text("hud_title", "Blood Native 12-Plane Wasm HUD · Liquid Glass", title)
             v.space()
-            v.text("hud_scale", "Scale: ${scale_lbl}", sub)
+            v.row("hud_scale_pill", ui.Box { align: .Center, style: pill_badge }) { mut v =>
+                v.text("hud_scale", "Scale: ${scale_lbl}", sub)
+            }
         }
 
         let prog = v.spring("epistemic_meter", credibility, motion.REFLOW)

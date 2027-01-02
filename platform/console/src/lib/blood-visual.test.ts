@@ -8,6 +8,7 @@ import {
   exportBloodCinemaReel,
   exportBloodJournal16,
   fetchBloodAudioSfx,
+  fetchBloodOtelTelemetry,
   fetchBloodShaderControls,
   fetchBloodShaderWgsl,
   fetchBloodVisualScene,
@@ -335,5 +336,28 @@ describe('blood-visual client (VIS-05)', () => {
     expect((await submitBloodAgentShader('x', 'y', undefined, b)).shader_id).toBe('agent:x');
     expect((await diffBloodVisualPngs('a', 'b', b)).passed).toBe(true);
     expect((await mutateBloodVisualScene({ action: 'init' }, undefined, b)).scene.revision).toBe(1);
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            engine: 'kubonad-blood',
+            otel: { service_name: 'kubonad.http', w3c_traceparent: true, spans_recorded: 5 },
+            sketches: {
+              requests_observed: 12,
+              distinct_paths_hll: 4,
+              latency_kll_ms: { p50: 1.2, p95: 3.4, p99: 5.6 },
+              health_route_count_min: 3,
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('fail', { status: 503 }));
+    const otel = await fetchBloodOtelTelemetry(b);
+    expect(otel.otel.spans_recorded).toBe(5);
+    expect(otel.sketches.latency_kll_ms.p95).toBeCloseTo(3.4);
+    await expect(fetchBloodOtelTelemetry(b)).rejects.toThrow('HTTP 503');
   });
 });

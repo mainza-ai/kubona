@@ -1,9 +1,7 @@
 /// <reference lib="webworker" />
 
-import ELK from 'elkjs/lib/elk.bundled.js';
 import {
-  buildElkGraphInput,
-  extractElkLayoutResult,
+  buildSugiyamaLayout,
   type DagEdge,
   type DagLayoutResult,
   type DagNode,
@@ -21,19 +19,10 @@ export type ProofDagWorkerResponse =
   | { seq: number; layout: DagLayoutResult }
   | { seq: number; error: string };
 
-const elk = new ELK();
-
-self.onmessage = async (event: MessageEvent<ProofDagWorkerRequest>) => {
+self.onmessage = (event: MessageEvent<ProofDagWorkerRequest>) => {
   const { seq, nodes, edges, wireCuts, hasCycle } = event.data;
   try {
-    const graphInput = buildElkGraphInput(nodes, edges, wireCuts);
-    const laidOut = await elk.layout(graphInput, {
-      layoutOptions: {
-        'json.shapeCoords': 'ROOT',
-        'json.edgeCoords': 'ROOT',
-      },
-    });
-    const layout = extractElkLayoutResult(laidOut, nodes, edges, hasCycle);
+    const layout = buildSugiyamaLayout(nodes, edges, wireCuts, hasCycle);
     const payload: ProofDagWorkerResponse = { seq, layout };
     self.postMessage(payload);
   } catch (err) {

@@ -41,15 +41,16 @@ test "VIS-07 kubona-studio v3 lays out all 7 Chromosphere instruments with 0 lay
     assert proof_bb.png.len() > 64 && proof_bb.evidence_id.starts_with("ev_")
 
     // VIS3-04: Run Blood `pkg/ui/inspect` layout caliper linter over the live stepped v3 scene
-    let findings = ui.lint_layout(scene, ui.LayoutLintConfig {})
-    let blocking: u64 = 0
-    let fi: u64 = 0
-    while fi < findings.len() {
-        let r = findings[fi].rule
-        if r is ui.LayoutRule.ZeroSizeInteractive || r is ui.LayoutRule.SiblingOverlap || r is ui.LayoutRule.TextBelow6pt || r is ui.LayoutRule.DuplicateSiblingKey {
-            blocking += 1
-        }
-        fi += 1
+    assert check_layout_defects(scene) == 0
+
+    // Verify composite native GUI window PNG export (`--export-window-png`, WASM-STU-04)
+    match try render_studio_window_png_sized(state, SHADER_IDS[2], 320u32, 200u32) {
+        .Ok(win_png) => {
+            assert win_png.len() > 2000 && win_png[0] == 0x89u8 && win_png[1] == 'P' && win_png[2] == 'N' && win_png[3] == 'G'
+        },
+        .Err(.RenderFailed) => { assert false },
+        .Err(.EncodeFailed) => { assert false },
+        .Err(.InvalidDimensions) => { assert false },
+        .Err(_) => { assert false },
     }
-    assert blocking == 0
 }

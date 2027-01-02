@@ -192,8 +192,8 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
     );
 
     await expect.element(screen.getByTestId('agent-cursor-chemist')).toBeVisible();
-    await screen.getByRole('button', { name: 'Cursors On' }).click();
-    await screen.getByRole('button', { name: 'Cursors Off' }).click();
+    await screen.getByRole('button', { name: 'Lasers On' }).click();
+    await screen.getByRole('button', { name: 'Lasers Off' }).click();
 
     await screen.getByTestId('co-optical-agent-shader-btn').click();
     await expect.poll(() => onSwitchShader.mock.calls[0]?.[0]).toBe('agent:diagnostic_curvature');
@@ -283,6 +283,8 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
     await expect.element(screen.getByTestId('blood-shader-viewport')).toBeVisible();
     await screen.getByTestId('chromosphere-loupe-toggle').click();
     await expect.element(screen.getByTestId('chromosphere-provenance-loupe')).toBeVisible();
+    await screen.getByTestId('chromosphere-tools-drawer-toggle').click();
+    await expect.element(screen.getByTestId('chromosphere-tools-drawer')).toBeVisible();
     await screen.getByRole('button', { name: /Vernier/i }).click();
     await expect.element(screen.getByTestId('chromosphere-vernier-inspector')).toBeVisible();
     await screen.getByRole('button', { name: 'Cycle Refraction' }).click();
@@ -293,9 +295,9 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
     await screen.getByRole('button', { name: 'FLAC Audio' }).click();
     await screen.getByRole('button', { name: '4D GIF' }).click();
     await screen.getByRole('button', { name: 'Lossless FFV1' }).click();
-    await screen.getByRole('button', { name: /Play 4D Sweep/i }).click();
-    await screen.getByRole('button', { name: /Pause 4D Sweep/i }).click();
-    await screen.getByRole('button', { name: /Step Frame/i }).click();
+    await screen.getByRole('button', { name: 'Play 4D' }).click();
+    await screen.getByRole('button', { name: 'Pause 4D' }).click();
+    await expect.element(screen.getByTestId('chromosphere-chrono-scrubber')).toBeVisible();
     await screen.getByRole('button', { name: 'Render Chart PNG' }).click();
 
     // Switch through Epistemic & BioAlign shaders to exercise their sliders
@@ -369,6 +371,7 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
       />,
     );
     await cp.getByLabelText('Search surfaces and actions').fill('qec');
-    await expect.element(cp.getByText(/blood-pkg-fuzzy/i)).toBeVisible();
+    await expect.element(cp.getByTestId('command-palette-inline-preview')).toBeVisible();
+    await expect.element(cp.getByText(/blood-pkg-fuzzy/i).first()).toBeVisible();
   });
 });

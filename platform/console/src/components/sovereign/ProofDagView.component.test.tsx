@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import React from 'react';
-import ELK from 'elkjs/lib/elk.bundled.js';
 import type { CampaignState } from '@/types';
 import { ProofDagView } from './ProofDagView';
 import {
-  buildElkGraphInput,
   buildFallbackDagLayout,
-  extractElkLayoutResult,
+  buildSugiyamaLayout,
 } from './proof-dag-layout';
 
 // ProofDagView renders a layered SVG over the real edge set, falling back to a
@@ -62,18 +60,27 @@ describe('proof-dag-layout and ProofDagView in a real browser', () => {
     expect(cyclic.hasCycle).toBe(true);
   });
 
-  it('computes compound orthogonal layout via elkjs and extracts partition clusters', async () => {
+  it('computes compound orthogonal Sugiyama layout (elkjs retired) and extracts partition clusters', () => {
     const fallback = buildFallbackDagLayout(dagNodes, dagEdges, wireCuts);
-    const elk = new ELK();
-    const elkInput = buildElkGraphInput(fallback.nodes, fallback.edges, wireCuts);
-    const laidOut = await elk.layout(elkInput);
-    const result = extractElkLayoutResult(laidOut, fallback.nodes, fallback.edges, false);
+    const result = buildSugiyamaLayout(fallback.nodes, fallback.edges, wireCuts, false);
 
-    expect(result.engine).toBe('elk-worker');
+    expect(result.engine).toBe('blood-sugiyama');
     expect(result.clusters).toHaveLength(2);
     expect(result.edgePaths.e0).toContain('M');
     expect(result.pos.n0.x).toBeLessThan(result.pos.n3.x);
-  }, 15_000);
+
+    // Exercise cyclic + empty + single-node Sugiyama edge cases
+    const emptyRes = buildSugiyamaLayout([], [], [], false);
+    expect(emptyRes.engine).toBe('blood-sugiyama');
+    expect(emptyRes.clusters).toHaveLength(0);
+    const cycFb = buildFallbackDagLayout(
+      [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      [{ source: 'a', target: 'b' }, { source: 'b', target: 'a' }, { source: 'b', target: 'c' }],
+      [],
+    );
+    const cycRes = buildSugiyamaLayout(cycFb.nodes, cycFb.edges, [], true);
+    expect(Object.keys(cycRes.pos)).toHaveLength(3);
+  });
 
   it('renders sync-fallback when Worker is unavailable, with selectable nodes', async () => {
     // The component treats a missing Worker as "no background layout
@@ -102,7 +109,7 @@ describe('proof-dag-layout and ProofDagView in a real browser', () => {
     await screen.unmount();
   });
 
-  it('swaps cleanly to the elk-worker layout when the worker posts a response', async () => {
+  it('swaps cleanly to the blood-sugiyama layout when the worker posts a response', async () => {
     let postedSeq = 0;
     let onMsg: ((ev: MessageEvent) => void) | null = null;
     class FakeWorker {
@@ -126,11 +133,11 @@ describe('proof-dag-layout and ProofDagView in a real browser', () => {
     onMsg!({
       data: {
         seq: postedSeq,
-        layout: { ...fallback, engine: 'elk-worker' },
+        layout: { ...fallback, engine: 'blood-sugiyama' },
       },
     } as MessageEvent);
 
-    await expect.poll(() => root.getAttribute('data-layout-engine')).toBe('elk-worker');
+    await expect.poll(() => root.getAttribute('data-layout-engine')).toBe('blood-sugiyama');
     expect(screen.container.querySelectorAll('[data-testid="dag-cluster"]')).toHaveLength(2);
 
     await screen.unmount();

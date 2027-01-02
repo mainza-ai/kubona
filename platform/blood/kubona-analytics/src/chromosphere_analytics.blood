@@ -111,13 +111,13 @@ pub fn render_tex_equation_svg(tex_src: str, font_size: f32, dark: bool) -> TexR
     }
 }
 
-/// Render XSS-safe CommonMark/GFM HTML5 scholarly reader page via Blood `pkg/md` (`BUG-VIS-02` fix).
+/// Render XSS-safe CommonMark/GFM HTML5 scholarly reader page via Blood `pkg/md` (`BUG-VIS-02` + `DEF-11` CSP-clean).
 pub fn render_manuscript_html_gfm(title: str, authors: str, abstract_md: str, body_md: str) -> str {
     let abs_html = md.to_html_with(abstract_md, md.Options.gfm())
     let body_html = md.to_html_with(body_md, md.Options.gfm())
     let t_esc = esc_xml(title)
     let a_esc = esc_xml(authors)
-    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>${t_esc}</title><style>body{font-family:Georgia,'Times New Roman',serif;max-width:760px;margin:2rem auto;padding:0 1.5rem;line-height:1.65;color:#e6edf8;background:#0a0d14}h1,h2,h3{font-family:-apple-system,BlinkMacSystemFont,sans-serif;color:#f8fafc}table{border-collapse:collapse;width:100%;margin:1rem 0}th,td{border:1px solid #263147;padding:.45rem .65rem;text-align:left}code{background:#151d2e;padding:.15rem .35rem;border-radius:4px;font-size:.9em}.meta{color:#94a3b8;font-size:.92em;margin-bottom:1.5rem}.abs{border-left:3px solid #38d9f5;padding:.5rem 1rem;background:#101624;margin:1rem 0}</style></head><body><h1>${t_esc}</h1><p class=\"meta\">${a_esc} · Compiled by Kubona Blood pkg/md + pkg/math/tex</p><section class=\"abs\"><h2>Abstract</h2>${abs_html}</section><main>${body_html}</main></body></html>"
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>${t_esc}</title></head><body><article><h1>${t_esc}</h1><p>${a_esc} · Compiled by Kubona Blood pkg/md + pkg/math/tex</p><section><h2>Abstract</h2>${abs_html}</section><main>${body_html}</main></article></body></html>"
 }
 
 /// Encode a deterministic EPUB 3 scholarly e-book via Blood `pkg/epub` (`PUB-02`).
@@ -194,57 +194,53 @@ priv fn split_lines_vec(s: str) -> Vec<str> {
     out
 }
 
-/// Pure-Blood zero-FFI LCS line diff JSON for Manuscript/QASM/Claim visual diffs (`AGNT-05`).
+/// Pure-Blood native Myers/Patience line diff (`pkg/diff`, unbounded) JSON for Manuscript/QASM/Claim diffs (`WASM-STU-03`).
 pub fn compute_text_diff_json(old_text: str, new_text: str) -> str {
     let a = split_lines_vec(old_text)
     let b = split_lines_vec(new_text)
-    let na = if a.len() > 200u64 { 200u64 } else { a.len() }
-    let nb = if b.len() > 200u64 { 200u64 } else { b.len() }
-    let cols = nb + 1u64
-    let dp: Vec<u32> = Vec.with_capacity((na + 1u64) * cols)
-    let z: u64 = 0
-    while z < (na + 1u64) * cols { dp.push(0u32); z += 1 }
-
-    let i = na
-    while i > 0u64 {
-        i -= 1
-        let j = nb
-        while j > 0u64 {
-            j -= 1
-            if a[i] == b[j] {
-                dp[i * cols + j] = dp[(i + 1u64) * cols + (j + 1u64)] + 1u32
-            } else {
-                let d1 = dp[(i + 1u64) * cols + j]
-                let d2 = dp[i * cols + (j + 1u64)]
-                dp[i * cols + j] = if d1 >= d2 { d1 } else { d2 }
-            }
-        }
-    }
+    let ab: [u8] = old_text
+    let bb: [u8] = new_text
+    let edits = diff.diff_lines(ab, bb)
+    let st = diff.stats(edits.view_of())
 
     let lines_out = std.bytes.Bytes.new()
-    let ai: u64 = 0
-    let bi: u64 = 0
-    let inserted: u64 = 0
-    let deleted: u64 = 0
-    let equal: u64 = 0
     let emitted: u64 = 0
-    while ai < na || bi < nb {
-        if ai < na && bi < nb && a[ai] == b[bi] {
-            if emitted > 0 { lines_out.push_byte(',') }
-            lines_out.push_str("{\"kind\":\"equal\",\"text\":\"${esc_json(a[ai])}\"}")
-            equal += 1; emitted += 1; ai += 1; bi += 1
-        } else if bi < nb && (ai == na || dp[ai * cols + (bi + 1u64)] >= dp[(ai + 1u64) * cols + bi]) {
-            if emitted > 0 { lines_out.push_byte(',') }
-            lines_out.push_str("{\"kind\":\"insert\",\"text\":\"${esc_json(b[bi])}\"}")
-            inserted += 1; emitted += 1; bi += 1
-        } else {
-            if emitted > 0 { lines_out.push_byte(',') }
-            lines_out.push_str("{\"kind\":\"delete\",\"text\":\"${esc_json(a[ai])}\"}")
-            deleted += 1; emitted += 1; ai += 1
+    let ei: u64 = 0
+    while ei < edits.len() {
+        let ed = edits[ei]
+        match ed.op {
+            .Equal => {
+                let k: u64 = 0
+                while k < ed.a_len && ed.a_start + k < a.len() {
+                    if emitted > 0 { lines_out.push_byte(',') }
+                    lines_out.push_str("{\"kind\":\"equal\",\"text\":\"${esc_json(a[ed.a_start + k])}\"}")
+                    emitted += 1
+                    k += 1
+                }
+            },
+            .Delete => {
+                let k: u64 = 0
+                while k < ed.a_len && ed.a_start + k < a.len() {
+                    if emitted > 0 { lines_out.push_byte(',') }
+                    lines_out.push_str("{\"kind\":\"delete\",\"text\":\"${esc_json(a[ed.a_start + k])}\"}")
+                    emitted += 1
+                    k += 1
+                }
+            },
+            .Insert => {
+                let k: u64 = 0
+                while k < ed.b_len && ed.b_start + k < b.len() {
+                    if emitted > 0 { lines_out.push_byte(',') }
+                    lines_out.push_str("{\"kind\":\"insert\",\"text\":\"${esc_json(b[ed.b_start + k])}\"}")
+                    emitted += 1
+                    k += 1
+                }
+            },
         }
+        ei += 1
     }
     let body = lines_out.to_str() ?? ""
-    "{\"ok\":true,\"engine\":\"blood-pure-lcs-diff\",\"inserted\":${inserted},\"deleted\":${deleted},\"equal\":${equal},\"lines\":[${body}]}"
+    "{\"ok\":true,\"engine\":\"blood-pkg-diff-myers\",\"inserted\":${st.added},\"deleted\":${st.deleted},\"equal\":${st.equal},\"lines\":[${body}]}"
 }
 
 /// Pure-Blood `pkg/syntax` 13-language line-oriented token highlighter JSON (`UIW-03`).

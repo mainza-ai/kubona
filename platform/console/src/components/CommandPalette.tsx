@@ -534,6 +534,21 @@ export function CommandPalette({
           )}
         </div>
 
+        {/* Switchblade-Class Inline Live Preview Strip (`UIW-04`) */}
+        {filtered[selectedIndex] && (
+          <div
+            className="border-t border-border bg-fill/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-caption font-mono text-label-secondary"
+            data-testid="command-palette-inline-preview"
+          >
+            <span className="truncate">
+              Preview: <strong className="text-text">{filtered[selectedIndex].item.title}</strong> ({filtered[selectedIndex].item.category})
+            </span>
+            <span className="text-accent-ink shrink-0">
+              Blood Chromosphere · {fuzzyEngine}
+            </span>
+          </div>
+        )}
+
         {/* Footer with Hint */}
         <div className="h-9 px-4 border-t border-border bg-surface flex items-center justify-between text-label text-muted font-medium">
           <span>Navigate with ↑ ↓ · Select with ↵ · {fuzzyEngine}</span>

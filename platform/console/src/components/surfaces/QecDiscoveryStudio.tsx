@@ -1,6 +1,9 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, lazy, Suspense } from 'react';
+import { probeBloodVisualCapability } from '@/lib/blood-capability';
+
+const LazyBloodShaderViewport = lazy(() => import('@/components/common/BloodShaderViewport'));
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { formatDecimal, formatLER } from '@/lib/format-science';
@@ -281,6 +284,16 @@ export function QecDiscoveryStudio({
   onRefresh?: () => Promise<void>;
 }) {
   const [section, setSection] = useState<StudioSection>('frontier');
+  const [bloodActive, setBloodActive] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void probeBloodVisualCapability().then((ok) => {
+      if (active) setBloodActive(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [plotMode, setPlotMode] = useState<PlotMode>('code_space');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busyPreset, setBusyPreset] = useState<string | null>(null);
@@ -2602,6 +2615,14 @@ export function QecDiscoveryStudio({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {bloodActive && (
+        <div className="pt-2">
+          <Suspense fallback={<div className="text-caption text-muted">Loading Blood 3D BB-[[72,12,6]] Tanner Lattice…</div>}>
+            <LazyBloodShaderViewport defaultShader="bb72_tanner_lattice" compact />
+          </Suspense>
         </div>
       )}
     </div>

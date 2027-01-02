@@ -33,37 +33,39 @@ const API_VERSIONED = process.env.NEXT_PUBLIC_KUBONA_API_VERSION === '1';
 
 let apiBaseConfigured = false;
 let apiBaseRetryAt = 0;
+let apiBaseInFlight: Promise<string> | null = null;
 const API_BASE_RETRY_MS = 5000;
 
-// Reads the runtime backend URL and switches all subsequent API calls to
-// it. A definitive answer pins it: a valid apiUrl, or a 4xx (older bundle /
-// static export with no /api/config). A transient network/5xx failure keeps
-// the build-time default for this call but allows a bounded retry, so one
-// blip at boot cannot pin localhost for the whole session.
 export async function configureApiBase(): Promise<string> {
   if (apiBaseConfigured) return API_BASE;
   if (apiBaseRetryAt !== 0 && Date.now() < apiBaseRetryAt) return API_BASE;
-  try {
-    const res = await apiFetch('/api/config', { cache: 'no-store' });
-    if (res.ok) {
-      const data = (await res.json()) as { apiUrl?: unknown; workbench?: unknown };
-      if (typeof data.apiUrl === 'string') {
-        const trimmed = data.apiUrl.trim();
-        if (trimmed === '' || trimmed.startsWith('/') || /^https?:\/\//.test(trimmed)) {
-          API_BASE = alignLoopbackApiBase(trimmed.replace(/\/$/, ''));
+  if (apiBaseInFlight) return apiBaseInFlight;
+  apiBaseInFlight = (async () => {
+    try {
+      const res = await apiFetch('/api/config', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as { apiUrl?: unknown; workbench?: unknown };
+        if (typeof data.apiUrl === 'string') {
+          const trimmed = data.apiUrl.trim();
+          if (trimmed === '' || trimmed.startsWith('/') || /^https?:\/\//.test(trimmed)) {
+            API_BASE = alignLoopbackApiBase(trimmed.replace(/\/$/, ''));
+          }
         }
+        if (typeof data.workbench === 'boolean') CONSOLE_WORKBENCH_ENABLED = data.workbench;
+        apiBaseConfigured = true;
+      } else if (res.status >= 400 && res.status < 500) {
+        apiBaseConfigured = true;
+      } else {
+        apiBaseRetryAt = Date.now() + API_BASE_RETRY_MS;
       }
-      if (typeof data.workbench === 'boolean') CONSOLE_WORKBENCH_ENABLED = data.workbench;
-      apiBaseConfigured = true;
-    } else if (res.status >= 400 && res.status < 500) {
-      apiBaseConfigured = true;
-    } else {
+    } catch {
       apiBaseRetryAt = Date.now() + API_BASE_RETRY_MS;
+    } finally {
+      apiBaseInFlight = null;
     }
-  } catch {
-    apiBaseRetryAt = Date.now() + API_BASE_RETRY_MS;
-  }
-  return API_BASE;
+    return API_BASE;
+  })();
+  return apiBaseInFlight;
 }
 
 // Operator bearer token (local dev only): the bridge requires `Authorization:
@@ -260,7 +262,23 @@ function versionedInput(input: RequestInfo | URL): RequestInfo | URL {
   return input;
 }
 
+const DEFAULT_LOOPBACK_ORIGIN_RE = /^http:\/\/(?:localhost|127\.0\.0\.1):8080(?=\/|$)/;
+
 export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  if (
+    process.env.NODE_ENV === 'production' &&
+    typeof window !== 'undefined' &&
+    !apiBaseConfigured &&
+    input !== '/api/config'
+  ) {
+    return configureApiBase().then((resolvedBase) => {
+      const nextInput =
+        typeof input === 'string' && resolvedBase && DEFAULT_LOOPBACK_ORIGIN_RE.test(input)
+          ? input.replace(DEFAULT_LOOPBACK_ORIGIN_RE, resolvedBase)
+          : input;
+      return apiFetch(nextInput, init);
+    });
+  }
   const request = versionedInput(input);
   const withTimeout: RequestInit =
     init.signal != null ? init : { ...init, signal: AbortSignal.timeout(defaultTimeoutFor(request)) };
@@ -314,6 +332,9 @@ export async function requestOperation<K extends ApiOperationName>(
   name: K,
   { params = {}, query = {}, body, headers }: OperationRequestOptions = {},
 ): Promise<ApiOperationResponse[K]> {
+  if (process.env.NODE_ENV === 'production' && typeof window !== 'undefined' && !apiBaseConfigured) {
+    await configureApiBase();
+  }
   const operation = API_OPERATIONS[name];
   const path = operation.path.replace(/\{([^}]+)\}/g, (_, key: string) => {
     const value = params[key];
@@ -868,6 +889,9 @@ export async function launchQECHardware(
 }
 
 export async function fetchAccess(): Promise<AccessState | null> {
+  if (process.env.NODE_ENV === 'production' && typeof window !== 'undefined' && !apiBaseConfigured) {
+    await configureApiBase();
+  }
   try {
     const raw = await dedupedGet<Record<string, unknown>>(`${API_BASE}/api/access`, {
       headers: authHeaders(),
@@ -2985,6 +3009,9 @@ export async function fetchCostSummary(): Promise<
 }
 
 export async function fetchLLMSettings(): Promise<Record<string, unknown> | null> {
+  if (process.env.NODE_ENV === 'production' && typeof window !== 'undefined' && !apiBaseConfigured) {
+    await configureApiBase();
+  }
   try {
     return (await requestOperation('fetchLLMSettings')) as Record<string, unknown>;
   } catch (err) {

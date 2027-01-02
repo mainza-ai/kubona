@@ -15,7 +15,7 @@ Package {
         Dep { name: "kubona_ifc_core" },
         Dep { name: "kubona_qir_core" },
         Dep { name: "kubona_bioalign_core" },
-        Dep { name: "kubona_analytics" },
+        Dep { name: "kubona_analytics", allow_ffi: true },
         Dep { name: "color", source: .Blood },
         Dep { name: "decimal", source: .Blood },
         Dep { name: "rational", source: .Blood },

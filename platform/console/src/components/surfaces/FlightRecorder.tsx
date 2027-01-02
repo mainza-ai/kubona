@@ -13,6 +13,9 @@ import { SessionPortability } from '@/components/common/SessionPortability';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { LedgerVerifyPanel } from '@/components/common/LedgerVerifyPanel';
 import { FlightRecorderCard } from '@/components/FlightRecorderCard';
+import { probeBloodVisualCapability } from '@/lib/blood-capability';
+import type { BloodOtelTelemetry } from '@/lib/blood-visual';
+import { formatDecimal } from '@/lib/format-science';
 
 const LazyBloodShaderViewport = lazy(() => import('@/components/common/BloodShaderViewport'));
 
@@ -59,6 +62,24 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
   const [isStepping, setIsStepping] = useState(false);
   const [historyFilter, setHistoryFilter] = useState('');
   const [expandedEventId, setExpandedEventId] = useState<number | null>(null);
+  const [otelTelemetry, setOtelTelemetry] = useState<BloodOtelTelemetry | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void probeBloodVisualCapability().then(async (supported) => {
+      if (!active || !supported) return;
+      try {
+        const { fetchBloodOtelTelemetry } = await import('@/lib/blood-visual');
+        const tel = await fetchBloodOtelTelemetry();
+        if (active && tel.ok) setOtelTelemetry(tel);
+      } catch {
+        // leave null on offline
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const trajectory = campaign?.trajectory;
   const fciEnergy = campaign?.classical_anchor?.fci_exact_energy;
@@ -387,8 +408,21 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
       </div>
 
       {sessionId && (
-        <div className="mt-4">
+        <div className="mt-4 space-y-3">
           <FlightRecorderCard sessionId={sessionId} />
+          {otelTelemetry && (
+            <div
+              className="rounded-card border border-border bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-caption text-label-secondary"
+              data-testid="blood-otel-telemetry-strip"
+            >
+              <span>Blood pkg/otel + pkg/sketch KLL:</span>
+              <span>requests={otelTelemetry.requests_total ?? 0}</span>
+              <span>p50={formatDecimal(otelTelemetry.p50_ms ?? 0, 2)} ms</span>
+              <span>p95={formatDecimal(otelTelemetry.p95_ms ?? 0, 2)} ms</span>
+              <span>p99={formatDecimal(otelTelemetry.p99_ms ?? 0, 2)} ms</span>
+              <span>HLL sessions={otelTelemetry.hll_unique_sessions ?? 1}</span>
+            </div>
+          )}
         </div>
       )}
 

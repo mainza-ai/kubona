@@ -34,6 +34,11 @@ export interface ChromosphereAgentOverlayProps {
   evidenceId?: string;
   agentCursors?: BloodAgentCursor[];
   tapeEvents?: BloodTapeEvent[];
+  lassoModeExternal?: boolean;
+  onToggleLassoExternal?: () => void;
+  externalLassoBox?: { x0: number; y0: number; x1: number; y1: number } | null;
+  cursorsVisibleExternal?: boolean;
+  onToggleCursorsExternal?: () => void;
   onSwitchShader?: (shaderId: KubonaShaderId) => void;
   onStatus?: (msg: string) => void;
 }
@@ -44,20 +49,25 @@ const DEFAULT_AGENT_CURSORS: BloodAgentCursor[] = [
   { agent_id: 'tribunal-skeptic', role: 'Tribunal Skeptic', color: '#f59e0b', x: 0.62, y: 0.74, target: '1.6 mHa boundary check', active: true },
 ];
 
-const AGENT_DIAGNOSTIC_WGSL = `// @name Kubona Agent Diagnostic: Active-Space Nodal Curvature
-// @about Live agent-synthesized diagnostic shader highlighting bonding/antibonding nodal curvature.
-// @param gain: f32 = 1.35 [0.4..3.0]
-// @param freq: f32 = 6.0 [2.0..14.0]
-// @param tint: vec3f = #38bdf8
+const AGENT_DIAGNOSTIC_WGSL = `// @shader name("Kubona Agent Diagnostic: Active-Space Nodal Curvature") tags(agent, diagnostic)
+// @about("Live agent-synthesized diagnostic shader highlighting bonding and antibonding nodal curvature.")
+struct Params {
+  // @range(0.4, 3.0) step(0.05) default(1.35) label("Curvature Gain")
+  gain: f32,
+  // @range(2.0, 14.0) step(0.5) default(6.0) label("Harmonic Frequency")
+  freq: f32,
+  // @color default(#38bdf8) label("Diagnostic Tint")
+  tint: vec3f,
+}
 fn shade(uv: vec2f, px: vec2f) -> vec4f {
   let p = uv * 2.0 - vec2f(1.0, 1.0);
   let r = length(p);
   let wave = 0.5 + 0.5 * sin(r * params.freq - frame.time * 2.2 + atan2(p.y, p.x) * 3.0);
   let lobe = exp(-r * r * 2.4) * params.gain;
   let ring = smoothstep(0.06, 0.0, abs(r - 0.56)) * 0.85;
-  let col = params.tint * (lobe * (0.45 + 0.55 * wave)) + vec3f(0.95, 0.65, 0.18) * ring;
+  let col = srgb_to_linear(params.tint) * (lobe * (0.45 + 0.55 * wave)) + vec3f(0.95, 0.65, 0.18) * ring + vec3f(0.02, 0.04, 0.07);
   let mapped = col / (col + vec3f(1.0, 1.0, 1.0));
-  return vec4f(mapped, 1.0);
+  return vec4f(linear_to_srgb(mapped), 1.0);
 }`;
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -78,6 +88,11 @@ export default function ChromosphereAgentOverlay({
   evidenceId,
   agentCursors,
   tapeEvents,
+  lassoModeExternal,
+  onToggleLassoExternal,
+  externalLassoBox,
+  cursorsVisibleExternal,
+  onToggleCursorsExternal,
   onSwitchShader,
   onStatus,
 }: ChromosphereAgentOverlayProps) {
@@ -85,9 +100,15 @@ export default function ChromosphereAgentOverlay({
     () => (agentCursors && agentCursors.length > 0 ? agentCursors : DEFAULT_AGENT_CURSORS),
     [agentCursors],
   );
-  const [showCursors, setShowCursors] = useState<boolean>(true);
-  const [lassoMode, setLassoMode] = useState<boolean>(false);
-  const [lassoBox, setLassoBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [localShowCursors, setLocalShowCursors] = useState<boolean>(true);
+  const [localLassoMode, setLocalLassoMode] = useState<boolean>(false);
+  const [localLassoBox, setLocalLassoBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const showCursors = cursorsVisibleExternal ?? localShowCursors;
+  const lassoMode = lassoModeExternal ?? localLassoMode;
+  const lassoBox = externalLassoBox ?? localLassoBox;
+  const toggleCursors = onToggleCursorsExternal ?? (() => setLocalShowCursors((v) => !v));
+  const toggleLasso = onToggleLassoExternal ?? (() => setLocalLassoMode((v) => !v));
+  const setLassoBox = setLocalLassoBox;
   const [draggingLasso, setDraggingLasso] = useState<boolean>(false);
 
   // Floating `Carry` AI Composer Pill state
@@ -254,17 +275,17 @@ export default function ChromosphereAgentOverlay({
             <Button
               size="compact"
               variant={showCursors ? 'secondary' : 'ghost'}
-              onClick={() => setShowCursors((v) => !v)}
+              onClick={toggleCursors}
             >
-              {showCursors ? 'Cursors On' : 'Cursors Off'}
+              {showCursors ? 'Lasers On' : 'Lasers Off'}
             </Button>
             <Button
               size="compact"
               variant={lassoMode ? 'primary' : 'ghost'}
-              onClick={() => setLassoMode((v) => !v)}
+              onClick={toggleLasso}
               data-testid="co-optical-lasso-toggle"
             >
-              {lassoMode ? 'Lasso Active (Drag)' : 'Lasso Steer'}
+              {lassoMode ? 'Lasso Active (Drag Canvas)' : 'Lasso Steer'}
             </Button>
             <Button
               size="compact"
@@ -413,11 +434,24 @@ export default function ChromosphereAgentOverlay({
         </div>
       )}
 
-      {/* AGNT-06: Replayable Visual Flight Tape */}
+      {/* AGNT-06: Replayable Visual Flight Tape with Frame-Forking */}
       {showTape && (
-        <div className="rounded-card border border-border bg-card p-2.5 space-y-1.5" data-testid="co-optical-flight-tape">
-          <div className="text-caption font-mono uppercase tracking-wider text-muted">
-            Visual Flight Tape (Replayable Spatial History)
+        <div className="rounded-card border border-border bg-card p-2.5 space-y-2" data-testid="co-optical-flight-tape">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-caption font-mono uppercase tracking-wider text-muted">
+              Visual Flight Tape (Replayable Spatial History)
+            </div>
+            <Button
+              size="compact"
+              variant="secondary"
+              onClick={() => {
+                setAgentReply(`Forked human-steered branch from flight tape frame r${tapeEvents?.length ?? 3}`);
+                onStatus?.(`Human-steered discovery branch forked from tape r${tapeEvents?.length ?? 3}`);
+              }}
+              data-testid="co-optical-tape-fork-btn"
+            >
+              Fork From Frame
+            </Button>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {(tapeEvents && tapeEvents.length > 0

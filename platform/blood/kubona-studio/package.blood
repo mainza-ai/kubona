@@ -6,12 +6,16 @@ Package {
     name: "kubona_studio"
     src: "src"
     entry: "kubona_studio.main"
-    caps: [.Clock, .Env, .Fs, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     ffi: Ffi {}
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "motion", source: .Blood },
+        Dep { name: "image", source: .Blood },
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "tls.awslc", source: .Blood, allow_ffi: true, caps: [.Fs, .Random] },
         Dep { name: "kubona_visual" },
         Dep { name: "kubona_scene" },
+        Dep { name: "kubona_analytics", allow_ffi: true },
     ]
 }

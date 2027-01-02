@@ -723,7 +723,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           series: [
             {
               name: 'TQ',
-              points: frontier.entries.slice(0, 12).map((entry) => ({
+              points: (frontier.entries ?? []).slice(0, 12).map((entry) => ({
                 x: `${entry.toffoli}T×${entry.qubits}Q`,
                 y: entry.tq,
                 display: String(entry.tq),
@@ -747,20 +747,20 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
         {verified && (
           <div className="mt-2 text-label text-label-secondary">
             <div className="font-mono">
-              {verified.total.toffoli.toLocaleString('en-US')}T × {verified.total.qubits.toLocaleString('en-US')}Q — composed end-to-end
+              {(verified.total?.toffoli ?? 0).toLocaleString('en-US')}T × {(verified.total?.qubits ?? 0).toLocaleString('en-US')}Q — composed end-to-end
             </div>
             <ul className="mt-2 space-y-0.5 font-mono text-[12px]">
-              {verified.components.map((c) => (
+              {(verified.components ?? []).map((c) => (
                 <li key={c.name} title={c.pin}>
-                  {c.name}: {c.toffoli.toLocaleString('en-US')}T · {c.scope}
+                  {c.name}: {(c.toffoli ?? 0).toLocaleString('en-US')}T · {c.scope}
                 </li>
               ))}
             </ul>
-            <div className="mt-2 text-[12px] text-muted">{verified.labels.join(' · ')}</div>
+            <div className="mt-2 text-[12px] text-muted">{(verified.labels ?? []).join(' · ')}</div>
             <details className="mt-2">
-              <summary className="cursor-pointer text-[12px] text-info-ink">Proofs ({verified.proofs.length})</summary>
+              <summary className="cursor-pointer text-[12px] text-info-ink">Proofs ({(verified.proofs ?? []).length})</summary>
               <ul className="mt-1 space-y-0.5 text-[12px] text-label-secondary">
-                {verified.proofs.map((p, i) => (
+                {(verified.proofs ?? []).map((p, i) => (
                   <li key={i}>{p}</li>
                 ))}
               </ul>
@@ -796,7 +796,7 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           <div className="mt-2 text-label text-label-secondary">
             <div>cells: {frontier.cells} · best: {frontier.best ? `${frontier.best.toffoli}T × ${frontier.best.qubits}Q = ${frontier.best.tq}` : 'none'}</div>
             <ul className="mt-1 space-y-0.5 font-mono">
-              {frontier.entries.slice(0, 12).map((e, i) => (
+              {(frontier.entries ?? []).slice(0, 12).map((e, i) => (
                 <li key={i}>{e.toffoli}T × {e.qubits}Q = {e.tq}</li>
               ))}
             </ul>
@@ -1231,11 +1231,11 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
         {packsError && <div className="mt-1 text-danger-ink">{packsError}</div>}
         {packs && (
           <ul className="mt-1 space-y-1 font-mono">
-            {packs.order.map((name) => {
-              const p = packs.packs.find((x) => x.name === name);
+            {(packs.order ?? []).map((name) => {
+              const p = (packs.packs ?? []).find((x) => x.name === name);
               if (!p) return null;
               return (
-                <li key={name} title={p.evidence_reqs.join('; ')}>
+                <li key={name} title={(p.evidence_reqs ?? []).join('; ')}>
                   {p.name} · v{p.version} · {p.status} · anchor-required{p.anchor_ref ? ` · ${p.anchor_ref}` : ''}{p.proof_ref ? ` · ${p.proof_ref}` : ''}
                 </li>
               );
@@ -1243,15 +1243,15 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           </ul>
         )}
         <div className="mt-1 text-muted">Promotion to active needs anchor_ref + proof_ref in the ledger. A pack name is not a result.</div>
-        {packs && packs.order.length > 0 && (
+        {packs && (packs.order ?? []).length > 0 && (
           <div className="mt-3 pt-2 border-t border-border flex flex-wrap items-center gap-2">
             <select
               aria-label="Pack to promote"
-              value={promotePackName || packs.order[0]}
+              value={promotePackName || (packs.order ?? [])[0] || ''}
               onChange={(e) => setPromotePackName(e.target.value)}
               className="rounded-control-compact bg-field border border-border px-2 py-1 text-text"
             >
-              {packs.order.map((name) => (
+              {(packs.order ?? []).map((name) => (
                 <option key={name} value={name} className="bg-surface text-text">{name}</option>
               ))}
             </select>
