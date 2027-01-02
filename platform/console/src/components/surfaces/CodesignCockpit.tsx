@@ -104,12 +104,13 @@ export function artifactToQasm(artifact: unknown): string {
   return lines.join('\n');
 }
 
-export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {}) {
+export function CodesignCockpit({ sessionId, accessReady = true }: { sessionId?: string | null; accessReady?: boolean } = {}) {
   const authPhase = useAuthPhase();
   const multiLabRequired = useMultiLabAuthRequired();
   // Session-scoped receipts/jobs/QEC reads are open in single-lab local mode
-  // but require a real identity in multi-lab; never fire anonymous 401s.
+  // but require a real identity in multi-lab; never fire anonymous 401s before access resolves.
   const canReadScoped =
+    accessReady &&
     authPhase !== 'checking' &&
     (!multiLabRequired ||
       authPhase === 'authenticated' ||

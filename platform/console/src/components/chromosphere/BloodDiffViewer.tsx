@@ -130,7 +130,12 @@ export default function BloodDiffViewer({
           <Badge tone="info">{diff.engine}</Badge>
         </div>
       </div>
-      <div className="max-h-72 overflow-y-auto font-mono text-caption leading-relaxed">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={title}
+        className="max-h-72 overflow-y-auto font-mono text-caption leading-relaxed focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
         {diff.hunks.map((h, idx) => (
           <div
             key={`${h.kind}-${h.old_line}-${h.new_line}-${idx}`}

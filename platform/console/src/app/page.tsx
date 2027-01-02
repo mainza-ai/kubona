@@ -379,11 +379,11 @@ export default function Home() {
 
   useEffect(() => {
     let mounted = true;
+    setAuthPhase('checking');
     (async () => {
       // Runtime backend URL first (M5): same image, any backend.
       await configureApiBase();
       if (!mounted) return;
-      setAuthPhase('checking');
       const [accessState, whoami] = await Promise.all([
         fetchAccess(),
         authWhoami(),
@@ -2327,7 +2327,7 @@ export default function Home() {
                   }}
                 />
               )}
-              {surface === 'proofs' && proofsTab === 'circuits' && <CodesignCockpit sessionId={currentSessionId} />}
+              {surface === 'proofs' && proofsTab === 'circuits' && <CodesignCockpit sessionId={currentSessionId} accessReady={access !== null} />}
               {surface === 'proofs' && proofsTab === 'research' && <ResearchEvidencePanel sessionId={currentSessionId} />}
               {surface === 'proofs' && proofsTab === 'missions' && <MissionControlPanel sessionId={currentSessionId} />}
               {(surface === 'manifold' || (surface === 'proofs' && proofsTab === 'manifold')) && <EpistemicManifold
