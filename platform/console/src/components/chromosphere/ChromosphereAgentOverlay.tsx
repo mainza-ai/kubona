@@ -16,6 +16,8 @@
 import React, { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { Field, Slider } from '@/components/ui/Forms';
+import { formatDecimal } from '@/lib/format-science';
 import {
   diffBloodVisualPngs,
   mutateBloodVisualScene,
@@ -127,8 +129,8 @@ export default function ChromosphereAgentOverlay({
   const handleLassoUp = async () => {
     if (!lassoMode || !draggingLasso || !lassoBox) return;
     setDraggingLasso(false);
-    const cx = ((lassoBox.x0 + lassoBox.x1) / 2).toFixed(2);
-    const cy = ((lassoBox.y0 + lassoBox.y1) / 2).toFixed(2);
+    const cx = formatDecimal((lassoBox.x0 + lassoBox.x1) / 2, 2);
+    const cy = formatDecimal((lassoBox.y0 + lassoBox.y1) / 2, 2);
     const regionTag = `ROI(${cx},${cy}) · ${activeShader}`;
     setPrompt(`Inspect ${regionTag} [${evidenceId ? evidenceId.slice(0, 14) : 'live-frame'}]: check correlation & anomaly`);
     setComposerOpen(true);
@@ -175,7 +177,7 @@ export default function ChromosphereAgentOverlay({
         blobToBase64(candRender.blob),
       ]);
       const totalPx = Math.max(1, diff.width * diff.height);
-      const pct = ((diff.mismatched / totalPx) * 100).toFixed(1);
+      const pct = formatDecimal((diff.mismatched / totalPx) * 100, 1);
       setGhostCompare({
         baselineUrl: `data:image/png;base64,${baseB64}`,
         candidateUrl: `data:image/png;base64,${candB64}`,
@@ -234,7 +236,7 @@ export default function ChromosphereAgentOverlay({
                 <span
                   key={c.agent_id}
                   data-testid={`agent-cursor-${c.agent_id}`}
-                  className="inline-flex items-center gap-1.5 rounded-capsule border border-border bg-fill px-2 py-0.5 font-mono text-[11px] text-label-secondary"
+                  className="inline-flex items-center gap-1.5 rounded-capsule border border-border bg-fill px-2 py-0.5 font-mono text-caption text-label-secondary"
                   title={`${c.role} @ (${Math.round(c.x * 100)}%, ${Math.round(c.y * 100)}%) · ${c.target}`}
                 >
                   <span
@@ -294,9 +296,9 @@ export default function ChromosphereAgentOverlay({
 
         {/* Lasso ROI badge when active */}
         {lassoBox && (
-          <div className="mt-1.5 text-[11px] font-mono text-accent-ink">
-            Pinned Spatial ROI: ({(lassoBox.x0 * 100).toFixed(0)}%, {(lassoBox.y0 * 100).toFixed(0)}%) → (
-            {(lassoBox.x1 * 100).toFixed(0)}%, {(lassoBox.y1 * 100).toFixed(0)}%)
+          <div className="mt-1.5 text-caption font-mono text-accent-ink">
+            Pinned Spatial ROI: ({formatDecimal(lassoBox.x0 * 100, 0)}%, {formatDecimal(lassoBox.y0 * 100, 0)}%) → (
+            {formatDecimal(lassoBox.x1 * 100, 0)}%, {formatDecimal(lassoBox.y1 * 100, 0)}%)
           </div>
         )}
       </div>
@@ -307,31 +309,33 @@ export default function ChromosphereAgentOverlay({
           className="chromo-glass-pill flex flex-wrap items-center gap-2 px-3 py-1.5"
           data-testid="co-optical-carry-composer"
         >
-          <span className="font-mono text-[11px] font-semibold text-accent-ink">Carry AI</span>
-          <input
+          <span className="font-mono text-caption font-semibold text-accent-ink">Carry AI</span>
+          <Field
+            label="Co-Optical AI Agent Spatial Steering Prompt"
+            hideLabel
             type="text"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            aria-label="Co-Optical AI Agent Spatial Steering Prompt"
             placeholder="Ask agents to inspect ROI, synthesize WGSL shader, or test ghost proposal…"
-            className="flex-1 min-w-44 bg-transparent text-[12px] text-text placeholder:text-faint focus:outline-none"
+            className="flex-1 min-w-44"
           />
           <Button size="compact" variant="primary" onClick={() => void handleSendToAgents()} disabled={busy}>
             Steer Agents
           </Button>
-          <button
-            type="button"
+          <Button
+            size="compact"
+            variant="ghost"
             onClick={() => setComposerOpen(false)}
-            className="text-[11px] font-mono text-muted hover:text-text px-1"
+            className="text-caption font-mono text-muted hover:text-text px-1"
             aria-label="Collapse Carry AI composer"
           >
             ×
-          </button>
+          </Button>
         </div>
       )}
 
       {agentReply && (
-        <p className="text-[11px] font-mono text-label-secondary px-1" data-testid="co-optical-agent-status">
+        <p className="text-caption font-mono text-label-secondary px-1" data-testid="co-optical-agent-status">
           {agentReply}
         </p>
       )}
@@ -342,8 +346,8 @@ export default function ChromosphereAgentOverlay({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Badge tone="info">Ghost Proposal Swipe-Curtain</Badge>
-              <span className="font-mono text-[11px] text-muted">
-                SIMD u8x32 Δ={((ghostCompare.diff.mismatched / Math.max(1, ghostCompare.diff.width * ghostCompare.diff.height)) * 100).toFixed(1)}% · max={ghostCompare.diff.max_delta}
+              <span className="font-mono text-caption text-muted">
+                SIMD u8x32 Δ={formatDecimal((ghostCompare.diff.mismatched / Math.max(1, ghostCompare.diff.width * ghostCompare.diff.height)) * 100, 1)}% · max={ghostCompare.diff.max_delta}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -396,19 +400,15 @@ export default function ChromosphereAgentOverlay({
           </div>
 
           {!ghostCompare.showHeatmap && (
-            <label className="flex items-center gap-2 font-mono text-[11px] text-muted">
-              <span>Swipe Curtain ({ghostCompare.swipePct}%)</span>
-              <input
-                type="range"
-                min={5}
-                max={95}
-                value={ghostCompare.swipePct}
-                onChange={(e) =>
-                  setGhostCompare((g) => (g ? { ...g, swipePct: Number(e.target.value) } : null))
-                }
-                className="flex-1 accent-[var(--color-accent)]"
-              />
-            </label>
+            <Slider
+              label={`Swipe Curtain (${ghostCompare.swipePct}%)`}
+              min={5}
+              max={95}
+              value={ghostCompare.swipePct}
+              onChange={(e) =>
+                setGhostCompare((g) => (g ? { ...g, swipePct: Number(e.target.value) } : null))
+              }
+            />
           )}
         </div>
       )}
@@ -416,7 +416,7 @@ export default function ChromosphereAgentOverlay({
       {/* AGNT-06: Replayable Visual Flight Tape */}
       {showTape && (
         <div className="rounded-card border border-border bg-card p-2.5 space-y-1.5" data-testid="co-optical-flight-tape">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-muted">
+          <div className="text-caption font-mono uppercase tracking-wider text-muted">
             Visual Flight Tape (Replayable Spatial History)
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -430,7 +430,7 @@ export default function ChromosphereAgentOverlay({
             ).map((ev) => (
               <span
                 key={`${ev.revision}-${ev.action}`}
-                className="rounded-chip border border-border bg-fill px-2 py-0.5 font-mono text-[11px] text-label-secondary"
+                className="rounded-chip border border-border bg-fill px-2 py-0.5 font-mono text-caption text-label-secondary"
               >
                 r{ev.revision} · {ev.author}: {ev.summary}
               </span>

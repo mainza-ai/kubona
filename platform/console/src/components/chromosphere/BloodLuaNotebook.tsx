@@ -8,6 +8,8 @@
 import React, { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { TextArea } from '@/components/ui/Forms';
+import { formatDecimal } from '@/lib/format-science';
 import {
   evalBloodLuaNotebook,
   probeBloodVisualCapability,
@@ -34,8 +36,8 @@ const PRESET_CELLS = [
 ];
 
 export default function BloodLuaNotebook({
-  fciHa = -1.137306,
-  rhfHa = -1.116999,
+  fciHa = 0,
+  rhfHa = 0,
 }: {
   fciHa?: number;
   rhfHa?: number;
@@ -108,30 +110,20 @@ export default function BloodLuaNotebook({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <label className="block text-caption font-mono text-muted" htmlFor="blood-lua-code">
-            Lua 5.4 Expression (`fci_ha={fciHa.toFixed(6)}`, `rhf_ha={rhfHa.toFixed(6)}`)
-          </label>
-          <textarea
-            id="blood-lua-code"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            rows={3}
-            className="w-full rounded-control border border-border bg-field px-3 py-2 font-mono text-[12px] text-text focus:border-accent focus:outline-none"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label className="block text-caption font-mono text-muted" htmlFor="blood-tex-expr">
-            Pure-Blood TeXbook Appendix G Equation (`pkg/math/tex`)
-          </label>
-          <textarea
-            id="blood-tex-expr"
-            value={tex}
-            onChange={(e) => setTex(e.target.value)}
-            rows={3}
-            className="w-full rounded-control border border-border bg-field px-3 py-2 font-mono text-[12px] text-text focus:border-accent focus:outline-none"
-          />
-        </div>
+        <TextArea
+          label={`Lua 5.4 Expression (fci_ha=${formatDecimal(fciHa, 6)}, rhf_ha=${formatDecimal(rhfHa, 6)})`}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          rows={3}
+          className="font-mono text-caption"
+        />
+        <TextArea
+          label="Pure-Blood TeXbook Appendix G Equation (pkg/math/tex)"
+          value={tex}
+          onChange={(e) => setTex(e.target.value)}
+          rows={3}
+          className="font-mono text-caption"
+        />
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -139,7 +131,7 @@ export default function BloodLuaNotebook({
           {busy ? 'Evaluating…' : 'Run Blood Lua + Typeset TeX'}
         </Button>
         {luaRes && (
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[12px]">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-caption">
             <Badge tone="success">Result: {luaRes.result}</Badge>
             <span className="text-muted">engine={luaRes.engine}</span>
           </div>

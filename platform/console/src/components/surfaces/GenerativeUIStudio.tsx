@@ -318,8 +318,8 @@ export function GenerativeUIStudio({
           {(showAll || view === 'proofs' || view === 'molecule') && (
             <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood Lua + TeX cell…</div>}>
               <LazyBloodLuaNotebook
-                fciHa={campaign.classical_anchor?.fci_exact_energy ?? -1.137306}
-                rhfHa={-1.116999}
+                fciHa={campaign.classical_anchor?.fci_exact_energy ?? 0}
+                rhfHa={campaign.classical_anchor?.rhf_mean_field_energy ?? 0}
               />
             </React.Suspense>
           )}

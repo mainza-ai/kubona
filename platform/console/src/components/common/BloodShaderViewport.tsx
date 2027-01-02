@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Select, Slider } from '@/components/ui/Forms';
+import { formatDecimal } from '@/lib/format-science';
 import ChromosphereAgentOverlay from '@/components/chromosphere/ChromosphereAgentOverlay';
 import {
   exportBloodCinemaReel,
@@ -487,19 +488,16 @@ export default function BloodShaderViewport({
         {/* 5-Scale Spatial Zoom Rail (`Keys 1-5`) */}
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="5-Scale Spatial Zoom">
           {SPATIAL_ZOOM_SCALES.map((sc) => (
-            <button
+            <Button
               key={sc.key}
-              type="button"
+              size="compact"
+              variant={shaderId === sc.shader ? 'primary' : 'ghost'}
               onClick={() => setShaderId(sc.shader)}
-              className={`rounded-chip border px-2 py-0.5 font-mono text-[11px] transition-colors ${
-                shaderId === sc.shader
-                  ? 'border-accent bg-accent-soft text-accent-ink'
-                  : 'border-border bg-fill text-label-secondary hover:bg-fill-hover'
-              }`}
+              className="font-mono text-caption"
               title={`Switch Optical Bench to ${sc.label}`}
             >
               {sc.label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -685,7 +683,7 @@ export default function BloodShaderViewport({
         {(loupeEnabled || loupePos) && (
           <div
             data-testid="chromosphere-provenance-loupe"
-            className="chromo-loupe-ring absolute z-10 flex flex-col justify-center px-3 py-2 font-mono text-[10px] text-text"
+            className="chromo-loupe-ring absolute z-10 flex flex-col justify-center px-3 py-2 font-mono text-micro text-text"
             style={{
               width: 176,
               height: 112,
@@ -696,7 +694,7 @@ export default function BloodShaderViewport({
             <div className="text-accent-ink font-semibold truncate">{shaderId}</div>
             <div className="text-muted">WGSL {wgslLen} B · {activeEpistemic.label}</div>
             <div className="text-label-secondary truncate">
-              cam ({camReadout.yaw.toFixed(2)}, {camReadout.pitch.toFixed(2)})
+              cam ({formatDecimal(camReadout.yaw, 2)}, {formatDecimal(camReadout.pitch, 2)})
             </div>
             <div className="text-faint truncate">
               {evidenceId ? evidenceId.slice(0, 18) : `luma_std=${lumaStd ?? '—'}`}

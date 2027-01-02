@@ -124,13 +124,13 @@ export default function BloodDiffViewer({
           <span className="text-label font-semibold text-text">{title}</span>
           <Badge tone="neutral">{baselineLabel} → {candidateLabel}</Badge>
         </div>
-        <div className="flex items-center gap-1.5 font-mono text-[11px]">
+        <div className="flex items-center gap-1.5 font-mono text-caption">
           <Badge tone="success">+{diff.added}</Badge>
           <Badge tone="danger">−{diff.removed}</Badge>
           <Badge tone="info">{diff.engine}</Badge>
         </div>
       </div>
-      <div className="max-h-72 overflow-y-auto font-mono text-[12px] leading-relaxed">
+      <div className="max-h-72 overflow-y-auto font-mono text-caption leading-relaxed">
         {diff.hunks.map((h, idx) => (
           <div
             key={`${h.kind}-${h.old_line}-${h.new_line}-${idx}`}

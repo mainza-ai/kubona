@@ -10,9 +10,9 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { API_BASE } from '@/lib/api';
-import { probeBloodVisualCapability } from '@/lib/blood-visual';
+import { getBloodWasmBaseUrl, probeBloodVisualCapability } from '@/lib/blood-visual';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 
 interface UiWebFrame {
   abi: number;
@@ -81,7 +81,7 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
           setState('unavailable');
           return;
         }
-        const root = API_BASE || window.location.origin;
+        const root = getBloodWasmBaseUrl() || window.location.origin;
         const base = root.startsWith('http') ? root : `${window.location.origin}${root}`;
         const [wasmResp, winMod, rendMod, abiMod] = await Promise.all([
           fetch(`${base}/api/wasm/kubona_ui_web.wasm`),
@@ -219,18 +219,19 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
         </div>
         <div className="flex items-center gap-1.5">
           {[1, 2, 3, 4, 5].map((k) => (
-            <button
+            <Button
               key={k}
-              type="button"
+              size="compact"
+              variant="ghost"
               onClick={() => {
                 stepTriggerRef.current?.(5, 0, 48 + k, 0);
                 onScaleSelect?.(k - 1);
               }}
-              className="rounded-chip border border-border bg-fill px-2 py-0.5 font-mono text-[11px] text-label-secondary hover:bg-fill-hover"
+              className="font-mono text-caption"
               title={`Switch Blood HUD to Spatial Scale ${k}`}
             >
               Z{k}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -258,9 +259,10 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
         />
         <div className="absolute inset-0">
           {controls.map((c) => (
-            <button
+            <Button
               key={c.id}
-              type="button"
+              variant="ghost"
+              size="compact"
               aria-label={c.name || `Blood control ${c.id}`}
               onClick={() => stepTriggerRef.current?.(1, 0, Math.round(c.x + c.w / 2), Math.round(c.y + c.h / 2))}
               style={{
@@ -270,7 +272,7 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
                 width: `${Math.max(16, c.w)}px`,
                 height: `${Math.max(16, c.h)}px`,
               }}
-              className="bg-transparent border-0 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded-chip"
+              className="bg-transparent border-0 p-0 min-h-0"
             />
           ))}
         </div>

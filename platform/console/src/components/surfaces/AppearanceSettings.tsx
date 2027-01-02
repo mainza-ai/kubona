@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { formatDecimal } from '@/lib/format-science';
 import {
   DEFAULT_APPEARANCE,
   TINT_OPTIONS,
@@ -191,9 +193,10 @@ export function AppearanceSettings() {
         <span className="k-field-label block">Color-Vision Deficiency (Machado CVD Optical Preview)</span>
         <div className="k-segmented" role="radiogroup" aria-label="CVD optical simulation">
           {(['none', 'protanopia', 'deuteranopia', 'tritanopia'] as CvdPreviewMode[]).map((mode) => (
-            <button
+            <Button
               key={mode}
-              type="button"
+              size="compact"
+              variant={cvdMode === mode ? 'primary' : 'ghost'}
               role="radio"
               aria-checked={cvdMode === mode}
               onClick={() => setCvdMode(mode)}
@@ -201,16 +204,16 @@ export function AppearanceSettings() {
               data-testid={`cvd-preview-${mode}`}
             >
               {mode === 'none' ? 'Standard' : mode[0].toUpperCase() + mode.slice(1)}
-            </button>
+            </Button>
           ))}
         </div>
         {contrastReport && (
           <div
-            className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[11px] text-label-secondary"
+            className="flex flex-wrap items-center gap-2 pt-1 font-mono text-caption text-label-secondary"
             data-testid="blood-wcag-contrast-audit"
           >
             <span className="rounded-chip border border-success-edge bg-success-wash px-2 py-0.5 text-success-ink">
-              Blood pkg/color WCAG: {contrastReport.ratio.toFixed(2)}:1
+              Blood pkg/color WCAG: {formatDecimal(contrastReport.ratio, 2)}:1
             </span>
             <span>AA: {contrastReport.aa_normal ? 'PASS' : 'FAIL'}</span>
             <span>AAA: {contrastReport.aaa_normal ? 'PASS' : 'FAIL'}</span>

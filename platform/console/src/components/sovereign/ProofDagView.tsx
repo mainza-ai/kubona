@@ -281,7 +281,7 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
         <span>{dagLabel} · {graph.nodes.length} nodes · {graph.edges.length} edges · {campaign?.target_system || 'untargeted'}</span>
         {bloodDagMeta && (
           <span
-            className="rounded-capsule border border-info-edge bg-info-wash px-2 py-0.5 text-[11px] text-info-ink"
+            className="rounded-capsule border border-info-edge bg-info-wash px-2 py-0.5 text-caption text-info-ink"
             data-testid="blood-pkg-graph-badge"
           >
             Blood pkg/graph: {bloodDagMeta.acyclic ? 'DAG verified' : 'cycle'} · {bloodDagMeta.sccCount} SCC

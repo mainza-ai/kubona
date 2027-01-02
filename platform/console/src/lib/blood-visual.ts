@@ -488,10 +488,14 @@ export async function renderBloodTexSvg(
   return (await res.json()) as BloodTexRenderResult;
 }
 
+export function getBloodWasmBaseUrl(): string {
+  return API_BASE;
+}
+
 export async function evalBloodLuaNotebook(
   code: string,
-  fciHa = -1.137306,
-  rhfHa = -1.116999,
+  fciHa = 0,
+  rhfHa = 0,
   baseUrl?: string,
 ): Promise<BloodLuaEvalResult> {
   const root = baseUrl !== undefined ? baseUrl : API_BASE;

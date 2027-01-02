@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { BackendStatusBar } from '@/components/common/BackendStatusBar';
 import { CheckInStrip } from '@/components/sovereign/CheckInStrip';
 import { ApiProblemChip } from '@/components/shell/Banners';
@@ -70,22 +71,23 @@ export const StatusStrip = React.memo(function StatusStrip({
         <>
           <VerticalSeparator />
           <span
-            className="hidden sm:inline shrink-0 font-mono text-[11px] text-accent-ink"
+            className="hidden sm:inline shrink-0 font-mono text-caption text-accent-ink"
             data-testid="chromosphere-kernel-badge"
           >
             Chromosphere · Blood
           </span>
-          <button
-            type="button"
+          <Button
+            size="compact"
+            variant="ghost"
             onClick={() => void toggleAudioSfx()}
             aria-label={sfxEnabled ? 'Mute calibrated lab audio cues' : 'Enable calibrated lab audio cues'}
             title={sfxEnabled ? 'Lab Audio SFX enabled (−16 LUFS Blood pkg/audio/sfx)' : 'Enable opt-in Blood pkg/audio/sfx lab cues'}
-            className="inline-flex items-center gap-1 rounded-chip border border-border bg-fill px-1.5 py-0.5 font-mono text-[11px] text-label-secondary hover:bg-fill-hover shrink-0"
+            className="font-mono text-caption shrink-0"
             data-testid="status-strip-audio-toggle"
           >
             {sfxEnabled ? <Volume2 className="w-3 h-3 text-accent-ink" /> : <VolumeX className="w-3 h-3 text-muted" />}
             <span className="hidden md:inline">{sfxEnabled ? 'SFX On' : 'SFX'}</span>
-          </button>
+          </Button>
         </>
       )}
       <span className="hidden 2xl:inline shrink-0 font-mono text-[12px] text-muted">
