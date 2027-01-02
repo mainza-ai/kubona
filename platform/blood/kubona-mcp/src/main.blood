@@ -77,6 +77,85 @@ pub struct JobTransitionArgs {
 @std.Json(deny_unknown_fields)
 pub struct EmptyArgs {}
 
+@derive(std.Json)
+pub struct CanvasSceneGetArgs {
+    pub session_id: Option<str>,
+}
+
+@derive(std.Json)
+pub struct CanvasFocusArgs {
+    pub session_id: Option<str>,
+    pub residues: Vec<u64>,
+    pub author: Option<str>,
+    pub label: Option<str>,
+}
+
+@derive(std.Json)
+pub struct CanvasShaderParamsArgs {
+    pub session_id: Option<str>,
+    pub shader_id: str,
+    pub bond_distance: f64,
+    pub antibonding_mix: f64,
+    pub kappa: f64,
+}
+
+@derive(std.Json)
+pub struct CanvasCutWireArgs {
+    pub session_id: Option<str>,
+    pub qubit_index: u64,
+    pub author: Option<str>,
+}
+
+@derive(std.Json)
+pub struct CanvasAnnotateArgs {
+    pub session_id: Option<str>,
+    pub author: Option<str>,
+    pub target: str,
+    pub label: str,
+    pub severity: Option<str>,
+}
+
+@derive(std.Json)
+pub struct CanvasCaptureArgs {
+    pub session_id: Option<str>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub time_s: Option<f64>,
+}
+
+@derive(std.Json)
+pub struct CanvasExportReelArgs {
+    pub shader_id: Option<str>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub fps: Option<u32>,
+    pub frames: Option<u64>,
+    pub start_val: Option<f64>,
+    pub end_val: Option<f64>,
+}
+
+fn load_or_default_scene(session_id: str) -> kubona_scene.VisualScene needs { std.sys.Env, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys } {
+    let db_path = std.sys.Env.var("KUBONA_LEDGER_DB") ?? ""
+    if db_path.len() > 0 {
+        if (try kubona_ledger.Ledger.open(db_path)) is .Ok(l) {
+            defer l.close()
+            let saved = l.get_kv("visual_scene_${session_id}", "")
+            if saved.len() > 0 {
+                return kubona_scene.scene_from_json(saved, session_id)
+            }
+        }
+    }
+    kubona_scene.default_scene(session_id)
+}
+
+fn save_scene_to_ledger(session_id: str, scene_json: str) needs { std.sys.Env, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys } {
+    let db_path = std.sys.Env.var("KUBONA_LEDGER_DB") ?? ""
+    if db_path.len() == 0 { return }
+    let l = kubona_ledger.Ledger.open(db_path) catch { _ => return }
+    defer l.close()
+    let _ = l.set_kv("visual_scene_${session_id}", scene_json) catch { _ => () }
+}
+
 fn to_vec3(raw: Vec<Vec<f64>>) -> Option<Vec<kubona_bioalign_core.Vec3>> {
     let out: Vec<kubona_bioalign_core.Vec3> = []
     let i: u64 = 0
@@ -105,6 +184,7 @@ fn load_catalog_text() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     let candidates = [
         "platform/contracts/mcp-catalog.json",
         "../contracts/mcp-catalog.json",
+        "../../contracts/mcp-catalog.json",
         "../../platform/contracts/mcp-catalog.json",
         "/contracts/mcp-catalog.json",
     ]
@@ -160,13 +240,13 @@ pub fn build_catalog_with_count() -> (mcp.Catalog, u64) needs { std.sys.Env, std
         mcp.Tool.new("kubona_provenance_diagram", "Render deterministic Mermaid SVG 1.1 or HPC monospace provenance DAG.", move s_diag),
         mcp.Tool.new("kubona_parquet_qec_check", "Run Apache Parquet PAR1 roundtrip preserving schema-36/37 NULL QEC proof metrics.", move s_pq),
         mcp.Tool.new("kubona_job_transition_check", "Validate a schema-37 job status transition against Kubona's fail-closed state machine.", move s_job),
-        mcp.Tool.new("canvas_get_scene", "Inspect Kubona's live bleed-style visual scene graph (active shader, camera, wire cuts, focused residues, annotations).", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
-        mcp.Tool.new("canvas_focus_residues", "Highlight specific protein residues in BioAlignStudio and switch active shader to bioalign_contact.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
-        mcp.Tool.new("canvas_set_shader_params", "Update live scientific WGSL shader parameters (shader_id, bond_distance, antibonding_mix, kappa).", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
-        mcp.Tool.new("canvas_cut_wire", "Insert a QPD circuit wire-cut marker at qubit_index on Kubona's shared visual scene graph.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
-        mcp.Tool.new("canvas_annotate_region", "Attach a provenance-stamped scientific annotation to a target region on the live canvas.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
-        mcp.Tool.new("canvas_capture_png", "Render the active live visual scene deterministically into a SHA-256 attested PNG snapshot.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
-        mcp.Tool.new("canvas_export_reel", "Export a deterministic 4D Flight Recorder cinema reel (ffv1, png contact sheet, or gif) with SHA-256 receipt.", mcp.Schema.parse(r#"{"type":"object","properties":{}}"#)?),
+        mcp.Tool.new("canvas_get_scene", "Inspect Kubona's live bleed-style visual scene graph (active shader, camera, wire cuts, focused residues, annotations).", mcp.Schema.parse(r#"{"type":"object","properties":{"session_id":{"type":"string"}}}"#)?),
+        mcp.Tool.new("canvas_focus_residues", "Highlight specific protein residues in BioAlignStudio and switch active shader to bioalign_contact.", mcp.Schema.parse(r#"{"type":"object","properties":{"session_id":{"type":"string"},"residues":{"type":"array","items":{"type":"integer"}},"author":{"type":"string"},"label":{"type":"string"}},"required":["residues"]}"#)?),
+        mcp.Tool.new("canvas_set_shader_params", "Update live scientific WGSL shader parameters (shader_id, bond_distance, antibonding_mix, kappa).", mcp.Schema.parse(r#"{"type":"object","properties":{"session_id":{"type":"string"},"shader_id":{"type":"string"},"bond_distance":{"type":"number"},"antibonding_mix":{"type":"number"},"kappa":{"type":"number"}},"required":["shader_id","bond_distance","antibonding_mix","kappa"]}"#)?),
+        mcp.Tool.new("canvas_cut_wire", "Insert a QPD circuit wire-cut marker at qubit_index on Kubona's shared visual scene graph.", mcp.Schema.parse(r#"{"type":"object","properties":{"session_id":{"type":"string"},"qubit_index":{"type":"integer"},"author":{"type":"string"}},"required":["qubit_index"]}"#)?),
+        mcp.Tool.new("canvas_annotate_region", "Attach a provenance-stamped scientific annotation to a target region on the live canvas.", mcp.Schema.parse(r#"{"type":"object","properties":{"session_id":{"type":"string"},"author":{"type":"string"},"target":{"type":"string"},"label":{"type":"string"},"severity":{"type":"string"}},"required":["target","label"]}"#)?),
+        mcp.Tool.new("canvas_capture_png", "Render the active live visual scene deterministically into a SHA-256 attested PNG snapshot.", mcp.Schema.parse(r#"{"type":"object","properties":{"session_id":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"time_s":{"type":"number"}}}"#)?),
+        mcp.Tool.new("canvas_export_reel", "Export a deterministic 4D Flight Recorder cinema reel (ffv1, png contact sheet, or gif) with SHA-256 receipt.", mcp.Schema.parse(r#"{"type":"object","properties":{"shader_id":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"},"fps":{"type":"integer"},"frames":{"type":"integer"},"start_val":{"type":"number"},"end_val":{"type":"number"}}}"#)?),
     ]
     let seen: Vec<str> = [
         "kubona_evidence_id",
@@ -202,8 +282,14 @@ pub fn build_catalog_with_count() -> (mcp.Catalog, u64) needs { std.sys.Env, std
                                     if tname.len() > 0 && !vec_contains(seen.view_of(), tname) {
                                         let srv = match try item.get("server") { .Ok(v) => v.as_str() ?? "python", .Err(_) => "python" }
                                         let desc = match try item.get("description") { .Ok(v) => v.as_str() ?? "Kubona Python scientific MCP tool", .Err(_) => "Kubona Python scientific MCP tool" }
-                                        let s_any = mcp.Schema.parse(r#"{"type":"object","additionalProperties":true}"#)?
-                                        tools.push(mcp.Tool.new(tname.clone(), "[${srv}] ${desc}", move s_any))
+                                        let s_parsed = match try item.get("inputSchema") {
+                                            .Ok(sv) => {
+                                                let enc = std.json.encode(sv)
+                                                mcp.Schema.parse(enc) catch { _ => mcp.Schema.parse(r#"{"type":"object","additionalProperties":true}"#)? }
+                                            },
+                                            .Err(_) => mcp.Schema.parse(r#"{"type":"object","additionalProperties":true}"#)?,
+                                        }
+                                        tools.push(mcp.Tool.new(tname.clone(), "[${srv}] ${desc}", move s_parsed))
                                         seen.push(tname)
                                     }
                                 },
@@ -360,13 +446,50 @@ pub fn main() -> u8 {
                                 .Err(bad) => mcp.Tool.Result.error(bad.format()),
                             }
                         } else if name == "kubona_parquet_qec_check" {
-                            let rows: Vec<kubona_analytics.QecExportRow> = [
-                                kubona_analytics.QecExportRow { run_id: "proof_1", code_name: "surface_d3", kind: "distance_proof", shots: 0, has_ler: false, logical_error_rate: 0.0 },
-                                kubona_analytics.QecExportRow { run_id: "mem_1", code_name: "surface_d3", kind: "qec_memory", shots: 10000, has_ler: true, logical_error_rate: 0.0025 },
-                            ]
+                            let rows: Vec<kubona_analytics.QecExportRow> = []
+                            let mode = "self_test_synthetic"
+                            let db_path = std.sys.Env.var("KUBONA_LEDGER_DB") ?? ""
+                            if db_path.len() > 0 {
+                                if (try kubona_ledger.Ledger.open(db_path)) is .Ok(l) {
+                                    defer l.close()
+                                    let raw_runs = l.list_qec_runs_json(50)
+                                    match try std.json.Value.parse(raw_runs) {
+                                        .Ok(arr) => {
+                                            let i: u64 = 0
+                                            while i < arr.len() {
+                                                match try arr.at(i) {
+                                                    .Ok(it) => {
+                                                        let rid = match try it.get("run_id") { .Ok(v) => v.as_str() ?? "run_${i}", .Err(_) => "run_${i}" }
+                                                        let cname = match try it.get("code_name") { .Ok(v) => v.as_str() ?? "", .Err(_) => "" }
+                                                        let kind = match try it.get("kind") { .Ok(v) => v.as_str() ?? "qec_run", .Err(_) => "qec_run" }
+                                                        let shots = match try it.get("shots") { .Ok(v) => v.as_u64() ?? 0u64, .Err(_) => 0u64 }
+                                                        let (has_ler, ler_val): (bool, f64) = match try it.get("logical_error_rate") {
+                                                            .Ok(v) => match v.as_f64() {
+                                                                .Some(f) => (true, f),
+                                                                .None => (false, 0.0f64),
+                                                            },
+                                                            .Err(_) => (false, 0.0f64),
+                                                        }
+                                                        rows.push(kubona_analytics.QecExportRow { run_id: rid, code_name: cname, kind, shots: shots.to_i64(), has_ler, logical_error_rate: ler_val })
+                                                    },
+                                                    .Err(_) => (),
+                                                }
+                                                i += 1
+                                            }
+                                        },
+                                        .Err(_) => (),
+                                    }
+                                }
+                            }
+                            if rows.len() > 0 {
+                                mode = "ledger_live"
+                            } else {
+                                rows.push(kubona_analytics.QecExportRow { run_id: "proof_1", code_name: "surface_d3", kind: "distance_proof", shots: 0, has_ler: false, logical_error_rate: 0.0 })
+                                rows.push(kubona_analytics.QecExportRow { run_id: "mem_1", code_name: "surface_d3", kind: "qec_memory", shots: 10000, has_ler: true, logical_error_rate: 0.0025 })
+                            }
                             match try kubona_analytics.export_qec_runs_parquet(rows.view_of()) {
                                 .Ok(pq) => match try kubona_analytics.inspect_parquet_summary(pq.view_of()) {
-                                    .Ok(st) => mcp.Tool.Result.text("{\"ok\":true,\"bytes\":${st.byte_len},\"num_rows\":${st.num_rows},\"ler_non_null\":${st.ler_non_null},\"ler_nulls\":${st.ler_nulls}}"),
+                                    .Ok(st) => mcp.Tool.Result.text("{\"ok\":true,\"mode\":\"${mode}\",\"bytes\":${st.byte_len},\"num_rows\":${st.num_rows},\"ler_non_null\":${st.ler_non_null},\"ler_nulls\":${st.ler_nulls}}"),
                                     .Err(_) => mcp.Tool.Result.error("parquet inspect failed"),
                                 },
                                 .Err(_) => mcp.Tool.Result.error("parquet export failed"),
@@ -380,42 +503,110 @@ pub fn main() -> u8 {
                                 .Err(bad) => mcp.Tool.Result.error(bad.format()),
                             }
                         } else if name == "canvas_get_scene" {
-                            let rec = kubona_scene.seal_scene(kubona_scene.default_scene("mcp"))
-                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"scene\":${rec.scene_json}}")
+                            let sid = match try call.decode<CanvasSceneGetArgs>() {
+                                .Ok(args) => args.session_id ?? "default",
+                                .Err(_) => "default",
+                            }
+                            let s = load_or_default_scene(sid)
+                            let rec = kubona_scene.seal_scene(s)
+                            mcp.Tool.Result.text("{\"ok\":true,\"session_id\":\"${sid}\",\"evidence_id\":\"${rec.evidence_id}\",\"scene\":${rec.scene_json}}")
                         } else if name == "canvas_focus_residues" {
-                            let s = kubona_scene.default_scene("mcp")
-                            let rec = kubona_scene.apply_focus_residues(mut s, [12u64, 45u64, 88u64], "mcp-agent", "BioAlign motif pocket")
-                            audit_mcp_call(name, true)
-                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"active_shader\":\"${rec.scene.active_shader}\"}")
+                            match try call.decode<CanvasFocusArgs>() {
+                                .Ok(args) => {
+                                    if args.residues.len() == 0 {
+                                        mcp.Tool.Result.error("residues array must be non-empty")
+                                    } else {
+                                        let sid = args.session_id ?? "default"
+                                        let author = args.author ?? "mcp-agent"
+                                        let label = args.label ?? "BioAlign focus"
+                                        let s = load_or_default_scene(sid)
+                                        let rec = kubona_scene.apply_focus_residues(mut s, args.residues, author, label)
+                                        save_scene_to_ledger(sid, rec.scene_json)
+                                        audit_mcp_call(name, true)
+                                        mcp.Tool.Result.text("{\"ok\":true,\"session_id\":\"${sid}\",\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"active_shader\":\"${rec.scene.active_shader}\",\"focused_count\":${rec.scene.focused_residues.len()}}")
+                                    }
+                                },
+                                .Err(bad) => mcp.Tool.Result.error(bad.format()),
+                            }
                         } else if name == "canvas_set_shader_params" {
-                            let s = kubona_scene.default_scene("mcp")
-                            let rec = kubona_scene.apply_shader_params(mut s, "orbital_density", 0.95, 0.25, 0.20)
-                            audit_mcp_call(name, true)
-                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"active_shader\":\"${rec.scene.active_shader}\"}")
+                            match try call.decode<CanvasShaderParamsArgs>() {
+                                .Ok(args) => {
+                                    let sid = args.session_id ?? "default"
+                                    let s = load_or_default_scene(sid)
+                                    let rec = kubona_scene.apply_shader_params(mut s, args.shader_id, args.bond_distance, args.antibonding_mix, args.kappa)
+                                    save_scene_to_ledger(sid, rec.scene_json)
+                                    audit_mcp_call(name, true)
+                                    mcp.Tool.Result.text("{\"ok\":true,\"session_id\":\"${sid}\",\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"active_shader\":\"${rec.scene.active_shader}\",\"bond_distance\":${rec.scene.bond_distance}}")
+                                },
+                                .Err(bad) => mcp.Tool.Result.error(bad.format()),
+                            }
                         } else if name == "canvas_cut_wire" {
-                            let s = kubona_scene.default_scene("mcp")
-                            let rec = kubona_scene.apply_wire_cut(mut s, 1u64, "mcp-agent")
-                            audit_mcp_call(name, true)
-                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"wire_cuts\":${rec.scene.wire_cut_qubits.len()}}")
+                            match try call.decode<CanvasCutWireArgs>() {
+                                .Ok(args) => {
+                                    let sid = args.session_id ?? "default"
+                                    let author = args.author ?? "mcp-agent"
+                                    let s = load_or_default_scene(sid)
+                                    let rec = kubona_scene.apply_wire_cut(mut s, args.qubit_index, author)
+                                    save_scene_to_ledger(sid, rec.scene_json)
+                                    audit_mcp_call(name, true)
+                                    mcp.Tool.Result.text("{\"ok\":true,\"session_id\":\"${sid}\",\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"qubit_index\":${args.qubit_index},\"wire_cuts\":${rec.scene.wire_cut_qubits.len()}}")
+                                },
+                                .Err(bad) => mcp.Tool.Result.error(bad.format()),
+                            }
                         } else if name == "canvas_annotate_region" {
-                            let s = kubona_scene.default_scene("mcp")
-                            let rec = kubona_scene.apply_annotation(mut s, "mcp-agent", "orbital_lobe", "Variational bound verified", "info")
-                            audit_mcp_call(name, true)
-                            mcp.Tool.Result.text("{\"ok\":true,\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"annotations\":${rec.scene.annotations.len()}}")
+                            match try call.decode<CanvasAnnotateArgs>() {
+                                .Ok(args) => {
+                                    let sid = args.session_id ?? "default"
+                                    let author = args.author ?? "mcp-agent"
+                                    let sev = args.severity ?? "info"
+                                    let s = load_or_default_scene(sid)
+                                    let rec = kubona_scene.apply_annotation(mut s, author, args.target, args.label, sev)
+                                    save_scene_to_ledger(sid, rec.scene_json)
+                                    audit_mcp_call(name, true)
+                                    mcp.Tool.Result.text("{\"ok\":true,\"session_id\":\"${sid}\",\"evidence_id\":\"${rec.evidence_id}\",\"revision\":${rec.scene.revision},\"annotations\":${rec.scene.annotations.len()}}")
+                                },
+                                .Err(bad) => mcp.Tool.Result.error(bad.format()),
+                            }
                         } else if name == "canvas_capture_png" {
-                            let s = kubona_scene.default_scene("mcp")
-                            match try kubona_scene.capture_scene_png(s, 64u32, 48u32, 0.25f32) {
+                            let (sid, w, h, ts) = match try call.decode<CanvasCaptureArgs>() {
+                                .Ok(args) => (
+                                    args.session_id ?? "default",
+                                    args.width ?? 160u32,
+                                    args.height ?? 120u32,
+                                    (args.time_s ?? 0.25).to_f32(),
+                                ),
+                                .Err(_) => ("default", 160u32, 120u32, 0.25f32),
+                            }
+                            let cw = if w < 32u32 { 32u32 } else if w > 1280u32 { 1280u32 } else { w }
+                            let ch = if h < 32u32 { 32u32 } else if h > 960u32 { 960u32 } else { h }
+                            let s = load_or_default_scene(sid)
+                            match try kubona_scene.capture_scene_png(s, cw, ch, ts) {
                                 .Ok(snap) => {
                                     audit_mcp_call(name, true)
-                                    mcp.Tool.Result.text("{\"ok\":true,\"width\":${snap.width},\"height\":${snap.height},\"png_bytes\":${snap.png.len()},\"png_sha256\":\"${snap.png_sha256}\",\"evidence_id\":\"${snap.evidence_id}\"}")
+                                    mcp.Tool.Result.text("{\"ok\":true,\"session_id\":\"${sid}\",\"width\":${snap.width},\"height\":${snap.height},\"png_bytes\":${snap.png.len()},\"png_sha256\":\"${snap.png_sha256}\",\"evidence_id\":\"${snap.evidence_id}\"}")
                                 },
                                 .Err(_) => mcp.Tool.Result.error("canvas_capture_png failed"),
                             }
                         } else if name == "canvas_export_reel" {
-                            match try kubona_cinema.export_ffv1_reel("orbital_density", 32u32, 24u32, 24u32, 4u64, 0.55, 1.35) {
+                            let (sh, w, h, fps, frames, sv, ev): (str, u32, u32, u32, u64, f64, f64) = match try call.decode<CanvasExportReelArgs>() {
+                                .Ok(args) => (
+                                    args.shader_id ?? "orbital_density",
+                                    args.width ?? 64u32,
+                                    args.height ?? 48u32,
+                                    args.fps ?? 24u32,
+                                    args.frames ?? 6u64,
+                                    args.start_val ?? 0.55f64,
+                                    args.end_val ?? 1.35f64,
+                                ),
+                                .Err(_) => ("orbital_density", 64u32, 48u32, 24u32, 6u64, 0.55f64, 1.35f64),
+                            }
+                            let cw = if w < 32u32 { 32u32 } else if w > 640u32 { 640u32 } else { w }
+                            let ch = if h < 32u32 { 32u32 } else if h > 480u32 { 480u32 } else { h }
+                            let cf = if frames == 0 { 1u64 } else if frames > 24u64 { 24u64 } else { frames }
+                            match try kubona_cinema.export_ffv1_reel(sh, cw, ch, fps, cf, sv, ev) {
                                 .Ok(reel) => {
                                     audit_mcp_call(name, true)
-                                    mcp.Tool.Result.text("{\"ok\":true,\"format\":\"${reel.format}\",\"frames\":${reel.frame_count},\"bytes\":${reel.payload.len()},\"sha256\":\"${reel.payload_sha256}\",\"evidence_id\":\"${reel.evidence_id}\"}")
+                                    mcp.Tool.Result.text("{\"ok\":true,\"shader_id\":\"${sh}\",\"format\":\"${reel.format}\",\"frames\":${reel.frame_count},\"bytes\":${reel.payload.len()},\"sha256\":\"${reel.payload_sha256}\",\"evidence_id\":\"${reel.evidence_id}\"}")
                                 },
                                 .Err(_) => mcp.Tool.Result.error("canvas_export_reel failed"),
                             }

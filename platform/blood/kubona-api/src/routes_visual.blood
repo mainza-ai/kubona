@@ -117,10 +117,17 @@ pub fn register_visual_routes(mut b: http.RouterBuilder) fails { http.RouteConfl
     b.add(.Post, "/api/lua/eval", 422)?
     b.add(.Get, "/api/wasm/kubona_ui_web.wasm", 424)?
     b.add(.Get, "/api/wasm/ui-web/*file", 425)?
+    b.add(.Get, "/api/visual/telemetry", 426)?
+    b.add(.Post, "/api/visual/timeline/eval", 427)?
+    b.add(.Post, "/api/visual/documentary", 428)?
+    b.add(.Post, "/api/bio/kmeans", 429)?
+    b.add(.Post, "/api/analytics/arrow", 430)?
+    b.add(.Post, "/api/search/trie-humanize", 431)?
+    b.add(.Post, "/api/visual/qasm-compile-diff", 432)?
 }
 
 pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs {
-    ApiCtx, std.sys.Clock, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys
+    ApiCtx, std.sys.Clock, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.tasks.Tasks
 } {
     match req.route_id {
         400 => .Some(http.Response.text(200, kubona_visual.list_shaders_json()).with_content_type("application/json")),
@@ -711,6 +718,262 @@ pub fn handle_visual_route(mut req: http.Request) -> Option<http.Response> needs
             }
             let ct = if fname == "ui.wgsl" { "text/plain; charset=utf-8" } else { "application/javascript; charset=utf-8" }
             .Some(http.Response.bytes(200, move js_bytes).with_content_type(ct).with_header("cache-control", "no-cache"))
+        },
+        426 => {
+            // PROD-12: Live physical telemetry bundle for data-driven 3D WGSL shaders
+            let sid = query_param_value(req.query(), "session_id") ?? ""
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let anchor_raw = l.latest_anchor_payload_json(sid)
+            let has_anchor = anchor_raw.len() > 2
+            let adoc = if has_anchor { std.json.Value.parse(anchor_raw) catch { _ => std.json.Value.Null } } else { std.json.Value.Null }
+            let mol = json_get_str(adoc, "molecule", "H2")
+            let bond_d = json_get_f64(adoc, "bond_distance", 0.735)
+            let fci_ha = json_get_f64(adoc, "fci_exact_energy", 0.0)
+            let rhf_ha = json_get_f64(adoc, "rhf_energy", 0.0)
+            let stats_raw = l.session_domain_stats_json(sid)
+            let sdoc = std.json.Value.parse(stats_raw) catch { _ => std.json.Value.Null }
+            let qec_cnt = json_get_u64(sdoc, "qec_count", 0u64)
+            let min_ler = json_get_f64(sdoc, "min_ler", -1.0)
+            let max_tm = json_get_f64(sdoc, "max_bio_tm", -1.0)
+
+            let bb = kubona_science_accel.build_bb72_roaring_code()
+            let bb_ok = kubona_science_accel.verify_css_symplectic_orthogonality(bb)
+
+            // Read calibrated Heron ECR/T1/T2 from contracts/fidelity-devices.json
+            let cat_raw = std.sys.Fs.read_text("${ApiCtx.contracts_dir()}/fidelity-devices.json") catch { _ => "" }
+            let heron_ecr: f64 = 0.002505
+            let heron_t1: f64 = 151.11
+            let heron_t2: f64 = 103.87
+            let heron_src = "contracts/fidelity-devices.json"
+            if cat_raw.len() > 0 {
+                if (try std.json.Value.parse(cat_raw)) is .Ok(cdoc) {
+                    if (try cdoc.get("devices")) is .Ok(darr) {
+                        let di: u64 = 0
+                        while di < darr.len() {
+                            if (try darr.at(di)) is .Ok(d) {
+                                if json_get_str(d, "name", "") == "ibm-heron" {
+                                    heron_ecr = json_get_f64(d, "two_qubit_error", heron_ecr)
+                                    heron_t1 = json_get_f64(d, "t1_us", heron_t1)
+                                    heron_t2 = json_get_f64(d, "t2_us", heron_t2)
+                                    heron_src = json_get_str(d, "source", heron_src)
+                                    break
+                                }
+                            }
+                            di += 1
+                        }
+                    }
+                }
+            }
+            let ecr_norm = if heron_ecr * 100.0 > 1.0 { 1.0 } else { heron_ecr * 100.0 }
+            let ler_json = if min_ler >= 0.0 { "${min_ler}" } else { "null" }
+            let tm_json = if max_tm >= 0.0 { "${max_tm}" } else { "null" }
+            .Some(http.Response.text(200, "{\"ok\":true,\"chemistry\":{\"has_anchor\":${has_anchor},\"molecule\":\"${json_str_escape(mol)}\",\"bond_distance\":${bond_d},\"fci_exact_energy\":${fci_ha},\"rhf_energy\":${rhf_ha}},\"heron\":{\"device\":\"ibm-heron\",\"two_qubit_error\":${heron_ecr},\"ecr_scale\":${ecr_norm},\"t1_us\":${heron_t1},\"t2_us\":${heron_t2},\"source\":\"${json_str_escape(heron_src)}\"},\"bb72\":{\"n\":${bb.n},\"k\":${bb.k},\"hx_rows\":${bb.hx_rows.len()},\"hz_rows\":${bb.hz_rows.len()},\"symplectic_orthogonal_mod2\":${bb_ok},\"qec_runs\":${qec_cnt},\"min_ler\":${ler_json}},\"bioalign\":{\"max_tm_score\":${tm_json}},\"lut_presets\":[\"aces_obsidian\",\"cividis_colorblind\",\"nature_print\",\"plasma_thermal\"]}").with_content_type("application/json"))
+        },
+        427 => {
+            // PROD-16: Real backend Blood `pkg/timeline` keyframe evaluation
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let f_ix = json_get_u64(doc, "frame_ix", 0u64)
+            let total = json_get_u64(doc, "total_frames", 24u64)
+            let fps = json_get_u64(doc, "fps", 24u64).to_u32()
+            let speed = json_get_f64(doc, "speed", 1.0)
+            let sv = json_get_f64(doc, "start_val", 0.55)
+            let ev = json_get_f64(doc, "end_val", 1.45)
+            let kf = kubona_cinema.eval_timeline_keyframe(f_ix, total, fps, speed, sv, ev)
+            .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"blood-pkg-timeline\",\"frame_ix\":${kf.frame_ix},\"total_frames\":${kf.total_frames},\"fps\":${kf.fps},\"speed\":${kf.speed},\"time_ns\":${kf.time_ns},\"time_s\":${kf.time_s},\"param_value\":${kf.param_value}}").with_content_type("application/json"))
+        },
+        428 => {
+            // PROD-16/17: LUT-graded 4D Documentary container (`KBD4`: FFV1 + WAV sonification)
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let sid = json_get_str(doc, "shader_id", "orbital_density")
+            let lut = json_get_str(doc, "lut", "aces_obsidian")
+            let w_r = json_get_u64(doc, "width", 128u64).to_u32()
+            let h_r = json_get_u64(doc, "height", 96u64).to_u32()
+            let w = if w_r < 32u32 { 64u32 } else if w_r > 256u32 { 256u32 } else { w_r }
+            let h = if h_r < 32u32 { 48u32 } else if h_r > 256u32 { 256u32 } else { h_r }
+            let nf = json_get_u64(doc, "frames", 6u64)
+            let frames = if nf == 0u64 { 4u64 } else if nf > 16u64 { 16u64 } else { nf }
+            let exp = kubona_cinema.export_documentary_bundle(sid, w, h, 24u32, frames, 0.55, 1.45, lut) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "documentary_export_failed" })),
+            }
+            .Some(http.Response.bytes(200, move exp.payload)
+                .with_content_type("application/octet-stream")
+                .with_header("x-kubona-cinema-format", exp.format)
+                .with_header("x-kubona-payload-sha256", exp.payload_sha256)
+                .with_header("x-kubona-evidence-id", exp.evidence_id)
+                .with_header("x-kubona-frames", "${exp.frame_count}"))
+        },
+        429 => {
+            // PROD-18: Real multi-threaded Blood `pkg/kmeans` BioAlign structural cohort clustering
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let k_req = json_get_u64(doc, "k", 2u64)
+            let dims = json_get_u64(doc, "dims", 2u64)
+            let seed = json_get_u64(doc, "seed", 42u64)
+            let vals: Vec<f64> = []
+            let labels_in: Vec<str> = []
+            match try doc.get("points") {
+                .Ok(arr) => {
+                    let i: u64 = 0
+                    while i < arr.len() {
+                        if (try arr.at(i)) is .Ok(pt) {
+                            let lbl = json_get_str(pt, "id", "item_${i}")
+                            let tm = json_get_f64(pt, "tm_score", 0.0)
+                            let rmsd = json_get_f64(pt, "rmsd", 0.0)
+                            labels_in.push(lbl)
+                            vals.push(tm)
+                            if dims >= 2u64 { vals.push(rmsd) }
+                        }
+                        i += 1
+                    }
+                },
+                .Err(_) => (),
+            }
+            if labels_in.len() < 2 {
+                // Fall back to real SQLite bio_conjecture events if caller passed none
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+                defer l.close()
+                let cj_raw = l.list_bio_conjectures_for_session_json("")
+                if (try std.json.Value.parse(cj_raw)) is .Ok(carr) {
+                    let ci: u64 = 0
+                    while ci < carr.len() {
+                        if (try carr.at(ci)) is .Ok(item) {
+                            if (try item.get("payload")) is .Ok(p) {
+                                let nm = json_get_str(p, "title", json_get_str(p, "pair", "bio_${ci}"))
+                                let tm = json_get_f64(p, "tm_score", 0.5)
+                                let rmsd = json_get_f64(p, "rmsd", 2.0)
+                                labels_in.push(nm)
+                                vals.push(tm)
+                                vals.push(rmsd)
+                            }
+                        }
+                        ci += 1
+                    }
+                }
+            }
+            let n_pts = labels_in.len()
+            if n_pts == 0 {
+                return .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"blood-pkg-kmeans\",\"clustered\":false,\"reason\":\"no_bioalign_observations_recorded\",\"clusters\":[]}").with_content_type("application/json"))
+            }
+            let k_use = if k_req == 0u64 { 1u64 } else if k_req > n_pts { n_pts } else { k_req }
+            let d_use = if dims == 0u64 { 2u64 } else { dims }
+            let rep = kubona_science_accel.cluster_scientific_vectors_pooled(vals.view_of(), d_use, k_use, seed) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "kmeans_clustering_failed" })),
+            }
+            let cb = std.bytes.Bytes.new()
+            cb.push_str("[")
+            let pi: u64 = 0
+            while pi < n_pts && pi < rep.labels.len() {
+                if pi > 0 { cb.push_byte(',') }
+                let tm_v = vals[pi * d_use]
+                let rm_v = if d_use >= 2u64 { vals[pi * d_use + 1u64] } else { 0.0 }
+                cb.push_str("{\"id\":\"${json_str_escape(labels_in[pi])}\",\"cluster\":${rep.labels[pi]},\"tm_score\":${tm_v},\"rmsd\":${rm_v}}")
+                pi += 1
+            }
+            cb.push_str("]")
+            let cj = cb.to_str() ?? "[]"
+            .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"blood-pkg-kmeans\",\"clustered\":true,\"k\":${rep.k},\"inertia\":${rep.inertia},\"iterations\":${rep.iterations},\"clusters\":${cj}}").with_content_type("application/json"))
+        },
+        430 => {
+            // PROD-22: Real Apache Arrow IPC File export (`pkg/arrow`, ARROW1 magic, Schema-36/37 NULL LER)
+            let raw = raw_body_or_empty_obj(req)
+            let rows: Vec<kubona_analytics.QecExportRow> = []
+            if (try std.json.Value.parse(raw)) is .Ok(doc) {
+                if (try doc.get("rows")) is .Ok(arr) {
+                    let i: u64 = 0
+                    while i < arr.len() {
+                        if (try arr.at(i)) is .Ok(it) {
+                            let rid = json_get_str(it, "run_id", "run_${i}")
+                            let cname = json_get_str(it, "code_name", "qec")
+                            let shots = json_get_u64(it, "shots", 0u64)
+                            let (has_ler, ler): (bool, f64) = match try it.get("ler") {
+                                .Ok(v) => match v.as_f64() { .Some(f) => (true, f), .None => (false, 0.0f64) },
+                                .Err(_) => (false, 0.0f64),
+                            }
+                            rows.push(kubona_analytics.QecExportRow { run_id: rid, code_name: cname, kind: "qec_run", shots: shots.to_i64(), has_ler, logical_error_rate: ler })
+                        }
+                        i += 1
+                    }
+                }
+            }
+            if rows.len() == 0 {
+                let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+                defer l.close()
+                let qj = l.list_qec_runs_json(64)
+                if (try std.json.Value.parse(qj)) is .Ok(qarr) {
+                    let qi: u64 = 0
+                    while qi < qarr.len() {
+                        if (try qarr.at(qi)) is .Ok(it) {
+                            let rid = json_get_str(it, "run_id", "run_${qi}")
+                            let cname = json_get_str(it, "code_name", "qec")
+                            let shots = json_get_u64(it, "shots", 0u64)
+                            let (has_ler, ler): (bool, f64) = match try it.get("logical_error_rate") {
+                                .Ok(v) => match v.as_f64() { .Some(f) => (true, f), .None => (false, 0.0f64) },
+                                .Err(_) => (false, 0.0f64),
+                            }
+                            rows.push(kubona_analytics.QecExportRow { run_id: rid, code_name: cname, kind: "qec_run", shots: shots.to_i64(), has_ler, logical_error_rate: ler })
+                        }
+                        qi += 1
+                    }
+                }
+            }
+            let wire = kubona_analytics.export_qec_runs_arrow_ipc(rows.view_of()) catch {
+                _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "arrow_ipc_export_failed" })),
+            }
+            let sha = std.enc.hex_str(std.crypto.sha256(wire.view_of()))
+            .Some(http.Response.bytes(200, move wire)
+                .with_content_type("application/vnd.apache.arrow.file")
+                .with_header("x-kubona-arrow-rows", "${rows.len()}")
+                .with_header("x-kubona-arrow-sha256", sha))
+        },
+        431 => {
+            // PROD-21: Real Blood `pkg/trie` RadixMap + `pkg/humanize` summary over live SQLite ledger
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let q = json_get_str(doc, "query", "")
+            let keys: Vec<str> = []
+            if (try doc.get("keys")) is .Ok(karr) {
+                let ki: u64 = 0
+                while ki < karr.len() {
+                    if (try karr.at(ki)) is .Ok(v) {
+                        if v.as_str() is .Some(s) { keys.push(s) }
+                    }
+                    ki += 1
+                }
+            }
+            if keys.len() == 0 {
+                keys.push("arena"); keys.push("chemistry"); keys.push("bio"); keys.push("qec"); keys.push("circuits"); keys.push("manuscripts"); keys.push("proofs")
+            }
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            let ev_n = l.count_table_rows("ledger_events")
+            let stats_raw = l.session_domain_stats_json("")
+            let sdoc = std.json.Value.parse(stats_raw) catch { _ => std.json.Value.Null }
+            let min_ler = json_get_f64(sdoc, "min_ler", -1.0)
+            let qec_cnt = json_get_u64(sdoc, "qec_count", 0u64)
+            let out_j = kubona_analytics.trie_humanize_summary_json(q, keys.view_of(), ev_n, qec_cnt * 1000u64, if min_ler >= 0.0 { min_ler } else { 0.0 }, min_ler >= 0.0)
+            .Some(http.Response.text(200, out_j).with_content_type("application/json"))
+        },
+        432 => {
+            // PROD-19: Live QASM -> Native QIR BaseProfile Compiler + Myers Diff + Syntax AST Metrics
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let qasm = json_get_str(doc, "qasm", "OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[4];\nh q[0];\ncx q[0],q[1];\nrz(0.785398) q[1];\ncx q[1],q[2];\nt q[2];\n")
+            let circuit = kubona_qir_core.parse(qasm) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "qasm_parse_failed" })),
+            }
+            let native = kubona_qir_core.transpile_to_native(circuit) catch {
+                _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "qir_transpile_failed" })),
+            }
+            let ir = kubona_qir_core.emit_llvm_ir(native, true) catch {
+                _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "qir_emit_failed" })),
+            }
+            let metrics = kubona_qir_core.analyze_circuit(native)
+            let ast = kubona_analytics.lint_scientific_code("qasm", qasm)
+            let diff_j = kubona_analytics.compute_text_diff_json(qasm, ir)
+            .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"kubona-qir-core+blood-diff\",\"num_qubits\":${native.num_qubits},\"gate_depth\":${metrics.gate_depth},\"total_gates\":${metrics.total_gates},\"instruction_count\":${metrics.instruction_count},\"ast_tokens\":${ast.token_spans},\"ast_lines\":${ast.lines},\"source_qasm\":\"${json_str_escape(qasm)}\",\"compiled_qir\":\"${json_str_escape(ir)}\",\"diff\":${diff_j}}").with_content_type("application/json"))
         },
         _ => .None,
     }

@@ -72,6 +72,16 @@ pub fn cluster_scientific_vectors(
     }
 }
 
+/// Wrapper for HTTP route invocation of pure-Blood `pkg/kmeans` (`PROD-18`).
+pub fn cluster_scientific_vectors_pooled(
+    values: [f64],
+    dims: u64,
+    k: u64,
+    seed: u64,
+) -> FoldClusterReport needs { std.tasks.Tasks } fails { AccelError } {
+    cluster_scientific_vectors(values, dims, k, seed)?
+}
+
 /// Pure-Blood `pkg/blas` (Level 1 + Level 2) Rayleigh-Ritz subspace energy expectation:
 ///   E(v) = (v^T H v) / (v^T v)
 /// used for deterministic SQD / QSE / Krylov subspace eigenvalue checks without floating-point FFI drift.

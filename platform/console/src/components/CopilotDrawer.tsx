@@ -121,6 +121,7 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
   const [editDraft, setEditDraft] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [carryMode, setCarryMode] = useState<'stream' | 'flow' | 'disclosure'>('stream');
   const [searchIndex, setSearchIndex] = useState(0);
   const [pendingToolApprovals, setPendingToolApprovals] = useState<ToolApproval[]>([]);
   const [approvalBusyId, setApprovalBusyId] = useState<string | null>(null);
@@ -532,19 +533,42 @@ export const CopilotDrawer = React.forwardRef<CopilotHandle, CopilotDrawerProps>
       </div>
 
       {/* Active Scientific Focus Ribbon */}
-      <div className="mx-5 mt-3 px-3 py-2 rounded-row bg-surface border border-border flex flex-wrap items-center justify-between gap-2 text-[12px] font-code shrink-0 min-w-0">
-        <div className="flex items-center gap-2 text-label-secondary min-w-0 flex-1">
-          <span className="text-accent-ink font-bold shrink-0">TARGET:</span>
-          <span className="min-w-0 break-words" title={targetDisplayName}>{targetDisplayName}</span>
+      <div className="mx-5 mt-3 px-3 py-2 rounded-row bg-surface border border-border flex flex-col gap-1.5 text-[12px] font-code shrink-0 min-w-0">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 text-label-secondary min-w-0 flex-1">
+            <span className="text-accent-ink font-bold shrink-0">TARGET:</span>
+            <span className="min-w-0 truncate" title={targetDisplayName}>{targetDisplayName}</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              className="w-1.5 h-1.5 rounded-capsule"
+              style={{ background: isChemicalAccuracyMet ? 'var(--color-success)' : 'var(--color-warning)' }}
+            />
+            <span className={isChemicalAccuracyMet ? 'text-success' : 'text-warning'}>
+              Δ = {discrepancy != null ? `${discrepancy.toFixed(2)} mHa` : 'UNVERIFIED'}
+            </span>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span
-            className="w-1.5 h-1.5 rounded-capsule"
-            style={{ background: isChemicalAccuracyMet ? 'var(--color-success)' : 'var(--color-warning)' }}
-          />
-          <span className={isChemicalAccuracyMet ? 'text-success' : 'text-warning'}>
-            Δ = {discrepancy != null ? `${discrepancy.toFixed(2)} mHa` : 'UNVERIFIED'}
-          </span>
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50">
+          <span className="text-micro text-muted">Carry AI:</span>
+          <div
+            className="inline-flex items-center gap-0.5 rounded-chip border border-border bg-field p-0.5"
+            role="group"
+            aria-label="Carry AI disclosure mode"
+            data-testid="carry-ai-mode-pill"
+          >
+            {(['stream', 'flow', 'disclosure'] as const).map((m) => (
+              <Button
+                key={m}
+                size="compact"
+                variant={carryMode === m ? 'primary' : 'ghost'}
+                onClick={() => setCarryMode(m)}
+                className="px-1.5 py-0 text-micro capitalize"
+              >
+                {m}
+              </Button>
+            ))}
+          </div>
         </div>
       </div>
 

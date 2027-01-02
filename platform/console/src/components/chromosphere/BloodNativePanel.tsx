@@ -34,6 +34,8 @@ interface UiWebFrame {
 interface UiWebSurface {
   dead: boolean;
   step: (nowMs: number, kind?: number, mods?: number, a?: number, b?: number) => UiWebFrame;
+  pushTelemetry?: (events: number, qecRuns: number, deltaMha: number, fciHa: number, tmScore: number) => boolean;
+  readGuardsMask?: () => number;
   close: () => void;
 }
 
@@ -228,6 +230,21 @@ export default function BloodNativePanel({ height = 248, onScaleSelect }: BloodN
         };
 
         stepTriggerRef.current = (kind, mods, a, b) => paintStep(kind, mods, a, b);
+        // PROD-23: Push live SQLite ledger & scientific telemetry into Blood Wasm HUD v2
+        void Promise.all([
+          fetch(`${base}/api/integrity`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          fetch(`${base}/api/visual/telemetry`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        ]).then(([ig, vt]) => {
+          if (cancelled || !surface || surface.dead) return;
+          const evs = Number(ig?.event_count ?? 0);
+          const qecs = Number(vt?.bb72?.qec_runs ?? 0);
+          const fci = Number(vt?.chemistry?.fci_exact_energy ?? 0);
+          const rhf = Number(vt?.chemistry?.rhf_energy ?? 0);
+          const dmha = fci !== 0 && rhf !== 0 ? Math.abs(rhf - fci) * 1000 : 0;
+          const tm = Number(vt?.bioalign?.max_tm_score ?? 0);
+          surface.pushTelemetry?.(evs, qecs, dmha, fci, tm);
+          paintStep(evCodesRef.current.tick, 0, 0, 0);
+        });
         // AUDIT2-01 FIX: Blood `EV_RESIZE` uses 1/16 px fixed-point (width * 16, height * 16)!
         paintStep(evCodesRef.current.resize, 0, Math.round(width * 16), Math.round(height * 16));
         setState('active');

@@ -13,6 +13,31 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
   const [sqlBusy, setSqlBusy] = useState(false);
   const [sqlRows, setSqlRows] = useState<Array<Record<string, unknown>> | null>(null);
   const [sqlError, setSqlError] = useState<string | null>(null);
+  const [offlineInfo, setOfflineInfo] = useState<{
+    fileName: string;
+    bytes: number;
+    validSqlite: boolean;
+    pageSize: number;
+    tablesFound: string[];
+  } | null>(null);
+
+  const inspectOfflineDbFile = async (file: File) => {
+    const buf = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+    const magic = new TextDecoder('ascii').decode(buf.slice(0, 16));
+    const validSqlite = magic.startsWith('SQLite format 3');
+    const rawPg = buf.length >= 18 ? (buf[16] << 8) | buf[17] : 0;
+    const pageSize = rawPg === 1 ? 65536 : rawPg;
+    const textChunk = new TextDecoder('latin1').decode(buf);
+    const knownTables = ['ledger_events', 'qec_runs', 'manuscripts', 'lab_claims', 'sessions', 'transparency_checkpoints'];
+    const tablesFound = knownTables.filter((t) => textChunk.includes(t));
+    setOfflineInfo({
+      fileName: file.name,
+      bytes: file.size,
+      validSqlite,
+      pageSize,
+      tablesFound,
+    });
+  };
 
   const run = async () => {
     setBusy(true);
@@ -112,6 +137,32 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
             )}
           </div>
         )}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border/60" data-testid="offline-sqlite-inspector">
+          <div className="flex items-center gap-2">
+            <span className="text-caption font-mono text-muted">Offline .kubona.db SQLite header check:</span>
+            <Button
+              size="compact"
+              variant="secondary"
+              onClick={() => {
+                const picker = document.createElement('input');
+                picker.type = 'file';
+                picker.accept = '.db,.sqlite,.sqlite3';
+                picker.onchange = () => {
+                  const f = picker.files?.[0];
+                  if (f) void inspectOfflineDbFile(f);
+                };
+                picker.click();
+              }}
+            >
+              Inspect local .kubona.db
+            </Button>
+          </div>
+          {offlineInfo && (
+            <span className="font-mono text-caption text-accent-ink">
+              {offlineInfo.fileName} ({offlineInfo.bytes} B · {offlineInfo.validSqlite ? `SQLite3 pg=${offlineInfo.pageSize}` : 'invalid header'} · tables: {offlineInfo.tablesFound.join(', ') || 'none'})
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

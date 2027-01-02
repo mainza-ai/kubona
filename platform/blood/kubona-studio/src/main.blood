@@ -71,6 +71,11 @@ pub struct StudioState {
     pub live_events: u64 = 0,
     pub live_jobs: u64 = 0,
     pub live_schema: u64 = 37,
+    pub live_fci_ha: f32 = 0.0,
+    pub live_rhf_ha: f32 = 0.0,
+    pub live_qec_runs: u64 = 0,
+    pub live_ecr_pct: f32 = 0.25,
+    pub live_bb72_ortho: bool = true,
 }
 
 fn shader_index_of(id: str) -> u64 {
@@ -100,6 +105,13 @@ fn json_u64(doc: std.json.Value, key: str, fallback: u64) -> u64 {
     }
 }
 
+fn json_f64(doc: std.json.Value, key: str, fallback: f64) -> f64 {
+    match try doc.get(key) {
+        .Ok(v) => v.as_f64() ?? fallback,
+        .Err(_) => fallback,
+    }
+}
+
 pub fn attach_live_telemetry(mut s: StudioState, base_url: str) needs { http.Client } {
     if base_url.len() == 0u64 { return }
     if http_get_json("${base_url}/api/health") is .Some(h) {
@@ -114,10 +126,22 @@ pub fn attach_live_telemetry(mut s: StudioState, base_url: str) needs { http.Cli
     if http_get_json("${base_url}/api/jobs") is .Some(jb) {
         s.live_jobs = json_u64(jb, "total", 0u64)
     }
+    if http_get_json("${base_url}/api/visual/telemetry") is .Some(vt) {
+        if (try vt.get("chemistry")) is .Ok(ch) {
+            s.live_fci_ha = json_f64(ch, "fci_exact_energy", 0.0).to_f32()
+            s.live_rhf_ha = json_f64(ch, "rhf_energy", 0.0).to_f32()
+        }
+        if (try vt.get("heron")) is .Ok(hr) {
+            s.live_ecr_pct = (json_f64(hr, "two_qubit_error", 0.0025) * 100.0).to_f32()
+        }
+        if (try vt.get("bb72")) is .Ok(bb) {
+            s.live_qec_runs = json_u64(bb, "qec_runs", 0u64)
+        }
+    }
 }
 
-/// Zero-alloc GPU vector paint rendering live VQE convergence, FCI anchor & animated telemetry pulse.
-fn paint_telemetry_canvas(mut c: ui.canvas.Ctx, epistemic_ix: u64) {
+/// Zero-alloc GPU vector paint rendering live VQE convergence, FCI anchor & animated telemetry pulse (`PROD-24`).
+fn paint_telemetry_canvas(mut c: ui.canvas.Ctx, epistemic_ix: u64, live_fci: f32, live_rhf: f32) {
     let x0: f32 = 16.0
     let x1: f32 = 424.0
     let y0: f32 = 16.0
@@ -161,20 +185,30 @@ fn paint_telemetry_canvas(mut c: ui.canvas.Ctx, epistemic_ix: u64) {
     c.line(ui.canvas.Pt.new(x0, fci_y), ui.canvas.Pt.new(x1, fci_y), fci_st)
     c.line(ui.canvas.Pt.new(x0, fci_y - (y1 - y0) * 0.08), ui.canvas.Pt.new(x1, fci_y - (y1 - y0) * 0.08), warn_st)
 
-    let ys: [f32; 7] = [0.85, 0.64, 0.46, 0.33, 0.26, 0.23, 0.22]
+    let corr_span: f32 = if live_fci != 0.0 && live_rhf != 0.0 {
+        let d = (live_rhf - live_fci) * 1000.0
+        let ad = if d < 0.0 { -d } else { d }
+        if ad > 50.0 { 0.88 } else if ad < 1.0 { 0.42 } else { 0.42 + (ad / 50.0) * 0.46 }
+    } else {
+        0.85
+    }
     let span_x = x1 - x0 - 60.0
     let span_y = y1 - y0
     let i: u64 = 0
     while i < 6u64 {
-        let px0 = x0 + (i.to_f32() / 6.0) * span_x
-        let py0 = y1 - ys[i] * span_y
-        let px1 = x0 + ((i + 1u64).to_f32() / 6.0) * span_x
-        let py1 = y1 - ys[i + 1u64] * span_y
+        let t0 = i.to_f32() / 6.0
+        let t1 = (i + 1u64).to_f32() / 6.0
+        let yv0 = 0.22 + (corr_span - 0.22) * (1.0 - t0) * (1.0 - t0)
+        let yv1 = 0.22 + (corr_span - 0.22) * (1.0 - t1) * (1.0 - t1)
+        let px0 = x0 + t0 * span_x
+        let py0 = y1 - yv0 * span_y
+        let px1 = x0 + t1 * span_x
+        let py1 = y1 - yv1 * span_y
         c.line(ui.canvas.Pt.new(px0, py0), ui.canvas.Pt.new(px1, py1), vqe_st)
         i += 1u64
     }
     c.quad_bezier(
-        ui.canvas.Pt.new(x0, y1 - 0.85 * span_y),
+        ui.canvas.Pt.new(x0, y1 - corr_span * span_y),
         ui.canvas.Pt.new(x0 + span_x * 0.35, y1 - 0.25 * span_y),
         ui.canvas.Pt.new(x0 + span_x, fci_y),
         pulse_st
@@ -231,6 +265,13 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
     let species_lbl = SPECIES_LABELS[s.species_ix]
     let ep_lbl = EPISTEMIC_LABELS[s.epistemic_ix]
     let ep_ix = s.epistemic_ix
+    let fci_v = s.live_fci_ha
+    let rhf_v = s.live_rhf_ha
+    let fci_hdr = if s.live_fci_ha != 0.0 {
+        "Live PySCF FCI Anchor (${s.live_fci_ha} Ha) · Heron ECR ${s.live_ecr_pct}% · ${s.live_qec_runs} QEC"
+    } else {
+        "Live VQE Convergence & PySCF Anchor (awaiting --url telemetry)"
+    }
     let conn_lbl = if s.live_connected {
         "LIVE schema=${s.live_schema} · ${s.live_events} events · ${s.live_jobs} jobs"
     } else {
@@ -239,7 +280,7 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
 
     v.col("root", ui.Box { h: .Fill, gap: 14.0, style: root }) { mut v =>
         v.row("header", ui.Box { align: .Center }) { mut v =>
-            v.text("title", "Kubona Chromosphere Native Observatory v3", title)
+            v.text("title", "Kubona Chromosphere Native Observatory v4", title)
             v.space()
             v.row("badge_pill", ui.Box { align: .Center, style: pill }) { mut v =>
                 v.text("badge", conn_lbl, muted)
@@ -269,10 +310,10 @@ pub fn draw(s: StudioState, mut v: ui.View<Msg>) {
             // Right column: Live Vector Telemetry Canvas + Epistemic Refraction + Proof/Audio Actions
             v.col("telemetry_pane", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
                 v.col("canvas_card", ui.Box { style: card, gap: 8.0 }) { mut v =>
-                    v.text("cv_hdr", "Live VQE Convergence & FCI Anchor (-1.1373 Ha)", sub)
+                    v.text("cv_hdr", fci_hdr, sub)
                     v.text("cv_sub", "${active_lbl} · ${ep_lbl}", muted)
                     v.canvas("vqe_plot", ui.Size { w: 440.0, h: 180.0 }) { mut c, _ =>
-                        paint_telemetry_canvas(mut c, ep_ix)
+                        paint_telemetry_canvas(mut c, ep_ix, fci_v, rhf_v)
                     }
                 }
                 v.col("guards_card", ui.Box { style: card, gap: 6.0 }) { mut v =>

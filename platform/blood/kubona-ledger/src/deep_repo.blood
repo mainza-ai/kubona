@@ -421,3 +421,173 @@ pub fn Ledger.readonly_audit_table_json(l: Ledger, table_name: str, limit: u64) 
     let res = l.db.query_text(sql) catch { _ => "[]" }
     .Some(res)
 }
+
+// ---------------------------------------------------------------------------
+// PROD-01 / PROD-02 / PROD-07: Real SQLite Clock, Lookups, Leases & Revisions
+// (Zero hardcoded timestamps, zero arithmetic duration, zero fake ok:true stubs)
+// ---------------------------------------------------------------------------
+
+/// Real UTC ISO-8601 timestamp straight from SQLite `strftime('%Y-%m-%dT%H:%M:%SZ','now')`.
+pub fn Ledger.utc_now_iso(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let s = l.db.query_text("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now');") catch { _ => "" }
+    if s.len() > 0 { s } else { "1970-01-01T00:00:00Z" }
+}
+
+/// Real measured session wall-clock elapsed seconds between first and last ledger event (0.0 if <2 events).
+pub fn Ledger.session_elapsed_seconds(l: Ledger, session_id: str) -> f64 needs { kubona_sqlite.SqlSys } {
+    let sid_e = sql_escape(session_id)
+    let where_c = if sid_e.len() > 0 { "WHERE session_id='${sid_e}'" } else { "" }
+    let s = l.db.query_text("SELECT COALESCE(ROUND((julianday(MAX(timestamp)) - julianday(MIN(timestamp))) * 86400.0, 3), 0.0) FROM ledger_events ${where_c};") catch { _ => "0.0" }
+    parse_f64_basic(s)
+}
+
+fn parse_f64_basic(s: str) -> f64 {
+    let b: [u8] = s.trim()
+    if b.len() == 0 { return 0.0 }
+    let neg = false
+    let i: u64 = 0
+    if b[0] == '-' { neg = true; i = 1 }
+    let int_p: f64 = 0.0
+    let frac_p: f64 = 0.0
+    let frac_d: f64 = 1.0
+    let in_frac = false
+    while i < b.len() {
+        let c = b[i]
+        if c == '.' && !in_frac {
+            in_frac = true
+        } else if c >= '0' && c <= '9' {
+            let d = (c - '0').to_f64()
+            if in_frac {
+                frac_d = frac_d * 10.0
+                frac_p = frac_p + d / frac_d
+            } else {
+                int_p = int_p * 10.0 + d
+            }
+        } else {
+            break
+        }
+        i += 1
+    }
+    let val = int_p + frac_p
+    if neg { -val } else { val }
+}
+
+pub fn Ledger.get_job_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let out = l.db.query_text("SELECT json_object('id', id, 'session_id', COALESCE(session_id,''), 'tenant_id', reserved_tenant, 'job_type', COALESCE(job_type,''), 'status', COALESCE(status,''), 'params_json', COALESCE(params_json,'{}'), 'result_json', COALESCE(result_json, '{}'), 'created_at', COALESCE(created_at,''), 'completed_at', COALESCE(completed_at,'')) FROM jobs WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.get_loop_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let out = l.db.query_text("SELECT json_object('id', id, 'session_id', COALESCE(session_id,''), 'status', COALESCE(status,''), 'step_count', COALESCE(step_count,0), 'max_steps', COALESCE(max_steps,0), 'diverged', CASE WHEN diverged != 0 THEN json('true') ELSE json('false') END, 'created_at', COALESCE(created_at,''), 'updated_at', COALESCE(updated_at,'')) FROM loops WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.get_task_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return .None }
+    let out = l.db.query_text("SELECT json_object('id', id, 'session_id', session_id, 'title', title, 'status', status, 'source_domain', source_domain, 'source_id', source_id, 'created_at', created_at, 'updated_at', updated_at) FROM tasks WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.get_proposal_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return .None }
+    let out = l.db.query_text("SELECT json_object('id', id, 'session_id', session_id, 'message_id', message_id, 'digest', digest, 'body', CASE WHEN json_valid(body_json) THEN json(body_json) ELSE json('{}') END, 'status', status, 'launched_job_id', launched_job_id, 'created_at', created_at, 'updated_at', updated_at) FROM proposals WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.get_run_allowance_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return .None }
+    let out = l.db.query_text("SELECT json_object('id', id, 'tenant_id', tenant_id, 'session_id', session_id, 'campaign_id', campaign_id, 'status', status, 'remaining_micro_usd', remaining_micro_usd, 'max_total_micro_usd', max_total_micro_usd, 'jobs_used', jobs_used, 'max_jobs', max_jobs, 'shots_cap', shots_cap, 'expires_at', expires_at) FROM run_allowances WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.get_custom_agent_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_extended_schema() catch { _ => return .None }
+    let out = l.db.query_text("SELECT json_object('id', id, 'name', name, 'role', role, 'config', CASE WHEN json_valid(config_json) THEN json(config_json) ELSE json('{}') END, 'created_at', created_at) FROM custom_agents WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.get_qec_claim_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_science_schema() catch { _ => return .None }
+    let out = l.db.query_text("SELECT json_object('id', id, 'session_id', session_id, 'tenant_id', tenant_id, 'code_name', code_name, 'status', status, 'claim', CASE WHEN json_valid(claim_json) THEN json(claim_json) ELSE json('{}') END, 'created_at', created_at) FROM qec_claims WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.get_qec_dispute_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_science_schema() catch { _ => return .None }
+    let out = l.db.query_text("SELECT json_object('id', id, 'claim_id', claim_id, 'reason', reason, 'status', status, 'created_at', created_at) FROM qec_disputes WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.get_codesign_run_json(l: Ledger, id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_science_schema() catch { _ => return .None }
+    let out = l.db.query_text("SELECT json_object('id', id, 'session_id', session_id, 'operation', operation, 'verified', CASE WHEN verified != 0 THEN json('true') ELSE json('false') END, 'result', CASE WHEN json_valid(result_json) THEN json(result_json) ELSE json('{}') END, 'created_at', created_at) FROM codesign_runs WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if out.len() > 0 { .Some(out) } else { .None }
+}
+
+pub fn Ledger.lease_next_task_json(l: Ledger, worker_id: str) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => return .None }
+    let tid = l.db.query_text("SELECT id FROM tasks WHERE status='open' OR status='queued' ORDER BY created_at ASC LIMIT 1;") catch { _ => "" }
+    if tid.len() == 0 { return .None }
+    let _ = l.db.exec("UPDATE tasks SET status='leased', updated_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(tid)}' AND (status='open' OR status='queued');") catch { _ => return .None }
+    let _ = l.set_kv("task_lease_${tid}", "{\"task_id\":\"${sql_escape(tid)}\",\"worker_id\":\"${sql_escape(worker_id)}\",\"leased_at\":\"${l.utc_now_iso()}\"}") catch { _ => () }
+    l.get_task_json(tid)
+}
+
+pub fn Ledger.list_open_obligations_json(l: Ledger) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.db.exec("CREATE TABLE IF NOT EXISTS obligations (id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT 'default', kind TEXT NOT NULL, summary TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, closed_at TEXT NOT NULL DEFAULT '');") catch { _ => return "[]" }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'kind', kind, 'summary', summary, 'status', status, 'created_at', created_at)), '[]') FROM (SELECT * FROM obligations WHERE status='open' ORDER BY created_at DESC LIMIT 100);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.close_obligation(l: Ledger, id: str) -> bool needs { kubona_sqlite.SqlSys } {
+    let _ = l.db.exec("CREATE TABLE IF NOT EXISTS obligations (id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT 'default', kind TEXT NOT NULL, summary TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL, closed_at TEXT NOT NULL DEFAULT '');") catch { _ => return false }
+    let exists = l.db.query_text("SELECT id FROM obligations WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
+    if exists.len() == 0 { return false }
+    let _ = l.db.exec("UPDATE obligations SET status='closed', closed_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id='${sql_escape(id)}';") catch { _ => return false }
+    true
+}
+
+pub fn Ledger.count_table_safe(l: Ledger, table_name: str) -> u64 needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_governance_schema() catch { _ => () }
+    let _ = l.ensure_science_schema() catch { _ => () }
+    let _ = l.ensure_deep_schema() catch { _ => () }
+    l.count_table_rows(table_name)
+}
+
+pub fn Ledger.list_chat_feedback_json(l: Ledger, limit: u64) -> str needs { kubona_sqlite.SqlSys } {
+    let lim = if limit == 0 || limit > 100 { 50u64 } else { limit }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'timestamp', timestamp, 'payload', CASE WHEN json_valid(payload) THEN json(payload) ELSE json('{}') END)), '[]') FROM (SELECT id, timestamp, payload FROM ledger_events WHERE event_type='chat_feedback' ORDER BY id DESC LIMIT ${lim});"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.list_bio_conjectures_for_session_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let where_c = if session_id.len() > 0 {
+        "WHERE session_id='${sql_escape(session_id)}' AND event_type='bio_conjecture'"
+    } else {
+        "WHERE event_type='bio_conjecture'"
+    }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'timestamp', timestamp, 'payload', CASE WHEN json_valid(payload) THEN json(payload) ELSE json('{}') END)), '[]') FROM (SELECT id, timestamp, payload FROM ledger_events ${where_c} ORDER BY id DESC LIMIT 20);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.save_manuscript_revision(l: Ledger, manuscript_id: str, tag: str, latex_body: str) needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return }
+    let cur = l.get_kv("ms_rev_latest_${manuscript_id}", "")
+    if cur.len() > 0 {
+        let _ = l.set_kv("ms_rev_prev_${manuscript_id}", cur) catch { _ => () }
+    }
+    let _ = l.set_kv("ms_rev_latest_${manuscript_id}", latex_body) catch { _ => () }
+    let _ = l.set_kv("ms_rev_tag_${manuscript_id}", tag) catch { _ => () }
+}
+
+pub fn Ledger.get_manuscript_revision_pair(l: Ledger, manuscript_id: str) -> (str, str) needs { kubona_sqlite.SqlSys } {
+    let prev = l.get_kv("ms_rev_prev_${manuscript_id}", "")
+    let latest = l.get_kv("ms_rev_latest_${manuscript_id}", "")
+    (prev, latest)
+}
+
+pub fn Ledger.list_session_citable_results_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let sid_e = sql_escape(session_id)
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', 'ev_' || substr(entry_hash, 1, 12), 'event_id', id, 'session_id', session_id, 'kind', event_type, 'evidence_id', 'ev_' || substr(entry_hash, 1, 16), 'entry_hash', entry_hash, 'timestamp', timestamp, 'claimable', CASE WHEN event_type IN ('classical_anchor','chemistry_anchor','qec_run','job_settled') THEN json('true') ELSE json('false') END, 'payload', CASE WHEN json_valid(payload) THEN json(payload) ELSE json('{}') END)), '[]') FROM (SELECT id, session_id, event_type, entry_hash, timestamp, payload FROM ledger_events WHERE (session_id='${sid_e}' OR '${sid_e}'='') AND event_type IN ('classical_anchor','chemistry_anchor','vqe_result','job_settled','bio_conjecture','claim_minted') ORDER BY id DESC LIMIT 25);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}

@@ -55,6 +55,7 @@ export function PublicationPreview({ sessionId, detail, onUpdated }: Publication
   const [figureErrors, setFigureErrors] = useState<Record<string, string>>({});
   const [figuresLoading, setFiguresLoading] = useState(false);
   const [expandedFigure, setExpandedFigure] = useState<string | null>(null);
+  const [revPair, setRevPair] = useState<{ hasPrevious: boolean; previous: string; current: string; tag: string } | null>(null);
 
   // Track latest Blob URLs in refs so unmount cleanup revokes current URLs
   // rather than a stale initial closure.
@@ -80,6 +81,29 @@ export function PublicationPreview({ sessionId, detail, onUpdated }: Publication
     }, 0);
     return () => clearTimeout(timer);
   }, [manuscript.id, manuscript.build_hash]);
+
+  // Load real persisted manuscript revision pair when user opens Blood Diff (`PROD-10`)
+  useEffect(() => {
+    if (tab !== 'diff') return;
+    let cancelled = false;
+    void fetch(`/api/sessions/${encodeURIComponent(sessionId)}/manuscripts/${encodeURIComponent(manuscript.id)}/revisions`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { has_previous?: boolean; previous_latex?: string; current_latex?: string; tag?: string } | null) => {
+        if (cancelled || !data) return;
+        setRevPair({
+          hasPrevious: Boolean(data.has_previous),
+          previous: data.previous_latex ?? '',
+          current: data.current_latex ?? '',
+          tag: data.tag ?? 'latest',
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setRevPair(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, sessionId, manuscript.id, manuscript.build_hash]);
 
   // Load companion paper.html automatically ONLY when the built artifact exists
   useEffect(() => {
@@ -514,13 +538,22 @@ export function PublicationPreview({ sessionId, detail, onUpdated }: Publication
         )}
         {tab === 'diff' && (
           <React.Suspense fallback={<p className="text-caption text-muted">Loading Blood LCS diff…</p>}>
-            <LazyBloodDiffViewer
-              title="Manuscript LaTeX Revision Diff"
-              baselineLabel="Draft Outline"
-              candidateLabel={`Build ${(manuscript.build_hash || 'current').slice(0, 8)}`}
-              baselineText={`% ${manuscript.title}\n\\section{Abstract}\nPending verified anchor.\n\\section{Results}\nAwaiting settled ledger rows.`}
-              candidateText={manuscript.sections.map((s) => `\\section{${s.title}}\n${s.latex}`).join('\n\n') || manuscript.title}
-            />
+            {revPair?.hasPrevious ? (
+              <LazyBloodDiffViewer
+                title="Manuscript Revision Diff (Persisted Ledger History)"
+                baselineLabel="Previous Revision"
+                candidateLabel={revPair.tag || `Build ${(manuscript.build_hash || 'current').slice(0, 8)}`}
+                baselineText={revPair.previous}
+                candidateText={revPair.current || manuscript.sections.map((s) => `\\section{${s.title}}\n${s.latex}`).join('\n\n')}
+              />
+            ) : (
+              <div className="rounded-control border border-border bg-page p-4 space-y-2">
+                <p className="text-label font-medium text-text">Single persisted revision on record</p>
+                <p className="text-caption text-muted">
+                  Edit a draft section or trigger a new Build PDF after new ledger evidence settles to compute a live Myers diff between real persisted revisions.
+                </p>
+              </div>
+            )}
           </React.Suspense>
         )}
       </div>

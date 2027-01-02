@@ -172,4 +172,39 @@ describe('QecDiscoveryStudio in a real browser', () => {
     await screen.getByRole('button', { name: /Prepare QEC binding/ }).click();
     await expect.poll(() => screen.container.textContent).toContain('qec preflight refused');
   });
+
+  it('exports QEC ledger tables as Parquet (PAR1) and Apache Arrow IPC and surfaces errors', async () => {
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:qec');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    let parquetCalls = 0;
+    let arrowCalls = 0;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/analytics/parquet')) {
+        parquetCalls += 1;
+        if (parquetCalls === 1) {
+          return new Response(new Uint8Array([0x50, 0x41, 0x52, 0x31]), { status: 200 });
+        }
+        return new Response('err', { status: 503 });
+      }
+      if (url.includes('/api/analytics/arrow')) {
+        arrowCalls += 1;
+        if (arrowCalls === 1) {
+          return new Response(new Uint8Array([0x41, 0x52, 0x52, 0x4f, 0x57, 0x31]), { status: 200 });
+        }
+        return new Response('err', { status: 500 });
+      }
+      return new Response(JSON.stringify({ ok: true, runs: [], claims: [], disputes: [], entries: [] }), { status: 200 });
+    });
+
+    const screen = await render(<QecDiscoveryStudio sessionId="sess-qec" jobs={[]} />);
+    await screen.getByRole('button', { name: /Export Parquet/ }).click();
+    await screen.getByRole('button', { name: /Export Parquet/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Parquet export refused (HTTP 503)');
+
+    await screen.getByRole('button', { name: /Export Arrow IPC/ }).click();
+    await screen.getByRole('button', { name: /Export Arrow IPC/ }).click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('Arrow IPC export refused (HTTP 500)');
+  });
 });

@@ -39,8 +39,11 @@ struct FlightState {
     tab: Tab,
     pqc_ok: bool,
     pqc_checks: u64,
+    fuzzy_ix: u64,
     telemetry: LiveTelemetry,
 }
+
+const FUZZY_PRESETS: [str; 4] = ["heron", "bb72", "orbital", "bioalign"]
 
 fn empty_telemetry(url: str) -> LiveTelemetry {
     LiveTelemetry {
@@ -175,28 +178,73 @@ fn draw(s: FlightState, mut v: tui.View<Msg>) {
                 v.text("CBOM Assets:   ${s.telemetry.cbom_assets} CycloneDX 1.7 assets | PQC 0x11EC=${s.pqc_ok}", .{})
             },
             .FuzzyDiff => {
-                let items: [str; 4] = [
+                // PROD-25: Parse and render REAL Blood pkg/fuzzy results + REAL Myers pkg/diff hunks!
+                let items: [str; 7] = [
                     "heron_cryostat_156q (OpenPBR 3D Brass)",
                     "bb72_tanner_lattice (3D Torus + Circulant)",
                     "orbital_density (Volumetric H2/N2/FeMoco)",
+                    "pes_manifold_3d (Morse PES Surface)",
+                    "epistemic_orb (Tribunal Credibility Core)",
+                    "qec_ler_terrain (Cividis NULL-Masked)",
                     "bioalign_contact (PAE Domain Map)",
                 ]
-                let fz = kubona_analytics.fuzzy_rank_items_json("heron", items, 3u64)
-                let df = kubona_analytics.compute_text_diff_json("E_RHF = -1.116999 Ha\nstatus = draft\nschema = 36", "E_FCI = -1.137306 Ha\nstatus = proved\nschema = 37")
-                v.text("Blood pkg/fuzzy (Smith-Waterman live query='heron'):", .{ bold: true })
-                v.text("  [1] heron_cryostat_156q (OpenPBR 3D Brass)    score=top  (${fz.len()} B ranked)", .{})
-                v.text("Blood pkg/diff:   engine=blood-pkg-diff-myers (${df.len()} B Myers hunks):", .{ bold: true })
-                v.text("  - E_RHF = -1.116999 Ha  |  status = draft  |  schema = 36", .{})
-                v.text("  + E_FCI = -1.137306 Ha  |  status = proved |  schema = 37", .{})
-                v.text("CLI Flags: --fuzzy <query> | --diff | --url <api_url> | --graphics=kitty|braille", .{ dim: true })
+                let fq = FUZZY_PRESETS[s.fuzzy_ix % 4u64]
+                let fz = kubona_analytics.fuzzy_rank_items_json(fq, items, 3u64)
+                v.text("Blood pkg/fuzzy (Smith-Waterman query='${fq}' · press '/' to cycle):", .{ bold: true })
+                if (try std.json.Value.parse(fz)) is .Ok(fdoc) {
+                    if (try fdoc.get("results")) is .Ok(rarr) {
+                        let ri: u64 = 0
+                        while ri < rarr.len() && ri < 3u64 {
+                            if (try rarr.at(ri)) is .Ok(hit) {
+                                let txt = json_str(hit, "text", "")
+                                let sc = json_u64(hit, "score", 0u64)
+                                v.text("  [${ri + 1}] ${txt} (score=${sc})", .{})
+                            }
+                            ri += 1
+                        }
+                    }
+                }
+                let prev_snap = "schema=36\nevents=0\njobs=0\nconnected=false"
+                let cur_snap = "schema=${s.telemetry.schema_version}\nevents=${s.telemetry.event_count}\njobs=${s.telemetry.jobs_total}\nconnected=${s.telemetry.connected}"
+                let df = kubona_analytics.compute_text_diff_json(prev_snap, cur_snap)
+                v.text("Blood pkg/diff (blood-pkg-diff-myers live telemetry delta):", .{ bold: true })
+                if (try std.json.Value.parse(df)) is .Ok(ddoc) {
+                    if (try ddoc.get("lines")) is .Ok(larr) {
+                        let li: u64 = 0
+                        while li < larr.len() && li < 6u64 {
+                            if (try larr.at(li)) is .Ok(ln) {
+                                let k = json_str(ln, "kind", "equal")
+                                let t = json_str(ln, "text", "")
+                                let pfx = if k == "delete" { "- " } else if k == "insert" { "+ " } else { "  " }
+                                v.text("  ${pfx}${t}", .{})
+                            }
+                            li += 1
+                        }
+                    }
+                }
             },
             .VisualDag => {
-                let dag_txt = kubona_analytics.render_provenance_text("kubona-live", "H2", -1.1373, "PROVED", "sha256:merkle") catch {
-                    _ => ""
+                // PROD-25: Render REAL multi-line output from kubona_analytics.render_provenance_text
+                let verdict_s = if s.telemetry.integrity_ok { "VERIFIED" } else { "RECORDED" }
+                let dag_txt = kubona_analytics.render_provenance_text("live-${s.telemetry.event_count}ev", "H2", -1.1373, "ev_${s.telemetry.schema_version}", verdict_s) catch {
+                    _ => "provenance_dag_unavailable"
                 }
-                v.text("Chromosphere:     7 WGSL Shaders + Kitty APC (--graphics=kitty) + Braille (--graphics=braille)", .{ bold: true })
-                v.text("Blood pkg/mermaid Unicode Provenance DAG (${dag_txt.len()} B rendered):", .{})
-                v.text("  [Session] -> [PySCF FCI=-1.1373] -> [BB-72 d=6] -> [Verdict PROVED] -> [Merkle Seal]", .{})
+                v.text("Chromosphere: 7 WGSL Shaders · Live pkg/mermaid Provenance DAG (${dag_txt.len()} B):", .{ bold: true })
+                let db: [u8] = dag_txt
+                let pos: u64 = 0
+                let shown: u64 = 0
+                while pos < db.len() && shown < 7u64 {
+                    let st = pos
+                    while pos < db.len() && db[pos] != '\n' { pos += 1 }
+                    if pos > st {
+                        let lb = std.bytes.Bytes.with_capacity(pos - st)
+                        lb.push_bytes(db[st..pos])
+                        v.text("  ${lb.to_str() ?? ""}", .{})
+                        shown += 1
+                    }
+                    if pos < db.len() && db[pos] == '\n' { pos += 1 }
+                }
+                v.text("CLI Flags: --graphics=kitty|braille --render-shader <id> | --fuzzy <q> | --diff", .{ dim: true })
             },
         }
         v.text("Keys: Tab/Enter select | 1-6 switch tabs | r refresh live telemetry | q quit", .{ dim: true })
@@ -225,6 +273,7 @@ fn on_key(mut s: FlightState, ev: terminal.Event) -> tui.Action needs { kubona_c
     if tui.matches_chord(tui.chord('4', 0), ev) { s.tab = .PqcSecurity; return .Redraw }
     if tui.matches_chord(tui.chord('5', 0), ev) { s.tab = .FuzzyDiff; return .Redraw }
     if tui.matches_chord(tui.chord('6', 0), ev) { s.tab = .VisualDag; return .Redraw }
+    if tui.matches_chord(tui.chord('/', 0), ev) { s.fuzzy_ix = (s.fuzzy_ix + 1u64) % 4u64; return .Redraw }
     if tui.matches_chord(tui.chord('r', 0), ev) {
         s.pqc_ok = kubona_crypto.verify_tls13_hybrid_group()
         s.pqc_checks += 1
@@ -328,7 +377,7 @@ pub fn main() -> u8 {
         provide { http.ClientFetch(fetch_cfg) } {
             let ok_init = kubona_crypto.verify_tls13_hybrid_group()
             let tele = if url.len() > 0 { fetch_live_telemetry(url) } else { empty_telemetry("") }
-            let state = FlightState { tab: .Overview, pqc_ok: ok_init, pqc_checks: 1, telemetry: tele }
+            let state = FlightState { tab: .Overview, pqc_ok: ok_init, pqc_checks: 1, fuzzy_ix: 0, telemetry: tele }
 
             if snapshot {
                 let app = tui.TestApp.new<Msg>(96, 18)
@@ -361,7 +410,7 @@ pub fn main() -> u8 {
 test "kubona_tui renders headless Flight Recorder frames and verifies live PQC 0x11EC" {
     provide { kubona_crypto.PqcSys } {
         let ok = kubona_crypto.verify_tls13_hybrid_group()
-        let state = FlightState { tab: .Overview, pqc_ok: ok, pqc_checks: 1, telemetry: empty_telemetry("") }
+        let state = FlightState { tab: .Overview, pqc_ok: ok, pqc_checks: 1, fuzzy_ix: 0, telemetry: empty_telemetry("") }
         let app = tui.TestApp.new<Msg>(96, 18)
         app.draw { mut v => draw(state, mut v) }
         assert app.contains("KUBONA BLOOD FLIGHT RECORDER")

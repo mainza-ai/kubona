@@ -202,3 +202,151 @@ pub fn export_contact_sheet(
         evidence_id: ev,
     }
 }
+
+/// PROD-16: Backend `pkg/timeline` keyframe evaluation result for the 4D Chrono-Scrubber.
+pub struct TimelineKeyframe {
+    pub frame_ix: u64,
+    pub total_frames: u64,
+    pub fps: u32,
+    pub speed: f64,
+    pub time_ns: u64,
+    pub time_s: f64,
+    pub param_value: f64,
+}
+
+pub fn eval_timeline_keyframe(
+    frame_ix: u64,
+    total_frames: u64,
+    fps_u32: u32,
+    speed: f64,
+    start_val: f64,
+    end_val: f64,
+) -> TimelineKeyframe {
+    let fps: timeline.Fps = if fps_u32 < 1u32 { 24u32 } else if fps_u32 > 240u32 { 240u32 } else { fps_u32 }
+    let spd = if speed <= 0.05 { 1.0 } else if speed > 8.0 { 8.0 } else { speed }
+    let base_ns = timeline.frame_to_ns(frame_ix, fps)
+    let scaled_ns = (base_ns.to_f64() / spd).to_u64()
+    let val = sample_trajectory_param(start_val, end_val, frame_ix, total_frames)
+    TimelineKeyframe {
+        frame_ix,
+        total_frames,
+        fps: fps_u32,
+        speed: spd,
+        time_ns: scaled_ns,
+        time_s: scaled_ns.to_f64() / 1_000_000_000.0,
+        param_value: val,
+    }
+}
+
+/// PROD-17: Scientific `.cube`-equivalent perceptual LUT tone-mapping presets over RGBA8 frames (in-place).
+pub fn apply_scientific_lut_rgba(mut rgba: Vec<u8>, lut_name: str) {
+    if lut_name == "aces_obsidian" || lut_name.len() == 0 {
+        return
+    }
+    let i: u64 = 0
+    while i + 3 < rgba.len() {
+        let r = rgba[i].to_f64() / 255.0
+        let g = rgba[i + 1].to_f64() / 255.0
+        let b = rgba[i + 2].to_f64() / 255.0
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        let (nr, ng, nb) = if lut_name == "cividis_colorblind" {
+            // Perceptually uniform Cividis (Nuñez et al. 2018) ramp
+            let cr = 0.00 + luma * (0.99 * luma + 0.08 * (1.0 - luma))
+            let cg = 0.13 + luma * 0.77
+            let cb = 0.30 + (1.0 - luma) * 0.26 - luma * 0.12
+            (cr, cg, cb)
+        } else if lut_name == "nature_print" {
+            // High-contrast light-paper scientific print inversion for figures
+            let inv = 1.0 - luma * 0.92
+            let pr = inv * 0.98
+            let pg = inv * 0.96 + g * 0.06
+            let pb = inv * 0.94 + b * 0.10
+            (pr, pg, pb)
+        } else if lut_name == "plasma_thermal" {
+            // Perceptual Plasma thermal ramp
+            let pr = 0.05 + luma * 0.95
+            let pg = luma * luma * 0.92
+            let pb = 0.53 * (1.0 - luma) + 0.14
+            (pr, pg, pb)
+        } else {
+            (r, g, b)
+        }
+        let c0 = if nr < 0.0 { 0u8 } else if nr > 1.0 { 255u8 } else { (nr * 255.0).to_u8() }
+        let c1 = if ng < 0.0 { 0u8 } else if ng > 1.0 { 255u8 } else { (ng * 255.0).to_u8() }
+        let c2 = if nb < 0.0 { 0u8 } else if nb > 1.0 { 255u8 } else { (nb * 255.0).to_u8() }
+        rgba[i] = c0
+        rgba[i + 1] = c1
+        rgba[i + 2] = c2
+        i += 4u64
+    }
+}
+
+/// PROD-16/17: Export a LUT-graded 4D Documentary container (`"KBD4"`: FFV1 video frames + WAV sonification).
+pub fn export_documentary_bundle(
+    shader_id: str,
+    width: u32,
+    height: u32,
+    fps: u32,
+    num_frames: u64,
+    start_param: f64,
+    end_param: f64,
+    lut_name: str,
+) -> CinemaExportResult fails { CinemaError } {
+    if width < 8 || height < 8 || width > 512 || height > 512 || num_frames == 0 || num_frames > 48 {
+        fail CinemaError.InvalidParams
+    }
+    let sz = ffv1.Size { width: width.to_u64(), height: height.to_u64() }
+    let opts = ffv1.EncoderOptions { format: .Rgba8, cols: 2u64, rows: 2u64, crc: true, gop: 1u64 }
+    let enc = ffv1.Encoder.new(sz, opts) catch { _ => fail CinemaError.Ffv1Failed }
+    let cfg = enc.configuration()
+    let wav = sonify_convergence_wav(0.85, true)
+
+    let out = std.bytes.Bytes.new()
+    out.push_str("KBD4")
+    let cfg_len = cfg.len()
+    out.push_byte(((cfg_len >> 24) & 0xff).to_u8())
+    out.push_byte(((cfg_len >> 16) & 0xff).to_u8())
+    out.push_byte(((cfg_len >> 8) & 0xff).to_u8())
+    out.push_byte((cfg_len & 0xff).to_u8())
+    out.push_bytes(cfg.view_of())
+
+    let wav_len = wav.len()
+    out.push_byte(((wav_len >> 24) & 0xff).to_u8())
+    out.push_byte(((wav_len >> 16) & 0xff).to_u8())
+    out.push_byte(((wav_len >> 8) & 0xff).to_u8())
+    out.push_byte((wav_len & 0xff).to_u8())
+    out.push_bytes(wav.view_of())
+
+    let last_ns: u64 = 0
+    let f: u64 = 0
+    while f < num_frames {
+        let (t_ns, rgba) = render_trajectory_frame(shader_id, width, height, f, num_frames, fps, start_param, end_param)?
+        last_ns = t_ns
+        apply_scientific_lut_rgba(mut rgba, lut_name)
+        let pkt = enc.encode(rgba.view_of()) catch { _ => fail CinemaError.Ffv1Failed }
+        let plen = pkt.len()
+        out.push_byte(((plen >> 24) & 0xff).to_u8())
+        out.push_byte(((plen >> 16) & 0xff).to_u8())
+        out.push_byte(((plen >> 8) & 0xff).to_u8())
+        out.push_byte((plen & 0xff).to_u8())
+        out.push_bytes(pkt.view_of())
+        f += 1
+    }
+    let payload = out.into_vec()
+    let sha = std.enc.hex_str(std.crypto.sha256(payload.view_of()))
+    let meta = "{\"format\":\"kbd4_ffv1_wav_documentary\",\"shader_id\":\"${shader_id}\",\"lut\":\"${lut_name}\",\"frames\":${num_frames},\"sha256\":\"${sha}\"}"
+    let ev = kubona_canonical.evidence_id(meta) catch { _ => "ev_${sha}" }
+    CinemaExportResult {
+        format: "kbd4_ffv1_wav_documentary",
+        shader_id: shader_id.clone(),
+        width,
+        height,
+        fps,
+        frame_count: num_frames,
+        duration_ns: last_ns,
+        config_record_bytes: cfg_len,
+        payload: move payload,
+        payload_sha256: sha,
+        evidence_id: ev,
+    }
+}

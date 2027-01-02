@@ -978,7 +978,9 @@ jobs:
           (cd platform/blood && "$BLOOD" build kubona_studio.main --release -o bin/kubona-studio)
           ./platform/blood/bin/kubona-tui --snapshot
           ./platform/blood/bin/kubona-studio --shader heron_cryostat_156q --export-png /tmp/ci_studio_heron.png && rm -f /tmp/ci_studio_heron.png
-          node -e 'const fs=require("fs");Promise.all([WebAssembly.instantiate(fs.readFileSync("platform/blood/bin/kubona_compute.wasm"),{}),WebAssembly.instantiate(fs.readFileSync("platform/blood/bin/kubona_ui_web.wasm"),{})]).then(([{instance:{exports:ce}},{instance:{exports:ue}}])=>{if(ce.__wasm_call_ctors)ce.__wasm_call_ctors();if(ce.kubona_wasm_ifc_public_to_restricted()!==1)process.exit(1);if(Object.keys(ce).filter(k=>k.startsWith("kubona_wasm_")).length<18)process.exit(1);if(ue.__wasm_call_ctors)ue.__wasm_call_ctors();const h=ue.open_surface(680,230,0);if(!h)process.exit(1);ue.close_surface(h);console.log("Wasm32 V8 smoke OK (18 compute + pkg/ui/web 12-plane HUD)");})'
+          node -e 'const fs=require("fs");Promise.all([WebAssembly.instantiate(fs.readFileSync("platform/blood/bin/kubona_compute.wasm"),{}),WebAssembly.instantiate(fs.readFileSync("platform/blood/bin/kubona_ui_web.wasm"),{})]).then(([{instance:{exports:ce}},{instance:{exports:ue}}])=>{if(ce.__wasm_call_ctors)ce.__wasm_call_ctors();if(ce.kubona_wasm_ifc_public_to_restricted()!==1)process.exit(1);if(Object.keys(ce).filter(k=>k.startsWith("kubona_wasm_")).length<18)process.exit(1);if(ue.__wasm_call_ctors)ue.__wasm_call_ctors();const h=ue.open_surface(680,230,0);if(!h)process.exit(1);if(typeof ue.push_telemetry!=="function"||!ue.push_telemetry(h,12n,3n,0.85,-1.1373,0.79))process.exit(1);if(typeof ue.read_guards_mask!=="function"||(ue.read_guards_mask(h)&3)!==3)process.exit(1);ue.close_surface(h);console.log("Wasm32 V8 smoke OK (18 compute + pkg/ui/web v2 live telemetry HUD)");})'
+          python3 scripts/blood-stub-audit.py
+          python3 scripts/blood-route-parity.py --strict
           ./scripts/blood-visual-check.sh
       - name: Bidirectional Go <-> Blood schema-37 DB handoff
         working-directory: platform/core

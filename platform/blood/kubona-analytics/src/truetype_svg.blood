@@ -512,7 +512,7 @@ pub fn render_truetype_qec_pareto_svg(font_bytes: [u8], codes: [ParetoCodeDatum]
     while rx <= 4 {
         let xx = px0 + (rx.to_f64() / 4.0) * (px1 - px0)
         out.push_str("<line x1=\"${xx}\" y1=\"${py0}\" x2=\"${xx}\" y2=\"${py1}\" stroke=\"${grid}\" stroke-width=\"1\"/>\n")
-        let rlab = "R=0.${rx * 5}"
+        let rlab = if rx == 1 { "R=0.05" } else { "R=0.${rx * 5}" }
         let lw = measure_ttf_width(face, rlab, 12.0)
         let _ = push_ttf_text_svg(mut out, face, mut scratch, rlab, xx - lw * 0.5, py1 + 22.0, 12.0, muted)
         rx += 1
@@ -608,7 +608,7 @@ pub fn render_truetype_provenance_dag_svg(
     let title = "Kubona Cryptographic Provenance DAG (Schema-37 Live Ledger)"
     let tw = measure_ttf_width(face, title, 21.0)
     let _ = push_ttf_text_svg(mut out, face, mut scratch, title, 580.0 - tw * 0.5, 36.0, 21.0, fg)
-    let _ = push_tex_equation_ttf_svg(mut out, face, mut scratch, "H_i = \\text{SHA256}(H_{i-1} \\parallel \\text{canon}(E_i)),\\; \\sigma = (\\text{Ed25519},\\text{ML-DSA-65})", 295.0, 66.0, 13.5, border)
+    let _ = push_tex_equation_ttf_svg(mut out, face, mut scratch, "H_i = \\mathrm{SHA256}(H_{i-1} | \\mathrm{canon}(E_i)),\\quad \\sigma = (\\mathrm{Ed25519},\\ \\mathrm{ML\\text{-}DSA\\text{-}65})", 250.0, 66.0, 13.5, border)
 
     let labels: [str; 5] = [
         "1. Live Session: ${session_id}",
@@ -685,7 +685,7 @@ pub fn render_truetype_studio_chrome_svg(
     svg.push_str("<circle cx=\"30\" cy=\"30\" r=\"6\" fill=\"#ef4444\"/>\n")
     svg.push_str("<circle cx=\"50\" cy=\"30\" r=\"6\" fill=\"#f59e0b\"/>\n")
     svg.push_str("<circle cx=\"70\" cy=\"30\" r=\"6\" fill=\"#10b981\"/>\n")
-    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Kubona Chromosphere Native Observatory v3 - Metal/Vulkan Liquid Glass", 96.0, 35.0, 14.5, "#e2e8f0")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Kubona Chromosphere Native Observatory v4 - Metal/Vulkan Liquid Glass", 96.0, 35.0, 14.5, "#e2e8f0")
 
     svg.push_str("<rect x=\"856\" y=\"16\" width=\"400\" height=\"28\" rx=\"14\" fill=\"#0c2a44\" stroke=\"#38bdf8\" stroke-width=\"1\"/>\n")
     let _ = push_ttf_text_svg(mut svg, face, mut scratch, pill_txt, 874.0, 34.0, 12.0, "#7dd3fc")

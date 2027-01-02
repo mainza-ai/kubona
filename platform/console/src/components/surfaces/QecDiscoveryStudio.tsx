@@ -304,6 +304,7 @@ export function QecDiscoveryStudio({
   const [qecRuns, setQecRuns] = useState<QecRunRecord[]>([]);
   const [totalRunsCount, setTotalRunsCount] = useState<number>(0);
   const [runFilterQuery, setRunFilterQuery] = useState('');
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [runFilterFamily, setRunFilterFamily] = useState('');
   const [copiedRunId, setCopiedRunId] = useState<string | null>(null);
   const [copiedFullId, setCopiedFullId] = useState<string | null>(null);
@@ -1591,7 +1592,10 @@ export function QecDiscoveryStudio({
                             })),
                           }),
                         });
-                        if (!res.ok) return;
+                        if (!res.ok) {
+                          setExportNotice(`Parquet export refused (HTTP ${res.status})`);
+                          return;
+                        }
                         const blob = await res.blob();
                         const url = URL.createObjectURL(blob);
                         const a = document.createElement('a');
@@ -1599,14 +1603,58 @@ export function QecDiscoveryStudio({
                         a.download = 'kubona-qec-runs.parquet';
                         a.click();
                         URL.revokeObjectURL(url);
-                      } catch {
-                        // Fail silently if parquet endpoint unavailable on Go backend
+                        setExportNotice(`Exported Parquet (${blob.size} B)`);
+                      } catch (err) {
+                        setExportNotice(err instanceof Error ? `Parquet export failed: ${err.message}` : 'Parquet export failed');
                       }
                     })();
                   }}
                 >
                   Export Parquet (PAR1)
                 </Button>
+                <Button
+                  size="compact"
+                  variant="secondary"
+                  data-testid="qec-export-arrow-btn"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const { API_BASE } = await import('@/lib/api');
+                        const res = await fetch(`${API_BASE}/api/analytics/arrow`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            rows: qecRuns.slice(0, 64).map((r) => ({
+                              run_id: r.run_id,
+                              code_name: r.code_name ?? r.code_family ?? 'qec',
+                              shots: r.shots ?? 0,
+                              ler: r.logical_error_rate ?? null,
+                            })),
+                          }),
+                        });
+                        if (!res.ok) {
+                          setExportNotice(`Arrow IPC export refused (HTTP ${res.status})`);
+                          return;
+                        }
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'kubona-qec-runs.arrow';
+                        a.click();
+                        URL.revokeObjectURL(url);
+                        setExportNotice(`Exported Apache Arrow IPC (${blob.size} B)`);
+                      } catch (err) {
+                        setExportNotice(err instanceof Error ? `Arrow IPC export failed: ${err.message}` : 'Arrow IPC export failed');
+                      }
+                    })();
+                  }}
+                >
+                  Export Arrow IPC
+                </Button>
+                {exportNotice && (
+                  <span role="status" className="text-caption font-mono text-accent-ink">{exportNotice}</span>
+                )}
                 <Select
                   label="Filter by code family"
                   hideLabel

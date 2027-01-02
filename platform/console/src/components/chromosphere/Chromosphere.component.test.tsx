@@ -272,6 +272,39 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
       if (url.includes('/api/visual/shaders/')) {
         return Promise.resolve(new Response('fn shade(uv: vec2f, px: vec2f) -> vec4f { return vec4f(1.0); }', { status: 200 }));
       }
+      if (url.includes('/api/visual/telemetry')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ok: true,
+              chemistry: { has_anchor: true, molecule: 'H2', bond_distance: 0.735, fci_exact_energy: -1.1373, rhf_energy: -1.1167 },
+              heron: { device: 'ibm_marrakesh', two_qubit_error: 0.0028, ecr_scale: 0.28, t1_us: 280.5, t2_us: 210.2, source: 'fidelity-devices.json' },
+              bb72: { n: 72, k: 12, hx_rows: 36, hz_rows: 36, symplectic_orthogonal_mod2: true, qec_runs: 2, min_ler: 0.0024 },
+              bioalign: { max_tm_score: 0.812 },
+              lut_presets: ['aces_obsidian', 'cividis_colorblind', 'nature_print', 'plasma_thermal'],
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes('/api/visual/timeline/eval')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ ok: true, engine: 'blood-pkg-timeline', frame_ix: 4, total_frames: 12, fps: 24, speed: 1, time_ns: 166666666, time_s: 0.167, param_value: 0.91 }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes('/api/math/tex')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, engine: 'blood-pkg-math-tex', width: 100, height: 18, depth: 3, item_count: 4, svg: '<svg><text>E</text></svg>' }), { status: 200 }),
+        );
+      }
+      if (url.includes('/api/graph/dag')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, engine: 'blood-pkg-graph-mermaid', is_acyclic: true, scc_count: 3, shortest_path: ['ledger', 'vqe', 'fci'], nodes: [] }), { status: 200 }),
+        );
+      }
       if (url.includes('/api/visual/scene')) {
         return Promise.resolve(
           new Response(
@@ -325,12 +358,19 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
     await screen.getByRole('button', { name: 'FLAC Audio' }).click();
     await screen.getByRole('button', { name: '4D GIF' }).click();
     await screen.getByRole('button', { name: 'Lossless FFV1' }).click();
+    await screen.getByRole('button', { name: '4D Documentary' }).click();
     await screen.getByRole('button', { name: 'Play 4D' }).click();
     await screen.getByRole('button', { name: 'Pause 4D' }).click();
     await expect.element(screen.getByTestId('chromosphere-chrono-scrubber')).toBeVisible();
     await screen.getByRole('button', { name: 'Render Chart PNG' }).click();
+    await screen.getByLabelText('Scientific Color LUT').selectOptions('cividis_colorblind');
+    await screen.getByLabelText('Scientific Color LUT').selectOptions('nature_print');
+    await screen.getByLabelText('Scientific Color LUT').selectOptions('plasma_thermal');
+    await screen.getByLabelText('Scientific Color LUT').selectOptions('aces_obsidian');
 
-    // Switch through Epistemic & BioAlign shaders to exercise their sliders
+    // Switch through Quantum, BB-72, Epistemic & BioAlign shaders to exercise live telemetry HUD & sliders
+    await screen.getByRole('button', { name: '2 · Quantum' }).click();
+    await screen.getByLabelText('Blood WGSL Optical Instrument').selectOptions('bb72_tanner_lattice');
     await screen.getByRole('button', { name: '5 · Epistemic' }).click();
     await screen.getByLabelText('Blood WGSL Optical Instrument').selectOptions('bioalign_contact');
     await screen.getByLabelText('Blood WGSL Optical Instrument').selectOptions('orbital_density');
@@ -370,6 +410,28 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
             }),
             { status: 200 },
           ),
+        );
+      }
+      if (url.includes('/api/search/trie-humanize')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              ok: true,
+              engine: 'blood-pkg-trie',
+              trie_entries: 7,
+              longest_prefix_match: 'qec',
+              events_compact: '3',
+              events_grouped: '3',
+              shots_compact: '2.0K',
+              min_ler_human: '0.24%',
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes('/api/math/tex')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true, engine: 'blood-pkg-math-tex', width: 90, height: 18, depth: 3, item_count: 3, svg: '<svg><text>LER</text></svg>' }), { status: 200 }),
         );
       }
       if (url.includes('/api/visual/audio-sfx')) {

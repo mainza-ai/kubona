@@ -402,11 +402,31 @@ pub fn Ledger.count_events_by_type(l: Ledger, event_type: str) -> u64 needs { ku
 }
 
 pub fn Ledger.count_table_rows(l: Ledger, table: str) -> u64 needs { kubona_sqlite.SqlSys } {
-    let q = if table == "jobs" { "SELECT COUNT(*) FROM jobs;" }
+    let q = if table == "ledger_events" { "SELECT COUNT(*) FROM ledger_events;" }
+        else if table == "sessions" { "SELECT COUNT(*) FROM sessions;" }
+        else if table == "jobs" { "SELECT COUNT(*) FROM jobs;" }
+        else if table == "loops" { "SELECT COUNT(*) FROM loops;" }
+        else if table == "tasks" { "SELECT COUNT(*) FROM tasks;" }
+        else if table == "proposals" { "SELECT COUNT(*) FROM proposals;" }
+        else if table == "run_allowances" { "SELECT COUNT(*) FROM run_allowances;" }
+        else if table == "custom_agents" { "SELECT COUNT(*) FROM custom_agents;" }
         else if table == "lab_claims" { "SELECT COUNT(*) FROM lab_claims;" }
+        else if table == "lab_disputes" { "SELECT COUNT(*) FROM lab_disputes;" }
         else if table == "pra_negatives" { "SELECT COUNT(*) FROM pra_negatives;" }
+        else if table == "pra_twins" { "SELECT COUNT(*) FROM pra_twins;" }
         else if table == "qec_runs" { "SELECT COUNT(*) FROM qec_runs;" }
+        else if table == "qec_claims" { "SELECT COUNT(*) FROM qec_claims;" }
+        else if table == "qec_disputes" { "SELECT COUNT(*) FROM qec_disputes;" }
+        else if table == "codesign_runs" { "SELECT COUNT(*) FROM codesign_runs;" }
+        else if table == "missions" { "SELECT COUNT(*) FROM missions;" }
         else if table == "manuscripts" { "SELECT COUNT(*) FROM manuscripts;" }
+        else if table == "obligations" { "SELECT COUNT(*) FROM obligations;" }
+        else if table == "transparency_leaves" { "SELECT COUNT(*) FROM transparency_leaves;" }
+        else if table == "transparency_checkpoints" { "SELECT COUNT(*) FROM transparency_checkpoints;" }
+        else if table == "bio_structures" { "SELECT COUNT(*) FROM bio_structures;" }
+        else if table == "bio_conjectures" { "SELECT COUNT(*) FROM bio_conjectures;" }
+        else if table == "hindsight_memory" { "SELECT COUNT(*) FROM hindsight_memory;" }
+        else if table == "skills_registry" { "SELECT COUNT(*) FROM skills_registry;" }
         else { return 0 }
     parse_u64_basic(l.db.query_text(q) catch { _ => "0" })
 }

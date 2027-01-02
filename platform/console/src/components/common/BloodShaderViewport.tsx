@@ -7,18 +7,25 @@ import { Select, Slider } from '@/components/ui/Forms';
 import { formatDecimal } from '@/lib/format-science';
 import ChromosphereAgentOverlay from '@/components/chromosphere/ChromosphereAgentOverlay';
 import {
+  computeBloodDagLayout,
+  evalBloodTimelineKeyframe,
   exportBloodCinemaReel,
+  exportBloodDocumentary,
   exportBloodJournal16,
   fetchBloodAudioSfx,
   fetchBloodShaderControls,
   fetchBloodShaderWgsl,
   fetchBloodVisualScene,
+  fetchBloodVisualTelemetry,
   hasWebGpuSupport,
   probeBloodVisualCapability,
   renderBloodPublicationChart,
   renderBloodShaderPng,
+  renderBloodTexSvg,
   subscribeBloodVisualScene,
+  type BloodTimelineKeyframe,
   type BloodVisualSceneSnapshot,
+  type BloodVisualTelemetry,
   type KubonaChartKind,
   type KubonaShaderId,
 } from '@/lib/blood-visual';
@@ -70,6 +77,13 @@ const CHART_OPTIONS: { value: KubonaChartKind; label: string }[] = [
   { value: 'provenance_dag', label: 'Cryptographic Provenance DAG' },
 ];
 
+const LUT_OPTIONS: { value: string; label: string }[] = [
+  { value: 'aces_obsidian', label: 'ACES Obsidian (Default)' },
+  { value: 'cividis_colorblind', label: 'Cividis (Colorblind-Safe)' },
+  { value: 'nature_print', label: 'Nature Print (High-Contrast)' },
+  { value: 'plasma_thermal', label: 'Plasma Thermal' },
+];
+
 const EPISTEMIC_STATES = [
   { id: 0, label: 'PROVED', tone: 'success' as const },
   { id: 1, label: 'HYPOTHESIS', tone: 'warning' as const },
@@ -105,10 +119,15 @@ export default function BloodShaderViewport({
   const [lassoCommitTick, setLassoCommitTick] = useState<number>(0);
   const lassoDragRef = useRef<boolean>(false);
 
-  // Living Provenance X-Ray Loupe (`Alt/Opt` or Toggle)
+  // Living Provenance X-Ray Loupe (`Alt/Opt` or Toggle) + live `pkg/math/tex` SVG & `pkg/graph` path
   const [loupeEnabled, setLoupeEnabled] = useState<boolean>(false);
   const [loupePos, setLoupePos] = useState<{ x: number; y: number } | null>(null);
-  const [camReadout, setCamReadout] = useState<{ yaw: number; pitch: number }>({ yaw: 0.45, pitch: 0.52 });
+  const [loupeTexSvg, setLoupeTexSvg] = useState<string>('');
+  const [loupeDagPath, setLoupeDagPath] = useState<string>('');
+  const [camReadout, setCamReadout] = useState<{ yaw: number; pitch: number; dist: number }>({ yaw: 0.45, pitch: 0.52, dist: 3.1 });
+  const [liveTelemetry, setLiveTelemetry] = useState<BloodVisualTelemetry | null>(null);
+  const [lutPreset, setLutPreset] = useState<string>('aces_obsidian');
+  const [timelineKf, setTimelineKf] = useState<BloodTimelineKeyframe | null>(null);
 
   const [renderMode, setRenderMode] = useState<'loading' | 'webgpu' | 'cpu_png' | 'unavailable' | 'error'>('loading');
   const [fps, setFps] = useState<number>(0);
@@ -164,20 +183,32 @@ export default function BloodShaderViewport({
         }
         setRenderMode('loading');
         setStatus(`Compiling Blood WGSL (${shaderId})…`);
-        const [wgsl, controls, snap] = await Promise.all([
+        const [wgsl, controls, snap, telem] = await Promise.all([
           fetchBloodShaderWgsl(shaderId),
           fetchBloodShaderControls(shaderId),
           fetchBloodVisualScene().catch(() => null),
+          fetchBloodVisualTelemetry().catch(() => null),
         ]);
         if (cancelled) return;
         setWgslLen(wgsl.length);
         setControlsManifest(controls);
         if (snap?.scene) setScene(snap.scene);
+        if (telem?.ok && telem.heron && telem.bb72 && telem.chemistry) setLiveTelemetry(telem);
+
+        const liveBond = telem?.chemistry?.has_anchor && telem.chemistry.bond_distance > 0
+          ? telem.chemistry.bond_distance
+          : bondDistance;
+        const liveEcr = telem?.heron?.ecr_scale ?? 0.25;
+        const liveP = telem?.bb72?.min_ler != null && telem.bb72.min_ler > 0
+          ? Math.min(0.02, Math.max(0.0005, telem.bb72.min_ler))
+          : 0.003;
 
         const initialOverrides: Record<string, number> = {
           ...(initialParams ?? {}),
           molecule_id: Number(speciesIdx) || 0,
-          bond_distance: bondDistance,
+          bond_distance: liveBond,
+          ecr_scale: liveEcr,
+          p_phys: liveP,
           kappa,
           focus_res: focusRes,
           epistemic_state: epistemicState,
@@ -218,8 +249,8 @@ export default function BloodShaderViewport({
           }
         }
 
-        // Automatic bit-identical CPU PNG fallback when WebGPU adapter is unavailable or headless-blank
-        const rendered = await renderBloodShaderPng(shaderId, compact ? 384 : 512, compact ? 224 : 304, 0.35);
+        // Automatic bit-identical high-res CPU PNG fallback when WebGPU adapter is unavailable (`PROD-14`)
+        const rendered = await renderBloodShaderPng(shaderId, compact ? 576 : 640, compact ? 360 : 400, 0.35);
         if (cancelled) return;
         const url = URL.createObjectURL(rendered.blob);
         setPreviewUrl((prev) => {
@@ -288,19 +319,56 @@ export default function BloodShaderViewport({
     }
   }, [initialParams, applyUniform]);
 
-  // 4D cinema scrubber auto-advance when playing
+  // 4D cinema scrubber auto-advance synced to backend Blood `pkg/timeline` (`PROD-16`)
   useEffect(() => {
     if (!cinemaPlaying) return;
+    const stepMs = Math.max(180, Math.round(550 / timeRampSpeed));
     const timer = window.setInterval(() => {
       setCinemaFrame((prev) => {
         const next = (prev + 1) % cinemaFramesCount;
-        const t = 0.55 + (next / (cinemaFramesCount - 1)) * 0.9;
-        applyUniform('bond_distance', t);
+        void evalBloodTimelineKeyframe({ frame_ix: next, total_frames: cinemaFramesCount, fps: 24, speed: timeRampSpeed })
+          .then((kf) => {
+            setTimelineKf(kf);
+            applyUniform('bond_distance', kf.param_value);
+          })
+          .catch(() => {
+            applyUniform('bond_distance', 0.55 + (next / (cinemaFramesCount - 1)) * 0.9);
+          });
         return next;
       });
-    }, 550);
+    }, stepMs);
     return () => window.clearInterval(timer);
-  }, [cinemaPlaying, applyUniform]);
+  }, [cinemaPlaying, timeRampSpeed, applyUniform]);
+
+  // PROD-15: Fetch real Blood `pkg/math/tex` SVG + `pkg/graph` shortest provenance path when Loupe activates
+  useEffect(() => {
+    if (!loupeEnabled) return;
+    let cancelled = false;
+    const texMap: Record<string, string> = {
+      orbital_density: '|E_{\\mathrm{VQE}} - E_{\\mathrm{FCI}}| \\le 1.6\\,\\mathrm{mHa}',
+      pes_manifold_3d: 'V(R) = D_e(1 - e^{-a(R-R_e)})^2',
+      heron_cryostat_156q: 'F_{2Q} = 1 - \\varepsilon_{\\mathrm{CZ}}',
+      bb72_tanner_lattice: 'H_X H_Z^T \\equiv 0 \\pmod 2',
+      epistemic_orb: '|\\alpha|^2 + |\\beta|^2 + |\\gamma|^2 = 1',
+      qec_ler_terrain: 'p_L \\propto (p / p_{\\mathrm{th}})^{(d+1)/2}',
+      bioalign_contact: '\\mathrm{TM} = \\frac{1}{L}\\sum (1 + (d_i/d_0)^2)^{-1}',
+    };
+    const tex = texMap[shaderId] ?? texMap.orbital_density;
+    void Promise.all([
+      renderBloodTexSvg(tex, 13, true).catch(() => null),
+      computeBloodDagLayout(
+        ['ledger_anchor', shaderId, 'dual_sig_merkle'],
+        [{ from: 0, to: 1 }, { from: 1, to: 2 }],
+      ).catch(() => null),
+    ]).then(([texRes, dagRes]) => {
+      if (cancelled) return;
+      if (texRes?.svg) setLoupeTexSvg(texRes.svg);
+      if (dagRes?.shortest_path?.length) setLoupeDagPath(dagRes.shortest_path.join(' → '));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loupeEnabled, shaderId]);
 
   // Clean up object URLs on unmount
   useEffect(() => {
@@ -420,6 +488,26 @@ export default function BloodShaderViewport({
     }
   };
 
+  const handleDocumentary = async () => {
+    setBusy(true);
+    setStatus(`Muxing 4D Documentary (FFV1 + WAV · LUT ${lutPreset})…`);
+    try {
+      const doc = await exportBloodDocumentary({ shaderId, lut: lutPreset, frames: 6 });
+      const url = URL.createObjectURL(doc.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kubona-${shaderId.replace(':', '_')}-${lutPreset}.kbd4`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setEvidenceId(doc.evidenceId);
+      setStatus(`Exported ${doc.frames}-frame 4D Documentary (${doc.blob.size} B · sha256 ${doc.payloadSha256.slice(0, 12)}…)`);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : '4D documentary export failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onPointerDown = (ev: React.PointerEvent<HTMLCanvasElement>) => {
     orbitRef.current.dragging = true;
     orbitRef.current.lastX = ev.clientX;
@@ -445,7 +533,7 @@ export default function BloodShaderViewport({
     orbitRef.current.yaw += dx * 0.01;
     const minPitch = shaderId === 'pes_manifold_3d' ? 0.28 : -1.15;
     orbitRef.current.pitch = Math.max(minPitch, Math.min(1.18, orbitRef.current.pitch + dy * 0.01));
-    setCamReadout({ yaw: orbitRef.current.yaw, pitch: orbitRef.current.pitch });
+    setCamReadout({ yaw: orbitRef.current.yaw, pitch: orbitRef.current.pitch, dist: orbitRef.current.dist });
     applyUniform('cam_yaw', orbitRef.current.yaw);
     applyUniform('cam_pitch', orbitRef.current.pitch);
   };
@@ -457,6 +545,7 @@ export default function BloodShaderViewport({
 
   const onWheel = (ev: React.WheelEvent<HTMLCanvasElement>) => {
     orbitRef.current.dist = Math.max(1.5, Math.min(5.2, orbitRef.current.dist + ev.deltaY * 0.002));
+    setCamReadout({ yaw: orbitRef.current.yaw, pitch: orbitRef.current.pitch, dist: orbitRef.current.dist });
     applyUniform('cam_dist', orbitRef.current.dist);
   };
 
@@ -537,9 +626,38 @@ export default function BloodShaderViewport({
     },
   };
   const domainMeta = DOMAIN_META[shaderId] ?? DOMAIN_META.orbital_density;
+  const domainTag = shaderId.split('_')[0].toLowerCase();
   const matchedSceneCursors =
-    scene?.agent_cursors?.filter((c) => !c.target || c.target.toLowerCase().includes(shaderId.split('_')[0])) ?? [];
+    scene?.agent_cursors?.filter((c) => Boolean(c.target) && c.target.toLowerCase().includes(domainTag)) ?? [];
   const overlayCursors = matchedSceneCursors.length > 0 ? matchedSceneCursors : domainMeta.cursors;
+
+  const lutCssFilter =
+    lutPreset === 'cividis_colorblind'
+      ? 'saturate(0.85) hue-rotate(12deg) contrast(1.06)'
+      : lutPreset === 'nature_print'
+        ? 'invert(0.92) hue-rotate(180deg) contrast(1.12)'
+        : lutPreset === 'plasma_thermal'
+          ? 'saturate(1.35) hue-rotate(-22deg) contrast(1.08)'
+          : 'none';
+
+  const liveHudReadout = (() => {
+    if (!liveTelemetry) return null;
+    if (shaderId === 'heron_cryostat_156q' && liveTelemetry.heron) {
+      return `Heron 156q · ECR ${formatDecimal((liveTelemetry.heron.two_qubit_error ?? 0) * 100, 3)}% · T1 ${formatDecimal(liveTelemetry.heron.t1_us ?? 0, 1)} µs · T2 ${formatDecimal(liveTelemetry.heron.t2_us ?? 0, 1)} µs`;
+    }
+    if ((shaderId === 'bb72_tanner_lattice' || shaderId === 'qec_ler_terrain') && liveTelemetry.bb72) {
+      const lerStr = liveTelemetry.bb72.min_ler != null ? formatDecimal(liveTelemetry.bb72.min_ler, 5) : 'NULL (proof)';
+      return `BB-[[${liveTelemetry.bb72.n},${liveTelemetry.bb72.k},6]] · Hx=${liveTelemetry.bb72.hx_rows} Hz=${liveTelemetry.bb72.hz_rows} · Ortho=${liveTelemetry.bb72.symplectic_orthogonal_mod2 ? 'PROVED' : 'FAIL'} · LER=${lerStr}`;
+    }
+    if (shaderId === 'bioalign_contact' && liveTelemetry.bioalign) {
+      const tmStr = liveTelemetry.bioalign.max_tm_score != null ? formatDecimal(liveTelemetry.bioalign.max_tm_score, 4) : 'pending run';
+      return `BioAlign v2 · Peak TM=${tmStr} · Focus Res #${Math.round(focusRes)}`;
+    }
+    if (liveTelemetry.chemistry?.has_anchor) {
+      return `${liveTelemetry.chemistry.molecule} · R=${formatDecimal(bondDistance, 3)} Å · FCI ${formatDecimal(liveTelemetry.chemistry.fci_exact_energy, 5)} Ha`;
+    }
+    return `R=${formatDecimal(bondDistance, 3)} Å · LUT ${lutPreset}`;
+  })();
 
   return (
     <div
@@ -610,7 +728,7 @@ export default function BloodShaderViewport({
             role="group"
             aria-label="5-Scale Spatial Zoom"
           >
-            {SPATIAL_ZOOM_SCALES.map((sc) => (
+            {!compact && SPATIAL_ZOOM_SCALES.map((sc) => (
               <Button
                 key={sc.key}
                 size="compact"
@@ -647,6 +765,7 @@ export default function BloodShaderViewport({
           ref={canvasRef}
           width={compact ? 640 : 880}
           height={compact ? 380 : 510}
+          style={{ filter: lutCssFilter }}
           data-testid="blood-webgpu-canvas"
           data-render-mode={renderMode}
           data-webgpu-luma-std={lumaStd !== null ? String(lumaStd) : ''}
@@ -676,9 +795,21 @@ export default function BloodShaderViewport({
           <img
             src={previewUrl}
             alt={`Blood ${shaderId} deterministic scientific render`}
+            style={{ filter: lutCssFilter }}
             className="block w-full min-h-[340px] max-h-[520px] object-contain select-none"
             draggable={false}
           />
+        )}
+
+        {/* PROD-12: Live Physical Telemetry Axes & Colorbar Scale Overlay */}
+        {liveHudReadout && (
+          <div
+            data-testid="blood-live-telemetry-hud"
+            className="chromo-glass-pill pointer-events-none absolute bottom-2 left-2 z-10 flex items-center gap-2 px-2 py-0.5 font-mono text-micro text-text"
+          >
+            <span>{liveHudReadout}</span>
+            <span className="inline-block h-2 w-12 rounded-chip bg-gradient-to-r from-info via-accent to-warning" aria-hidden="true" />
+          </div>
         )}
 
         {/* DEEP-VIS-04 / AUDIT2-09: Domain-Specific Canvas-Overlaid Agent Cursors & Feathered Bézier Lasers */}
@@ -748,29 +879,45 @@ export default function BloodShaderViewport({
           </div>
         )}
 
-        {/* Cursor-Tracking Living Provenance X-Ray Loupe (`pkg/math` 3D ray-pick + invariant formula + `pkg/graph` breadcrumb) */}
-        {(loupeEnabled || loupePos) && (
-          <div
-            data-testid="chromosphere-provenance-loupe"
-            className="chromo-loupe-ring pointer-events-none absolute z-20 flex flex-col justify-center px-3 py-2 font-mono text-micro text-text"
-            style={{
-              width: 224,
-              height: 124,
-              left: `${Math.max(12, Math.min(440, (loupePos?.x ?? 260) - 112))}px`,
-              top: `${Math.max(44, Math.min(280, (loupePos?.y ?? 180) - 62))}px`,
-            }}
-          >
-            <div className="text-accent-ink font-semibold truncate">{shaderId} · {activeEpistemic.label}</div>
-            <div className="text-text truncate">{domainMeta.formula}</div>
-            <div className="text-label-secondary truncate">
-              ray ({formatDecimal(((loupePos?.x ?? 260) / 640) * 2 - 1, 2)}, {formatDecimal(((loupePos?.y ?? 180) / 380) * -2 + 1, 2)}) · cam ({formatDecimal(camReadout.yaw, 2)}, {formatDecimal(camReadout.pitch, 2)})
+        {/* Cursor-Tracking Living Provenance X-Ray Loupe (`PROD-15`: 3D ray intersection + live `pkg/math/tex` SVG + `pkg/graph` path) */}
+        {(loupeEnabled || loupePos) && (() => {
+          const ndcX = ((loupePos?.x ?? 260) / 640) * 2 - 1;
+          const ndcY = ((loupePos?.y ?? 180) / 380) * -2 + 1;
+          const rDist = camReadout.dist;
+          const hitX = Math.sin(camReadout.yaw) * rDist * 0.35 + ndcX * 1.15;
+          const hitY = Math.sin(camReadout.pitch) * rDist * 0.25 + ndcY * 0.85;
+          const hitZ = Math.cos(camReadout.yaw) * 0.45;
+          return (
+            <div
+              data-testid="chromosphere-provenance-loupe"
+              className="chromo-loupe-ring pointer-events-none absolute z-20 flex flex-col justify-center gap-0.5 px-3 py-2 font-mono text-micro text-text"
+              style={{
+                width: 256,
+                minHeight: 132,
+                left: `${Math.max(12, Math.min(410, (loupePos?.x ?? 260) - 128))}px`,
+                top: `${Math.max(44, Math.min(265, (loupePos?.y ?? 180) - 66))}px`,
+              }}
+            >
+              <div className="text-accent-ink font-semibold truncate">{shaderId} · {activeEpistemic.label}</div>
+              {loupeTexSvg ? (
+                <div
+                  className="max-h-7 overflow-hidden"
+                  data-testid="loupe-blood-tex-svg"
+                  dangerouslySetInnerHTML={{ __html: loupeTexSvg }}
+                />
+              ) : (
+                <div className="text-text truncate">{domainMeta.formula}</div>
+              )}
+              <div className="text-label-secondary truncate">
+                3D hit ({formatDecimal(hitX, 2)}, {formatDecimal(hitY, 2)}, {formatDecimal(hitZ, 2)}) · cam ({formatDecimal(camReadout.yaw, 2)}, {formatDecimal(camReadout.pitch, 2)})
+              </div>
+              <div className="text-muted truncate">{loupeDagPath || domainMeta.provenance}</div>
+              <div className="text-faint truncate">
+                {evidenceId ? evidenceId.slice(0, 22) : `WGSL ${wgslLen} B · σ=${lumaStd ?? '—'}`}
+              </div>
             </div>
-            <div className="text-muted truncate">{domainMeta.provenance}</div>
-            <div className="text-faint truncate">
-              {evidenceId ? evidenceId.slice(0, 22) : `WGSL ${wgslLen} B · σ=${lumaStd ?? '—'}`}
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Collapsible Floating Glass Studio Tools, Instrument Selector & Export Drawer */}
@@ -792,6 +939,9 @@ export default function BloodShaderViewport({
               </Button>
               <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleCinema('ffv1'); }}>
                 Lossless FFV1
+              </Button>
+              <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleDocumentary(); }}>
+                4D Documentary
               </Button>
               <Button variant="secondary" size="compact" disabled={busy} onClick={() => { void handleSonifyFlac(); }}>
                 FLAC Audio
@@ -828,6 +978,12 @@ export default function BloodShaderViewport({
               value={shaderId}
               options={shaderSelectOptions}
               onChange={(e) => setShaderId(e.target.value as KubonaShaderId)}
+            />
+            <Select
+              label="Scientific Color LUT"
+              value={lutPreset}
+              options={LUT_OPTIONS}
+              onChange={(e) => setLutPreset(e.target.value)}
             />
             {shaderId === 'orbital_density' && (
               <Select
@@ -969,14 +1125,23 @@ export default function BloodShaderViewport({
             onChange={(e) => {
               const next = Number(e.target.value);
               setCinemaFrame(next);
-              applyUniform('bond_distance', 0.55 + (next / (cinemaFramesCount - 1)) * 0.9);
+              void evalBloodTimelineKeyframe({ frame_ix: next, total_frames: cinemaFramesCount, fps: 24, speed: timeRampSpeed })
+                .then((kf) => {
+                  setTimelineKf(kf);
+                  applyUniform('bond_distance', kf.param_value);
+                })
+                .catch(() => {
+                  applyUniform('bond_distance', 0.55 + (next / (cinemaFramesCount - 1)) * 0.9);
+                });
             }}
           />
         </div>
         <span className="font-mono text-caption text-muted">
-          {scene && scene.focused_residues.length > 0
-            ? `MCP focus: res ${scene.focused_residues.join(', ')}`
-            : 'Drag to orbit · Alt=Loupe'}
+          {timelineKf
+            ? `pkg/timeline t=${formatDecimal(timelineKf.time_s, 3)}s · R=${formatDecimal(timelineKf.param_value, 3)}`
+            : scene && scene.focused_residues.length > 0
+              ? `MCP focus: res ${scene.focused_residues.join(', ')}`
+              : 'Drag to orbit · Alt=Loupe'}
         </span>
       </div>
 

@@ -544,4 +544,36 @@ describe('CodesignCockpit numeric range validation (Wave-2) in a real browser', 
     await expect.poll(() => callsTo(calls, '/api/codesign/rerun').length).toBe(1);
     expect(callsTo(calls, '/api/codesign/rerun')[0].body?.budget_steps).toBe(48);
   });
+
+  it('compiles OpenQASM to native QIR BaseProfile diff when Blood visual capability is active', async () => {
+    const { resetBloodVisualCapabilityCache } = await import('@/lib/blood-visual');
+    resetBloodVisualCapabilityCache();
+    let compileCalls = 0;
+    stubDaemon(mountRoutes({
+      '/api/capabilities': () => ok({ ok: true, engine: 'kubonad-blood', blood_visual: true }),
+      '/api/visual/qasm-compile-diff': () => {
+        compileCalls += 1;
+        if (compileCalls === 1) {
+          return ok({
+            ok: true,
+            source_qasm: 'OPENQASM 2.0;\nqreg q[2];\nh q[0];\ncx q[0],q[1];',
+            compiled_qir: 'define void @main() #0 {\n  call void @__quantum__qis__h__body(ptr null)\n  ret void\n}',
+            num_qubits: 2,
+            gate_depth: 2,
+            total_gates: 2,
+            ast_tokens: 18,
+          });
+        }
+        return refuse(500, { ok: false, error: 'qir_failed' });
+      },
+      '/api/visual/diff': () => ok({ ok: true, engine: 'blood-pure-lcs-diff', inserted: 3, deleted: 2, equal: 0, lines: [{ kind: 'insert', text: 'define void @main()' }] }),
+    }));
+    const screen = await render(<CodesignCockpit />);
+    await expect.element(screen.getByTestId('codesign-qasm-diff-ast')).toBeVisible();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('2 qubits · depth 2 · 2 gates · 18 AST tokens');
+    await screen.getByLabelText('OpenQASM circuit input').fill('OPENQASM 2.0;\nqreg q[2];\nh q[0];');
+    await button(screen, 'Compile QIR & Diff').click();
+    await expect.poll(() => screen.container.textContent ?? '').toContain('HTTP 500');
+    resetBloodVisualCapabilityCache();
+  });
 });

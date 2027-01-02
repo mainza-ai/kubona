@@ -31,6 +31,7 @@ import {
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { useFocusTrap } from '@/lib/useFocusTrap';
 import { probeBloodVisualCapability } from '@/lib/blood-capability';
+import { fetchBloodTrieSummary, renderBloodTexSvg } from '@/lib/blood-visual';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -59,8 +60,37 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [trieSummary, setTrieSummary] = useState<{
+    events_compact?: string;
+    shots_compact?: string;
+    min_ler_human?: string;
+    longest_prefix_match?: string;
+  } | null>(null);
+  const [previewTexSvg, setPreviewTexSvg] = useState<string>('');
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+
+  // PROD-21: Live Blood `pkg/trie` prefix summary + live `pkg/math/tex` equation preview when open
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    void probeBloodVisualCapability().then((ok) => {
+      if (cancelled || !ok) return;
+      void fetchBloodTrieSummary(query.trim().toLowerCase())
+        .then((d) => {
+          if (!cancelled && d?.ok) setTrieSummary(d);
+        })
+        .catch(() => {});
+      void renderBloodTexSvg('|E_{\\mathrm{VQE}} - E_{\\mathrm{FCI}}| \\le 1.6\\,\\mathrm{mHa}', 13, true)
+        .then((res) => {
+          if (!cancelled && res?.svg) setPreviewTexSvg(res.svg);
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, query]);
 
   // Wave-2 a11y: trap Tab inside the palette, land focus on the search
   // input (first focusable), restore the invoker on close. Arrow/Enter/
@@ -570,12 +600,21 @@ export function CommandPalette({
                   </div>
                   <div className="text-body-strong font-semibold text-text leading-snug">{sel.title}</div>
                   <div className="rounded-control border border-border bg-field p-2.5 font-mono text-caption text-accent-ink">
-                    {invariant}
+                    {previewTexSvg && (selKey.includes('chem') || selKey.includes('arena')) ? (
+                      <div className="overflow-x-auto" dangerouslySetInnerHTML={{ __html: previewTexSvg }} />
+                    ) : (
+                      invariant
+                    )}
                   </div>
                   <div className="space-y-1 font-mono text-micro text-label-secondary">
                     <div><span className="text-muted">Instrument:</span> {instrument}</div>
                     <div><span className="text-muted">Custody:</span> Schema-37 · Ed25519 + ML-DSA-65</div>
                     <div><span className="text-muted">QPU Spend Guard:</span> $0.00 local preflight</div>
+                    {trieSummary && (
+                      <div data-testid="palette-trie-metrics">
+                        <span className="text-muted">Ledger (pkg/trie):</span> {trieSummary.events_compact ?? '0'} events · LER {trieSummary.min_ler_human ?? 'NULL'}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center justify-between border-t border-border pt-2 font-mono text-micro text-muted">

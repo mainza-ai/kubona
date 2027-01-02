@@ -843,7 +843,7 @@ fn is_safe_tenant(s: str) -> bool {
     true
 }
 
-layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock, std.sys.Random, std.sys.Process } {
+layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock, std.sys.Random, std.sys.Process, std.tasks.Tasks } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/api/health", 0)?
         b.add(.Get, "/api/integrity", 1)?
@@ -966,7 +966,7 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
     }
 }
 
-fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock, std.sys.Random, std.sys.Process } {
+fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubona_crypto.PqcSys, std.sys.Unix, std.sys.Net, http.Client, std.sys.Clock, std.sys.Random, std.sys.Process, std.tasks.Tasks } {
         // In-process sliding-window rate limiter (REM-05; KUBONA_RATE_LIMIT_RPM=0 disables)
         let now_min = std.sys.Clock.now() / 60_000_000_000
         let (rl_ok, rl_lim, rl_rem) = ApiCtx.rate_limit_take(now_min)
@@ -2281,7 +2281,65 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
                 http.Response.text(200, "{\"ok\":true,\"engine\":\"kubonad-blood\",\"backends\":[{\"id\":\"local-simulator\",\"name\":\"Local Aer / PySCF\",\"provider\":\"local\",\"status\":\"online\",\"qubits\":32},{\"id\":\"ibm-heron-r2\",\"name\":\"IBM Heron r2 (preflight)\",\"provider\":\"ibm\",\"status\":\"ready\",\"qubits\":156}],\"modalities\":[\"superconducting_ibm_heron\",\"trapped_ion\",\"neutral_atom\",\"local_aer_simulator\",\"pyscf_ab_initio\"],\"zero_spend_preflight\":true,\"r2_status\":\"open_0.193_mHa_honest\"}").with_content_type("application/json")
             },
             65 => {
-                http.Response.text(200, "{\"ok\":true,\"device_name\":\"local-simulator\",\"predicted_fidelity\":0.995,\"measured_clifford\":0.994,\"probe_run\":false,\"decision\":\"ready\",\"reason\":\"local simulator ready; IBM Heron R2 remains honestly 0.193 mHa open\",\"recommended_action\":\"proceed_local_or_preflight\",\"physical_bound\":\"T2 <= 2*T1\",\"qem_rails\":[\"1cz_givens\",\"isa_rz_cdr\",\"vd_m3\",\"ev_m3\",\"spl_pea_pec\",\"sqd\",\"qse\"],\"zne_status\":\"invalid_on_r2\"}").with_content_type("application/json")
+                // PROD-01: Read calibrated device noise catalog (`platform/contracts/fidelity-devices.json`)
+                // and check SQLite for any measured calibration probe; never fabricate `0.994` Clifford fidelity.
+                let req_dev = query_param_value(req.query(), "device") ?? "ibm-heron"
+                let cat_path = "${ApiCtx.contracts_dir()}/fidelity-devices.json"
+                let raw_cat = std.sys.Fs.read_text(cat_path) catch { _ => "" }
+                let dev_name = "${req_dev}"
+                let t1_us: f64 = 0.0
+                let t2_us: f64 = 0.0
+                let e1: f64 = 0.0
+                let e2: f64 = 0.0
+                let ro: f64 = 0.0
+                let cal_src = "catalog_unavailable"
+                let cal_at = ""
+                let found_dev = false
+                if raw_cat.len() > 0 {
+                    match try std.json.Value.parse(raw_cat) {
+                        .Ok(doc) => {
+                            match try doc.get("devices") {
+                                .Ok(arr) => {
+                                    let i: u64 = 0
+                                    while i < arr.len() {
+                                        match try arr.at(i) {
+                                            .Ok(d) => {
+                                                let nm = json_get_str(d, "name", "")
+                                                if nm == req_dev || (!found_dev && nm == "ibm-heron") {
+                                                    dev_name = "${nm}"
+                                                    t1_us = json_get_f64(d, "t1_us", 0.0)
+                                                    t2_us = json_get_f64(d, "t2_us", 0.0)
+                                                    e1 = json_get_f64(d, "single_qubit_error", 0.0)
+                                                    e2 = json_get_f64(d, "two_qubit_error", 0.0)
+                                                    ro = json_get_f64(d, "readout_error", 0.0)
+                                                    let cs = json_get_str(d, "source", "fidelity-devices.json")
+                                                    let ca = json_get_str(d, "calibrated_at", "")
+                                                    cal_src = "${cs}"
+                                                    cal_at = "${ca}"
+                                                    found_dev = true
+                                                    if nm == req_dev { break }
+                                                }
+                                            },
+                                            .Err(_) => (),
+                                        }
+                                        i += 1
+                                    }
+                                },
+                                .Err(_) => (),
+                            }
+                        },
+                        .Err(_) => (),
+                    }
+                }
+                let pred_f: f64 = if found_dev {
+                    let f1 = 1.0 - e1
+                    let f2 = 1.0 - e2
+                    let fro = 1.0 - ro
+                    f1 * f1 * f1 * f1 * f2 * f2 * fro * fro
+                } else { 0.0 }
+                let pred_json = if found_dev { "${pred_f}" } else { "null" }
+                let decision = if found_dev { "preflight_estimate_only" } else { "uncalibrated_fail_closed" }
+                http.Response.text(200, "{\"ok\":true,\"device_name\":\"${json_str_escape(dev_name)}\",\"catalog_matched\":${found_dev},\"predicted_fidelity\":${pred_json},\"measured\":false,\"measured_clifford\":null,\"probe_run\":false,\"t1_us\":${t1_us},\"t2_us\":${t2_us},\"single_qubit_error\":${e1},\"two_qubit_error\":${e2},\"readout_error\":${ro},\"calibration_source\":\"${json_str_escape(cal_src)}\",\"calibrated_at\":\"${json_str_escape(cal_at)}\",\"decision\":\"${decision}\",\"reason\":\"Calculated from contracts/fidelity-devices.json; no live QPU Clifford probe executed (USD 0.00 spend). IBM Heron R2 remains honestly 0.193 mHa open.\",\"recommended_action\":\"proceed_local_or_preflight\",\"physical_bound\":\"T2 <= 2*T1\",\"qem_rails\":[\"1cz_givens\",\"isa_rz_cdr\",\"vd_m3\",\"ev_m3\",\"spl_pea_pec\",\"sqd\",\"qse\"],\"zne_status\":\"invalid_on_r2\"}").with_content_type("application/json")
             },
             66 => {
                 let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
@@ -2542,7 +2600,8 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
                 // Read-only run-allowances list stays public behind rate limiter (POST 84 enforces edge write auth)
                 let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }) }
                 defer l.close()
-                http.Response.text(200, "{\"ok\":true,\"count\":0,\"allowances\":${l.list_run_allowances_json()}}").with_content_type("application/json")
+                let cnt = l.count_table_safe("run_allowances")
+                http.Response.text(200, "{\"ok\":true,\"count\":${cnt},\"allowances\":${l.list_run_allowances_json()}}").with_content_type("application/json")
             },
             84 => {
                 if !check_write_auth(req, ApiCtx.token_sha256()) {
@@ -2711,50 +2770,8 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
                         .with_header("referrer-policy", "no-referrer")
                 }
                 // Opt-in Strangler Reverse-Proxy Fallback to Go kubonad for non-migrated Console routes
-                let upstream = ApiCtx.go_upstream_url()
-                if upstream.len() > 0 {
-                    let pb = std.bytes.Bytes.with_capacity(req.path().len())
-                    pb.push_bytes(req.path())
-                    let path_s = pb.to_str() ?? "/"
-                    let qb = std.bytes.Bytes.with_capacity(req.query().len())
-                    qb.push_bytes(req.query())
-                    let query_s = qb.to_str() ?? ""
-                    let target = if query_s.len() > 0 { "${upstream}${path_s}?${query_s}" } else { "${upstream}${path_s}" }
-
-                    let creq = match req.method() {
-                        .Post => http.ClientRequest.post(target),
-                        .Put => http.ClientRequest.put(target),
-                        .Delete => http.ClientRequest.delete(target),
-                        .Patch => http.ClientRequest.patch(target),
-                        _ => http.ClientRequest.get(target),
-                    }
-                    let creq2 = if req.header("authorization") is .Some(a) {
-                        creq.with_header("authorization", a) catch { _ => return http.Response.json(400, ErrorResp { ok: false, error: "invalid_proxy_header" }) }
-                    } else { creq }
-                    let creq3 = if req.header("content-type") is .Some(ct) {
-                        creq2.with_header("content-type", ct) catch { _ => return http.Response.json(400, ErrorResp { ok: false, error: "invalid_proxy_header" }) }
-                    } else { creq2 }
-                    let blen = req.body_span.len.to_u64()
-                    let boff = req.body_span.off.to_u64()
-                    let final_req = if blen > 0 && boff + blen <= req.rx.len() {
-                        let bb = std.bytes.Bytes.with_capacity(blen)
-                        bb.push_bytes(req.rx.view_of()[boff..boff + blen])
-                        let body_vec = bb.into_vec()
-                        creq3.with_bytes_body(move body_vec)
-                    } else { creq3 }
-
-                    match try http.Client.execute(final_req) {
-                        .Ok(up_resp) => {
-                            let up_txt = up_resp.text() catch { _ => "" }
-                            let ct = up_resp.header("content-type") ?? "application/json"
-                            return http.Response.text(up_resp.status, up_txt)
-                                .with_content_type(ct)
-                                .with_header("x-kubona-engine", "go-proxy")
-                                .with_header("x-content-type-options", "nosniff")
-                        },
-                        .Err(_) => return http.Response.json(502, ErrorResp { ok: false, error: "go_upstream_proxy_failed" })
-                            .with_header("x-kubona-engine", "go-proxy"),
-                    }
+                if ApiCtx.go_upstream_url().len() > 0 {
+                    return proxy_or_501(req, "fallback")
                 }
                 http.Response.json(404, ErrorResp { ok: false, error: "not_found" })
             },
@@ -2765,6 +2782,57 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
             .with_header("x-ratelimit-remaining", "${rl_rem}")
             .with_header("x-content-type-options", "nosniff")
             .with_header("referrer-policy", "no-referrer")
+}
+
+/// PROD-01: Forward unported Go-only routes to `KUBONA_GO_UPSTREAM_URL` when configured,
+/// or fail closed with honest `501 Not Implemented` (never fabricate `200 {"ok":true}`).
+pub fn proxy_or_501(req: http.Request, route_name: str) -> http.Response needs { ApiCtx, http.Client } {
+    let upstream = ApiCtx.go_upstream_url()
+    if upstream.len() > 0 {
+        let pb = std.bytes.Bytes.with_capacity(req.path().len())
+        pb.push_bytes(req.path())
+        let path_s = pb.to_str() ?? "/"
+        let qb = std.bytes.Bytes.with_capacity(req.query().len())
+        qb.push_bytes(req.query())
+        let query_s = qb.to_str() ?? ""
+        let target = if query_s.len() > 0 { "${upstream}${path_s}?${query_s}" } else { "${upstream}${path_s}" }
+
+        let creq = match req.method() {
+            .Post => http.ClientRequest.post(target),
+            .Put => http.ClientRequest.put(target),
+            .Delete => http.ClientRequest.delete(target),
+            .Patch => http.ClientRequest.patch(target),
+            _ => http.ClientRequest.get(target),
+        }
+        let creq2 = if req.header("authorization") is .Some(a) {
+            creq.with_header("authorization", a) catch { _ => return http.Response.json(400, ErrorResp { ok: false, error: "invalid_proxy_header" }) }
+        } else { creq }
+        let creq3 = if req.header("content-type") is .Some(ct) {
+            creq2.with_header("content-type", ct) catch { _ => return http.Response.json(400, ErrorResp { ok: false, error: "invalid_proxy_header" }) }
+        } else { creq2 }
+        let blen = req.body_span.len.to_u64()
+        let boff = req.body_span.off.to_u64()
+        let final_req = if blen > 0 && boff + blen <= req.rx.len() {
+            let bb = std.bytes.Bytes.with_capacity(blen)
+            bb.push_bytes(req.rx.view_of()[boff..boff + blen])
+            let body_vec = bb.into_vec()
+            creq3.with_bytes_body(move body_vec)
+        } else { creq3 }
+
+        match try http.Client.execute(final_req) {
+            .Ok(up_resp) => {
+                let up_txt = up_resp.text() catch { _ => "" }
+                let ct = up_resp.header("content-type") ?? "application/json"
+                return http.Response.text(up_resp.status, up_txt)
+                    .with_content_type(ct)
+                    .with_header("x-kubona-engine", "go-proxy")
+                    .with_header("x-content-type-options", "nosniff")
+            },
+            .Err(_) => return http.Response.json(502, ErrorResp { ok: false, error: "go_upstream_proxy_failed" })
+                .with_header("x-kubona-engine", "go-proxy"),
+        }
+    }
+    http.Response.text(501, "{\"ok\":false,\"error\":\"not_implemented_in_blood\",\"route\":\"${json_str_escape(route_name)}\",\"hint\":\"Set KUBONA_GO_UPSTREAM_URL to strangler-proxy this route to Go kubonad\"}").with_content_type("application/json")
 }
 
 fn is_loopback_origin(origin: str) -> bool {
@@ -2882,6 +2950,7 @@ fn parse_port(s: str) -> u16 {
 pub fn main() -> u8 {
     provide {
         std.sys.Host,
+        std.tasks.PoolTasks,
         kubona_sqlite.SqlSys,
         kubona_crypto.PqcSys,
         http.DnsLookup,

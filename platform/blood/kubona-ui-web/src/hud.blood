@@ -37,10 +37,16 @@ pub struct Model {
     pub strict_qec_null_mask: bool = true,
     pub agent_cursors_live: bool = true,
     pub acoustic_sfx_enabled: bool = false,
+    pub live_connected: bool = false,
+    pub live_events: u64 = 0u64,
+    pub live_qec_runs: u64 = 0u64,
+    pub live_delta_mha: f32 = 0.0,
+    pub live_fci_ha: f32 = 0.0,
+    pub live_tm_score: f32 = 0.0,
 }
 
-/// Zero-alloc GPU vector paint of live VQE + QEC telemetry inside the Wasm 12-plane HUD.
-fn paint_chromosphere_scope(mut c: ui.canvas.Ctx, epistemic_ix: u64) {
+/// Zero-alloc GPU vector paint of live VQE + QEC telemetry inside the Wasm 12-plane HUD (`PROD-23`).
+fn paint_chromosphere_scope(mut c: ui.canvas.Ctx, epistemic_ix: u64, delta_mha: f32, live_connected: bool) {
     let x0: f32 = 10.0
     let x1: f32 = 340.0
     let y0: f32 = 10.0
@@ -80,22 +86,34 @@ fn paint_chromosphere_scope(mut c: ui.canvas.Ctx, epistemic_ix: u64) {
     let gate_y = y1 - (y1 - y0) * 0.24
     c.line(ui.canvas.Pt.new(x0, gate_y), ui.canvas.Pt.new(x1 - 46.0, gate_y), fci_st)
 
-    let ys: [f32; 7] = [0.88, 0.66, 0.48, 0.34, 0.27, 0.25, 0.24]
+    // Normalize live measured residual delta_mha against 1.6 mHa gate (0.24 = chemical accuracy floor)
+    let norm_end: f32 = if live_connected {
+        let ratio = if delta_mha < 0.0 { 0.0 } else if delta_mha > 8.0 { 8.0 } else { delta_mha }
+        let y_f = 0.22 + (ratio / 8.0) * 0.58
+        if y_f > 0.86 { 0.86 } else { y_f }
+    } else {
+        0.24
+    }
     let span_x = x1 - x0 - 52.0
     let span_y = y1 - y0
     let i: u64 = 0u64
     while i < 6u64 {
-        let px0 = x0 + (i.to_f32() / 6.0) * span_x
-        let py0 = y1 - ys[i] * span_y
-        let px1 = x0 + ((i + 1u64).to_f32() / 6.0) * span_x
-        let py1 = y1 - ys[i + 1u64] * span_y
+        let t0 = i.to_f32() / 6.0
+        let t1 = (i + 1u64).to_f32() / 6.0
+        let yv0 = norm_end + (0.88 - norm_end) * (1.0 - t0) * (1.0 - t0)
+        let yv1 = norm_end + (0.88 - norm_end) * (1.0 - t1) * (1.0 - t1)
+        let px0 = x0 + t0 * span_x
+        let py0 = y1 - yv0 * span_y
+        let px1 = x0 + t1 * span_x
+        let py1 = y1 - yv1 * span_y
         c.line(ui.canvas.Pt.new(px0, py0), ui.canvas.Pt.new(px1, py1), curve_st)
         i += 1u64
     }
+    let end_y = y1 - norm_end * span_y
     c.quad_bezier(
         ui.canvas.Pt.new(x0, y1 - 0.88 * span_y),
-        ui.canvas.Pt.new(x0 + span_x * 0.34, y1 - 0.26 * span_y),
-        ui.canvas.Pt.new(x0 + span_x, gate_y),
+        ui.canvas.Pt.new(x0 + span_x * 0.34, y1 - (norm_end + 0.14) * span_y),
+        ui.canvas.Pt.new(x0 + span_x, end_y),
         pulse_st
     )
     c.arc(ui.canvas.Pt.new(x1 - 20.0, y0 + 22.0), 14.0, 0.0, 4.3, spin_st)
@@ -149,10 +167,17 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
     let scale_lbl = SCALE_LABELS[s.scale_ix]
     let ep_lbl = EPISTEMIC_LABELS[s.epistemic_ix]
     let ep_ix = s.epistemic_ix
+    let dmha = s.live_delta_mha
+    let is_live = s.live_connected
+    let scope_hdr = if s.live_connected {
+        "Live Scope · ${s.live_events} ev · ${s.live_qec_runs} QEC · Δ=${s.live_delta_mha} mHa"
+    } else {
+        "Zero-Alloc GPU Vector Scope · ${ep_lbl}"
+    }
 
     v.col("hud_root", ui.Box { w: .Fill, h: .Fill, gap: 6.0, style: root }) { mut v =>
         v.row("hud_header", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            v.text("hud_title", "Blood Native 12-Plane Wasm HUD · Liquid Glass", title)
+            v.text("hud_title", "Blood Native 12-Plane Wasm HUD v2 · Live Telemetry", title)
             v.space()
             v.row("hud_scale_pill", ui.Box { align: .Center, style: pill_badge }) { mut v =>
                 v.text("hud_scale", "Scale: ${scale_lbl}", sub)
@@ -164,9 +189,9 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
 
         v.row("hud_body", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
             v.col("hud_left", ui.Box { w: .Fill, gap: 6.0, style: card }) { mut v =>
-                v.text("scope_lbl", "Zero-Alloc GPU Vector Scope · ${ep_lbl}", sub)
+                v.text("scope_lbl", scope_hdr, sub)
                 v.canvas("chromo_scope", ui.Size { w: 320.0, h: 78.0 }) { mut c, _ =>
-                    paint_chromosphere_scope(mut c, ep_ix)
+                    paint_chromosphere_scope(mut c, ep_ix, dmha, is_live)
                 }
                 v.row("scale_bar", ui.Box { gap: 4.0 }) { mut v =>
                     for idx in 0..5u64 {

@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { API_BASE, apiFetch, authHeaders, createSessionDiscoveryClaim, evaluateCodesignArtifact, evaluateCodesignBatch, fetchCodesignPacks, fetchCodesignRuns, fetchCodesignVerified, fetchSessions, hasOperatorBearer, rerunCodesignProposal, runFamilySearch, scoreCodesignBudget } from '@/lib/api';
 import { useAuthPhase, useMultiLabAuthRequired } from '@/domain/auth-state';
 import type { CodesignBudgetResult, CodesignFamiliesResult, CodesignFrontierResult, CodesignPacksResult, CodesignRerunResult, CodesignVerifiedResult } from '@/lib/api';
 import type { Session } from '@/types';
 import { Chart } from '@/components/data/LazyChart';
 import { CircuitDiagram } from '@/components/common/CircuitDiagram';
-import { Field, Select } from '@/components/ui/Forms';
+import { Field, Select, TextArea } from '@/components/ui/Forms';
 import { fetchJobs, fetchQecRuns, type Job, type QecRunRecord } from '@/domain/research';
 import { Button } from '@/components/ui/Button';
 import type { ChartSpec } from '@/components/data/chart';
@@ -17,25 +17,14 @@ import { writeSettlementLabel } from '@/domain/write-settlement';
 const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
 const LazyBloodDiffViewer = React.lazy(() => import('@/components/chromosphere/BloodDiffViewer'));
 
-const LOGICAL_QASM_SAMPLE = `OPENQASM 3.0;
-include "stdgates.inc";
-qubit[4] q;
-// Logical Givens 2-qubit rotation (pre-Heron lowering)
-ry(0.36) q[0];
-cx q[0], q[1];
-ry(-0.36) q[1];
-cx q[0], q[1];`;
-
-const HERON_ISA_QASM_SAMPLE = `OPENQASM 3.0;
-include "stdgates.inc";
-qubit[4] q;
-// Heron r2 native 1-CZ + ISA-RZ CDR compiled circuit
-rz(1.5708) q[0];
-sx q[0];
-rz(0.3600) q[0];
-cz q[0], q[1];
-rz(-0.3600) q[1];
-sx q[1];`;
+const DEFAULT_QASM_INPUT = `OPENQASM 2.0;
+include "qelib1.inc";
+qreg q[4];
+h q[0];
+cx q[0],q[1];
+rz(0.785398) q[1];
+cx q[1],q[2];
+t q[2];`;
 
 // Circuit co-design cockpit (read-only scoring).
 // Talks only to Go (:8080) read-only routes; validity ground truth stays
@@ -1377,27 +1366,122 @@ export function CodesignCockpit({ sessionId, accessReady = true }: { sessionId?:
         </React.Suspense>
       </div>
 
-      {/* AUDIT2-17: OpenQASM 3 Logical <-> Heron ISA-RZ Visual Diff (`blood-pkg-diff-myers`) */}
-      <details open className="rounded-card border border-border bg-surface p-3" data-testid="codesign-qasm-diff-ast">
-        <summary className="cursor-pointer text-label font-semibold text-text">
-          OpenQASM 3 Logical ↔ Heron r2 ISA-RZ Compilation Diff (Blood Myers pkg/diff)
-        </summary>
-        <div className="mt-2.5">
-          <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood QASM diff…</div>}>
-            <LazyBloodDiffViewer
-              baselineText={LOGICAL_QASM_SAMPLE}
-              candidateText={HERON_ISA_QASM_SAMPLE}
-              title="OpenQASM 3 Logical vs Heron r2 1-CZ + ISA-RZ"
-              baselineLabel="Logical Givens"
-              candidateLabel="Heron r2 ISA-RZ"
-            />
-          </React.Suspense>
-        </div>
-      </details>
+      {/* PROD-19: Live QASM -> Native QIR BaseProfile Compiler + Blood Myers Diff + AST Stats */}
+      <LiveQasmQirDiffSection />
 
       <div className="rounded-card border border-warning-edge bg-warning-wash p-4 text-[12px] text-warning-ink">
         Validity ground truth is the Python kickmix evaluator (simulator-only, Aer local). This cockpit scores numbers only — never verdicts. Paper gains (12×/32×/39×/…) are Anthropic-claimed until independently rerun.
       </div>
     </div>
+  );
+}
+
+function LiveQasmQirDiffSection() {
+  const [bloodCapable, setBloodCapable] = useState(false);
+  const [qasmInput, setQasmInput] = useState(DEFAULT_QASM_INPUT);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [compiled, setCompiled] = useState<{
+    source_qasm: string;
+    compiled_qir: string;
+    num_qubits: number;
+    gate_depth: number;
+    total_gates: number;
+    ast_tokens: number;
+  } | null>(null);
+
+  const runCompileDiff = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { API_BASE } = await import('@/lib/api');
+      const res = await fetch(`${API_BASE}/api/visual/qasm-compile-diff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ qasm: qasmInput }),
+      });
+      if (!res.ok) throw new Error(`QIR compile-diff refused (HTTP ${res.status})`);
+      const data = (await res.json()) as {
+        ok?: boolean;
+        source_qasm?: string;
+        compiled_qir?: string;
+        num_qubits?: number;
+        gate_depth?: number;
+        total_gates?: number;
+        ast_tokens?: number;
+      };
+      if (data.ok && data.compiled_qir) {
+        setCompiled({
+          source_qasm: data.source_qasm ?? qasmInput,
+          compiled_qir: data.compiled_qir,
+          num_qubits: data.num_qubits ?? 0,
+          gate_depth: data.gate_depth ?? 0,
+          total_gates: data.total_gates ?? 0,
+          ast_tokens: data.ast_tokens ?? 0,
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'QIR compilation unavailable');
+    } finally {
+      setBusy(false);
+    }
+  }, [qasmInput]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void import('@/lib/blood-capability').then(({ probeBloodVisualCapability }) =>
+      probeBloodVisualCapability().then((ok) => {
+        if (cancelled || !ok) return;
+        setBloodCapable(true);
+        void runCompileDiff();
+      }),
+    );
+    return () => {
+      cancelled = true;
+    };
+    // Run initial capability probe + compile-diff once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!bloodCapable) return null;
+
+  return (
+    <details open className="rounded-card border border-border bg-surface p-3 space-y-2.5" data-testid="codesign-qasm-diff-ast">
+      <summary className="cursor-pointer text-label font-semibold text-text">
+        Live OpenQASM ↔ Native QIR BaseProfile Compilation Diff &amp; AST (kubona-qir-core + Blood pkg/diff)
+      </summary>
+      <div className="space-y-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-caption text-muted">
+            {compiled
+              ? `${compiled.num_qubits} qubits · depth ${compiled.gate_depth} · ${compiled.total_gates} gates · ${compiled.ast_tokens} AST tokens`
+              : 'Ready to compile OpenQASM via kubona-qir-core'}
+          </span>
+          <Button size="compact" variant="secondary" disabled={busy} onClick={() => void runCompileDiff()}>
+            {busy ? 'Compiling…' : 'Compile QIR & Diff'}
+          </Button>
+        </div>
+        <TextArea
+          label="OpenQASM circuit input"
+          value={qasmInput}
+          onChange={(e) => setQasmInput(e.target.value)}
+          rows={5}
+          spellCheck={false}
+          className="font-mono text-caption"
+        />
+        {error && <p role="status" className="text-caption font-mono text-warning-ink">{error}</p>}
+        {compiled && (
+          <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood QASM/QIR diff…</div>}>
+            <LazyBloodDiffViewer
+              baselineText={compiled.source_qasm}
+              candidateText={compiled.compiled_qir}
+              title="Live OpenQASM vs Compiled QIR BaseProfile LLVM IR"
+              baselineLabel="OpenQASM Source"
+              candidateLabel="Native QIR LLVM IR"
+            />
+          </React.Suspense>
+        )}
+      </div>
+    </details>
   );
 }

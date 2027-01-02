@@ -418,4 +418,39 @@ describe('BioAlignStudio in a real browser', () => {
     await screen.getByRole('button', { name: /Structural lead: query vs target-1/ }).click();
     await expect.poll(() => screen.container.textContent ?? '').toContain('transitions=1');
   });
+
+  it('clusters live settled alignments via Blood pkg/kmeans and surfaces HTTP errors', async () => {
+    let kmeansCalls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/bio/kmeans')) {
+        kmeansCalls += 1;
+        if (kmeansCalls === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                ok: true,
+                clustered: true,
+                inertia: 0.0412,
+                clusters: [
+                  { id: 'target-1', cluster: 0, tm_score: 0.92, rmsd: 0.78 },
+                  { id: 'target-2', cluster: 1, tm_score: 0.64, rmsd: 2.15 },
+                ],
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        return Promise.resolve(new Response('err', { status: 503 }));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ ok: true, structures: [], conjectures: [] }), { status: 200 }));
+    });
+
+    const saved = makeJob('job-kmeans-1', 'JOB_STATUS_COMPLETED', makeResult());
+    const screen = await render(<BioAlignStudio sessionId="s1" jobs={[saved]} />);
+    await expect.element(screen.getByTestId('bioalign-kmeans-constellation')).toBeVisible();
+    await expect.poll(() => screen.getByTestId('bioalign-kmeans-constellation').element().textContent ?? '').toContain('C1 · TM 0.920');
+    await screen.getByRole('button', { name: 'Cluster Cohort' }).click();
+    await expect.poll(() => screen.getByTestId('bioalign-kmeans-constellation').element().textContent ?? '').toContain('HTTP 503');
+  });
 });

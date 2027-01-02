@@ -628,3 +628,118 @@ export async function fetchBloodVisualScene(baseUrl?: string): Promise<BloodVisu
   }
   return (await res.json()) as BloodVisualSceneSnapshot;
 }
+
+export interface BloodVisualTelemetry {
+  ok: boolean;
+  chemistry: {
+    has_anchor: boolean;
+    molecule: string;
+    bond_distance: number;
+    fci_exact_energy: number;
+    rhf_energy: number;
+  };
+  heron: {
+    device: string;
+    two_qubit_error: number;
+    ecr_scale: number;
+    t1_us: number;
+    t2_us: number;
+    source: string;
+  };
+  bb72: {
+    n: number;
+    k: number;
+    hx_rows: number;
+    hz_rows: number;
+    symplectic_orthogonal_mod2: boolean;
+    qec_runs: number;
+    min_ler: number | null;
+  };
+  bioalign: {
+    max_tm_score: number | null;
+  };
+  lut_presets: string[];
+}
+
+export async function fetchBloodVisualTelemetry(sessionId = '', baseUrl?: string): Promise<BloodVisualTelemetry> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
+  const res = await fetch(`${root}/api/visual/telemetry${qs}`);
+  if (!res.ok) throw new Error(`Blood visual telemetry unavailable (HTTP ${res.status})`);
+  return (await res.json()) as BloodVisualTelemetry;
+}
+
+export interface BloodTimelineKeyframe {
+  ok: boolean;
+  engine: string;
+  frame_ix: number;
+  total_frames: number;
+  fps: number;
+  speed: number;
+  time_ns: number;
+  time_s: number;
+  param_value: number;
+}
+
+export async function evalBloodTimelineKeyframe(
+  opts: { frame_ix: number; total_frames?: number; fps?: number; speed?: number; start_val?: number; end_val?: number },
+  baseUrl?: string,
+): Promise<BloodTimelineKeyframe> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/timeline/eval`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(opts),
+  });
+  if (!res.ok) throw new Error(`Blood timeline eval failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodTimelineKeyframe;
+}
+
+export async function exportBloodDocumentary(
+  opts: { shaderId: KubonaShaderId; lut?: string; frames?: number; width?: number; height?: number },
+  baseUrl?: string,
+): Promise<BloodCinemaExportResult> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/visual/documentary`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    body: JSON.stringify({
+      shader_id: opts.shaderId,
+      lut: opts.lut ?? 'aces_obsidian',
+      frames: opts.frames ?? 6,
+      width: opts.width ?? 128,
+      height: opts.height ?? 96,
+    }),
+  });
+  if (!res.ok) throw new Error(`Blood 4D documentary export failed (HTTP ${res.status})`);
+  const blob = await res.blob();
+  return {
+    blob,
+    format: res.headers.get('x-kubona-cinema-format') ?? 'kbd4_ffv1_wav_documentary',
+    evidenceId: res.headers.get('x-kubona-evidence-id') ?? '',
+    payloadSha256: res.headers.get('x-kubona-payload-sha256') ?? '',
+    frames: Number(res.headers.get('x-kubona-frames') ?? opts.frames ?? 6),
+  };
+}
+
+export interface BloodTrieSummary {
+  ok: boolean;
+  engine: string;
+  trie_entries: number;
+  longest_prefix_match: string;
+  events_compact: string;
+  events_grouped: string;
+  shots_compact: string;
+  min_ler_human: string;
+}
+
+export async function fetchBloodTrieSummary(query: string, baseUrl?: string): Promise<BloodTrieSummary> {
+  const root = baseUrl !== undefined ? baseUrl : API_BASE;
+  const res = await fetch(`${root}/api/search/trie-humanize`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query }),
+  });
+  if (!res.ok) throw new Error(`Blood trie summary failed (HTTP ${res.status})`);
+  return (await res.json()) as BloodTrieSummary;
+}

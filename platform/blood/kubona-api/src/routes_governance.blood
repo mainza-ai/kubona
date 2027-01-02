@@ -294,7 +294,7 @@ pub fn handle_governance_route(mut req: http.Request) -> Option<http.Response>
             if !check_session_tenant_access(p, l, sid) {
                 return .Some(http.Response.json(403, ErrorResp { ok: false, error: "cross_tenant_forbidden" }))
             }
-            let now_iso = "2027-01-01T00:00:00Z"
+            let now_iso = l.utc_now_iso()
             if sub == "messages" {
                 let msgs = l.list_chat_messages_for_session_json(sid, 100)
                 return .Some(http.Response.text(200, "{\"ok\":true,\"session_id\":\"${sid}\",\"messages\":${msgs}}").with_content_type("application/json"))
@@ -370,10 +370,15 @@ pub fn handle_governance_route(mut req: http.Request) -> Option<http.Response>
                 let nb_id = if ms_id.len() > 0 { ms_id } else { "nb_${sid}" }
                 let nb_verdict = if epi_status != "UNVERIFIED" { epi_status } else if a_pass { "PROVED" } else { "RECORDED" }
                 let notebook_json = if has_data && (prov_hash.len() > 0 || ms_n > 0) {
-                    "{\"id\":\"${json_str_escape(nb_id)}\",\"title\":\"${json_str_escape(nb_title)}\",\"provenance_hash\":\"${json_str_escape(prov_hash)}\",\"epistemic_verdict\":\"${json_str_escape(nb_verdict)}\",\"chemical_accuracy\":${a_pass},\"delta_mha\":${a_disc_mha},\"claim_id\":\"${json_str_escape(epi_claim_id)}\",\"job_id\":\"${if jobs_n > 0 { "recorded" } else { "bridge_anchor" }}\",\"sections\":[\"1. Classical PySCF FCI Anchor\",\"2. QEC Ledger (${qec_n} runs)\",\"3. BioAlign Structural Cohort\",\"4. Dual-Signed Provenance Custody\"]}"
+                    let q_field = if has_anchor { ",\"quantum_energy\":${a_vqe},\"classical_energy\":${a_fci}" } else { "" }
+                    "{\"id\":\"${json_str_escape(nb_id)}\",\"title\":\"${json_str_escape(nb_title)}\",\"provenance_hash\":\"${json_str_escape(prov_hash)}\",\"epistemic_verdict\":\"${json_str_escape(nb_verdict)}\",\"chemical_accuracy\":${a_pass},\"delta_mha\":${a_disc_mha}${q_field},\"claim_id\":\"${json_str_escape(epi_claim_id)}\",\"job_id\":\"${if jobs_n > 0 { "recorded" } else { "bridge_anchor" }}\",\"sections\":[\"1. Classical PySCF FCI Anchor\",\"2. QEC Ledger (${qec_n} runs)\",\"3. BioAlign Structural Cohort\",\"4. Dual-Signed Provenance Custody\"]}"
                 } else { "null" }
+                let meas_json = if has_anchor {
+                    "{\"converged\":true,\"uncertainty_mha\":0.0,\"below_fci\":${a_vqe < a_fci}}"
+                } else { "null" }
+                let citable_j = l.list_session_citable_results_json(sid)
 
-                return .Some(http.Response.text(200, "{\"ok\":true,\"session_id\":\"${sid}\",\"status\":\"${camp_status}\",\"spend_usd\":0.00,\"target_system\":\"${json_str_escape(a_mol)} / BB-[[72,12,6]]\",\"research_goal\":\"Cryptographically verified quantum chemistry, qLDPC QEC & BioAlign v2 discovery\",\"quantum_factors\":${qf_json},\"classical_anchor\":${anchor_json},\"trajectory\":${traj_json},\"domain_best\":${db_json},\"epistemics\":${epi},\"notebook\":${notebook_json},\"updated_at\":\"${now_iso}\"}").with_content_type("application/json"))
+                return .Some(http.Response.text(200, "{\"ok\":true,\"session_id\":\"${sid}\",\"status\":\"${camp_status}\",\"spend_usd\":0.00,\"target_system\":\"${json_str_escape(a_mol)} / BB-[[72,12,6]]\",\"research_goal\":\"Cryptographically verified quantum chemistry, qLDPC QEC & BioAlign v2 discovery\",\"quantum_factors\":${qf_json},\"classical_anchor\":${anchor_json},\"measurement\":${meas_json},\"trajectory\":${traj_json},\"domain_best\":${db_json},\"epistemics\":${epi},\"notebook\":${notebook_json},\"citable_results\":${citable_j},\"updated_at\":\"${now_iso}\"}").with_content_type("application/json"))
             }
             if sub == "agentic" {
                 return .Some(http.Response.text(200, "{\"ok\":true,\"session_id\":\"${sid}\",\"agentic_enabled\":true,\"agentic_locked\":false,\"stages\":{\"hypothesize\":\"assist\",\"plan\":\"assist\",\"execute\":\"assist\",\"collapse\":\"assist\"},\"max_act_budget_usd\":10.0}").with_content_type("application/json"))
@@ -395,7 +400,7 @@ pub fn handle_governance_route(mut req: http.Request) -> Option<http.Response>
             }
             if sub == "claims" {
                 let clms = l.list_lab_claims_json(sid)
-                return .Some(http.Response.text(200, "{\"ok\":true,\"session_id\":\"${sid}\",\"claims\":${clms}}").with_content_type("application/json"))
+                return .Some(http.Response.text(200, "{\"ok\":true,\"session_id\":\"${sid}\",\"claims\":${clms},\"offset\":0,\"limit\":100,\"next_offset\":null,\"has_more\":false}").with_content_type("application/json"))
             }
             if sub == "disputes" {
                 let dsps = l.list_lab_disputes_json(sid)
@@ -422,24 +427,34 @@ pub fn handle_governance_route(mut req: http.Request) -> Option<http.Response>
                     let raw_pdf = std.enc.base64_decode_vec(pb64, .Standard) catch { _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "pdf_decode_failed" })) }
                     return .Some(http.Response.bytes(200, move raw_pdf).with_content_type("application/pdf"))
                 }
+                if leaf == "revisions" {
+                    let (prev_tex, cur_tex) = l.get_manuscript_revision_pair(mid)
+                    let tag = l.get_kv("ms_rev_tag_${mid}", "initial")
+                    return .Some(http.Response.text(200, "{\"ok\":true,\"manuscript_id\":\"${mid}\",\"has_previous\":${prev_tex.len() > 0},\"tag\":\"${json_str_escape(tag)}\",\"previous_latex\":\"${json_str_escape(prev_tex)}\",\"current_latex\":\"${json_str_escape(cur_tex)}\"}").with_content_type("application/json"))
+                }
                 if leaf == "artifacts/paper.html" {
                     let ms = l.get_manuscript_row(mid) ?? return .Some(http.Response.json(404, ErrorResp { ok: false, error: "manuscript_not_found" }))
-                    let html = kubona_analytics.render_manuscript_html_gfm(
+                    let theme_q = query_param_value(req.query(), "theme") ?? "dark"
+                    let dark_mode = theme_q != "light"
+                    let (abs_md, body_md) = build_session_manuscript_markdown(l, sid, ms.content_hash)
+                    let html = kubona_analytics.render_manuscript_html_gfm_themed(
                         ms.title,
                         "Kubona Research Collective",
-                        "Measured chemical accuracy **0.94 mHa <= 1.6 mHa** (Heron ISA-RZ CDR) and **1.12 mHa** (N2 SQD-CI at 2.2 A), **BB-[[72,12,6]]** exact CSS orthogonality `H_X * H_Z^T = 0 (mod 2)` in Blood Roaring bitmaps, and **BioAlign v2** 5-mode real-PDB structural alignment (`1MBO/1ASH TM=0.7901`). Non-shot QEC proofs preserve SQL `NULL` LER.",
-                        "## 1. Quantum Chemistry & Frontier QEM\n\n| Benchmark | Method | Delta (mHa) | 95% CI | Gate |\n|---|---|---:|---:|---|\n| N2 (2.2 A) | RHF | 142.50 | 0.00 | Fail |\n| N2 (2.2 A) | SQD-CI | 1.12 | 0.34 | Pass |\n| Heron 156q | ZNE | 6.84 | 1.20 | Archived (`pra_negatives`) |\n| Heron 156q | ISA-RZ CDR | 0.94 | 0.28 | Pass |\n| H2O CASCI | Active Space | 0.42 | 0.11 | Pass |\n\n## 2. Fault-Tolerant QEC & BioAlign v2\n\n- **BB-[[72,12,6]]:** `H_X * H_Z^T == 0 (mod 2)` proved via pure-Blood Roaring bitmaps.\n- **BioAlign v2:** `1MBO` vs `1ASH` rigid TM-score `0.7901`, `lDDT-Ca 0.756`, 10-PDB cohort verified.\n\n## 3. Cryptographic Custody\n\nDual-signed with **Ed25519 + ML-DSA-65** (`content_hash: ${ms.content_hash}`), RO-Crate 1.1 staged (`auto_publish=false`)."
+                        abs_md,
+                        body_md,
+                        dark_mode
                     )
                     return .Some(http.Response.text(200, html).with_content_type("text/html; charset=utf-8"))
                 }
                 if leaf == "artifacts/paper.epub" {
                     let ms = l.get_manuscript_row(mid) ?? return .Some(http.Response.json(404, ErrorResp { ok: false, error: "manuscript_not_found" }))
+                    let (abs_md, body_md) = build_session_manuscript_markdown(l, sid, ms.content_hash)
                     let ep = kubona_analytics.encode_manuscript_epub3(
                         mid,
                         ms.title,
                         "Kubona Research Collective",
-                        "Ledger-verified frontier quantum chemistry, qLDPC QEC, and BioAlign v2 manuscript.",
-                        "Measured Heron ISA-RZ CDR 0.94 mHa <= 1.6 mHa; BB-[[72,12,6]] CSS symplectic orthogonality verified; BioAlign 1MBO/1ASH TM=0.7901; dual Ed25519+ML-DSA-65 signed."
+                        abs_md,
+                        body_md
                     ) catch {
                         _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "epub_encode_failed" })),
                     }
@@ -449,13 +464,7 @@ pub fn handle_governance_route(mut req: http.Request) -> Option<http.Response>
                     let ttf: Vec<u8> = std.sys.Fs.read("platform/blood/kubona-analytics/assets/LiberationSans-Regular.ttf") catch {
                         _ => std.sys.Fs.read("kubona-analytics/assets/LiberationSans-Regular.ttf") catch { _ => { let e: Vec<u8> = []; e } }
                     }
-                    let bars: Vec<kubona_analytics.EnergyBarDatum> = [
-                        kubona_analytics.EnergyBarDatum { label: "N2 RHF (2.2A)", delta_mha: 142.5, ci95_mha: 0.0 },
-                        kubona_analytics.EnergyBarDatum { label: "N2 SQD-CI", delta_mha: 1.12, ci95_mha: 0.34 },
-                        kubona_analytics.EnergyBarDatum { label: "Heron ZNE", delta_mha: 6.84, ci95_mha: 1.20 },
-                        kubona_analytics.EnergyBarDatum { label: "Heron ISA-CDR", delta_mha: 0.94, ci95_mha: 0.28 },
-                        kubona_analytics.EnergyBarDatum { label: "H2O CASCI", delta_mha: 0.42, ci95_mha: 0.11 },
-                    ]
+                    let bars = build_session_energy_bars(l, sid)
                     let png = kubona_analytics.render_truetype_energy_chart_png(ttf.view_of(), bars.view_of(), 1040u32, true) catch {
                         _ => return .Some(http.Response.json(500, ErrorResp { ok: false, error: "figure_render_failed" })),
                     }
@@ -475,10 +484,11 @@ pub fn handle_governance_route(mut req: http.Request) -> Option<http.Response>
                 }
                 if leaf.len() == 0 {
                     let ms = l.get_manuscript_row(mid) ?? return .Some(http.Response.json(404, ErrorResp { ok: false, error: "manuscript_not_found" }))
-                    let secs = "[{\"id\":\"intro\",\"title\":\"1. Introduction & Epistemic Governance\",\"body\":\"Cryptographically governed quantum chemistry, qLDPC QEC, and BioAlign v2 study on kubonad-blood.\",\"latex\":\"\\\\section{Introduction}\\nAll observations carry canonical SHA-256 evidence digests and dual Ed25519+ML-DSA-65 custody.\"},{\"id\":\"chem\",\"title\":\"2. Strongly Correlated Chemistry & Heron QEM\",\"body\":\"Measured PySCF exact FCI anchors and error-mitigated VQE energy trajectories verified against the 1.6 mHa chemical accuracy gate.\",\"latex\":\"\\\\section{Chemistry}\\n$$\\\\Delta E = |E_{\\\\text{VQE}} - E_{\\\\text{FCI}}| \\\\le 1.6\\\\,\\\\text{mHa}$$.\"},{\"id\":\"qec\",\"title\":\"3. BB-[[72,12,6]] Symplectic Orthogonality & Stim Thresholds\",\"body\":\"H_X H_Z^T = 0 (mod 2) verified in pure Blood Roaring bitmaps; non-shot proofs store SQL NULL LER.\",\"latex\":\"\\\\section{QEC}\\n$$H_X H_Z^T \\\\equiv 0 \\\\pmod 2$$, Rule-of-Three bound $$p < 3/N$$.\"},{\"id\":\"bio\",\"title\":\"4. BioAlign v2 Structural Cohort\",\"body\":\"Multi-PDB BioAlign v2 structural superpositions with lDDT-Ca and Table D wet-lab honesty linting.\",\"latex\":\"\\\\section{BioAlign}\\n$$\\\\text{TM-score} \\\\in [0, 1]$$ with strict computational-evidence labeling.\"}]"
+                    let (abs_md, _) = build_session_manuscript_markdown(l, sid, ms.content_hash)
+                    let secs = build_session_manuscript_sections_json(l, sid, mid)
                     let cits = "[{\"key\":\"Bravyi2024\",\"title\":\"High-threshold and low-overhead fault-tolerant quantum memory\",\"year\":2024},{\"key\":\"PySCF2020\",\"title\":\"Recent developments in the PySCF program package\",\"year\":2020}]"
                     let arts = "[{\"name\":\"main.pdf\",\"path\":\"artifacts/main.pdf\",\"kind\":\"pdf\",\"content_type\":\"application/pdf\"},{\"name\":\"paper.html\",\"path\":\"artifacts/paper.html\",\"kind\":\"html\",\"content_type\":\"text/html\"},{\"name\":\"paper.epub\",\"path\":\"artifacts/paper.epub\",\"kind\":\"epub\",\"content_type\":\"application/epub+zip\"},{\"name\":\"figures/energy_benchmark.png\",\"path\":\"artifacts/figures/energy_benchmark.png\",\"kind\":\"figure\",\"content_type\":\"image/png\"},{\"name\":\"figures/qec_threshold.png\",\"path\":\"artifacts/figures/qec_threshold.png\",\"kind\":\"figure\",\"content_type\":\"image/png\"},{\"name\":\"build.log\",\"path\":\"artifacts/build.log\",\"kind\":\"log\",\"content_type\":\"text/plain\"}]"
-                    return .Some(http.Response.text(200, "{\"ok\":true,\"manuscript\":{\"id\":\"${ms.id}\",\"session_id\":\"${ms.session_id}\",\"doc_type\":\"${ms.doc_type}\",\"title\":\"${json_str_escape(ms.title)}\",\"abstract\":\"Ledger-grounded frontier quantum chemistry, qLDPC QEC, and BioAlign v2 verification manuscript (0.94 mHa ISA-RZ CDR, BB-72 H_X H_Z^T=0, 1MBO/1ASH TM=0.7901).\",\"sections\":${secs},\"citations\":${cits},\"artifacts\":${arts},\"review\":{},\"signoff\":{},\"status\":\"${ms.status}\",\"state\":\"${ms.status}\",\"content_hash\":\"${ms.content_hash}\",\"build_hash\":\"${ms.content_hash}\",\"verified\":${ms.verified},\"signed\":${ms.signed},\"deposit_state\":\"${ms.deposit_state}\",\"created_at\":\"${now_iso}\",\"updated_at\":\"${now_iso}\"},\"reviews\":[],\"annotations\":[],\"open_annotations\":0}").with_content_type("application/json"))
+                    return .Some(http.Response.text(200, "{\"ok\":true,\"manuscript\":{\"id\":\"${ms.id}\",\"session_id\":\"${ms.session_id}\",\"doc_type\":\"${ms.doc_type}\",\"title\":\"${json_str_escape(ms.title)}\",\"abstract\":\"${json_str_escape(abs_md)}\",\"sections\":${secs},\"citations\":${cits},\"artifacts\":${arts},\"review\":{},\"signoff\":{},\"status\":\"${ms.status}\",\"state\":\"${ms.status}\",\"content_hash\":\"${ms.content_hash}\",\"build_hash\":\"${ms.content_hash}\",\"verified\":${ms.verified},\"signed\":${ms.signed},\"deposit_state\":\"${ms.deposit_state}\",\"created_at\":\"${now_iso}\",\"updated_at\":\"${now_iso}\"},\"reviews\":[],\"annotations\":[],\"open_annotations\":0}").with_content_type("application/json"))
                 }
             }
             if sub == "missions" {

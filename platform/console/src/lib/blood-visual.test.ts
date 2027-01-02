@@ -5,13 +5,17 @@ import {
   computeBloodTextDiff,
   diffBloodVisualPngs,
   evalBloodLuaNotebook,
+  evalBloodTimelineKeyframe,
   exportBloodCinemaReel,
+  exportBloodDocumentary,
   exportBloodJournal16,
   fetchBloodAudioSfx,
   fetchBloodOtelTelemetry,
   fetchBloodShaderControls,
   fetchBloodShaderWgsl,
+  fetchBloodTrieSummary,
   fetchBloodVisualScene,
+  fetchBloodVisualTelemetry,
   fuzzyRankBlood,
   getBloodWasmBaseUrl,
   hasWebGpuSupport,
@@ -361,5 +365,67 @@ describe('blood-visual client (VIS-05)', () => {
     expect(otel.p95_ms).toBeCloseTo(3.4);
     expect(otel.hll_unique_sessions).toBe(4);
     await expect(fetchBloodOtelTelemetry(b)).rejects.toThrow('HTTP 503');
+  });
+
+  it('covers Phase 31/32 live visual telemetry, timeline keyframes, 4D documentary, and trie summary helpers', async () => {
+    const b = 'http://127.0.0.1:18080';
+    const telemPayload = {
+      ok: true,
+      chemistry: { has_anchor: true, molecule: 'H2', bond_distance: 0.735, fci_exact_energy: -1.1373, rhf_energy: -1.1167 },
+      heron: { device: 'ibm_marrakesh', two_qubit_error: 0.0028, ecr_scale: 0.28, t1_us: 280.5, t2_us: 210.2, source: 'fidelity-devices.json' },
+      bb72: { n: 72, k: 12, hx_rows: 36, hz_rows: 36, symplectic_orthogonal_mod2: true, qec_runs: 2, min_ler: 0.0024 },
+      bioalign: { max_tm_score: 0.812 },
+      lut_presets: ['aces_obsidian', 'cividis_colorblind', 'nature_print', 'plasma_thermal'],
+    };
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(telemPayload), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(telemPayload), { status: 200 }))
+      .mockResolvedValueOnce(new Response('err', { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ok: true, engine: 'blood-pkg-timeline', frame_ix: 4, total_frames: 12, fps: 24, speed: 1, time_ns: 166666666, time_s: 0.167, param_value: 0.91 }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('err', { status: 422 }))
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([0x4b, 0x42, 0x44, 0x34]), {
+          status: 200,
+          headers: {
+            'x-kubona-cinema-format': 'kbd4_ffv1_wav_documentary',
+            'x-kubona-evidence-id': 'ev_doc_1',
+            'x-kubona-payload-sha256': 'abcd',
+            'x-kubona-frames': '8',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(new Response(new Uint8Array([0x4b, 0x42, 0x44, 0x34]), { status: 200 }))
+      .mockResolvedValueOnce(new Response('err', { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ok: true, engine: 'blood-pkg-trie', trie_entries: 7, longest_prefix_match: 'qec', events_compact: '3', events_grouped: '3', shots_compact: '2.0K', min_ler_human: '0.24%' }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response('err', { status: 502 }));
+
+    expect((await fetchBloodVisualTelemetry('sess-1', b)).chemistry.molecule).toBe('H2');
+    expect((await fetchBloodVisualTelemetry()).bb72.symplectic_orthogonal_mod2).toBe(true);
+    await expect(fetchBloodVisualTelemetry('s', b)).rejects.toThrow('HTTP 503');
+
+    expect((await evalBloodTimelineKeyframe({ frame_ix: 4, total_frames: 12 }, b)).param_value).toBeCloseTo(0.91);
+    await expect(evalBloodTimelineKeyframe({ frame_ix: 0 })).rejects.toThrow('HTTP 422');
+
+    const doc1 = await exportBloodDocumentary({ shaderId: 'orbital_density', lut: 'cividis_colorblind', frames: 8, width: 64, height: 48 }, b);
+    expect(doc1.format).toBe('kbd4_ffv1_wav_documentary');
+    expect(doc1.frames).toBe(8);
+    expect(doc1.evidenceId).toBe('ev_doc_1');
+    const doc2 = await exportBloodDocumentary({ shaderId: 'bb72_tanner_lattice' });
+    expect(doc2.format).toBe('kbd4_ffv1_wav_documentary');
+    expect(doc2.frames).toBe(6);
+    await expect(exportBloodDocumentary({ shaderId: 'orbital_density' }, b)).rejects.toThrow('HTTP 500');
+
+    expect((await fetchBloodTrieSummary('qec', b)).longest_prefix_match).toBe('qec');
+    await expect(fetchBloodTrieSummary('qec')).rejects.toThrow('HTTP 502');
   });
 });

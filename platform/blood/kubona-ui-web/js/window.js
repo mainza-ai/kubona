@@ -382,5 +382,20 @@ export async function openWindow(bytes, width, height, reduced) {
         }
       })
     },
+    pushTelemetry(events, qecRuns, deltaMha, fciHa, tmScore) {
+      if (typeof e.push_telemetry !== 'function') return false
+      return callExport(() => Boolean(e.push_telemetry(
+        handle,
+        BigInt(Math.max(0, Math.floor(events || 0))),
+        BigInt(Math.max(0, Math.floor(qecRuns || 0))),
+        Number(deltaMha || 0),
+        Number(fciHa || 0),
+        Number(tmScore || 0),
+      )))
+    },
+    readGuardsMask() {
+      if (typeof e.read_guards_mask !== 'function') return 0
+      return callExport(() => Number(e.read_guards_mask(handle) >>> 0))
+    },
   }
 }

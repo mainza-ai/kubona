@@ -2085,30 +2085,8 @@ export function BioAlignStudio({
                 }}
               />
             </React.Suspense>
-            {/* AUDIT2-12: Structural Fold Cohort Constellation (Blood pkg/kmeans + Kabsch Superposition summary) */}
-            <div className="mt-2.5 rounded-control border border-border bg-field p-2.5 font-mono text-caption" data-testid="bioalign-kmeans-constellation">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-border/60">
-                <span className="font-semibold text-text">Blood pkg/kmeans Fold Constellation · 10-PDB Structural Cohort</span>
-                <span className="text-accent-ink">
-                  {activeHit ? `Active TM=${formatDecimal(activeHit.tm_score, 3)} · RMSD=${formatDecimal(activeHit.rmsd, 2)} Å` : 'Ready for Kabsch / 2M alignment'}
-                </span>
-              </div>
-              <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-micro">
-                {[
-                  { id: '1MBO↔1ASH', fold: 'Globin α', tm: '0.790', cluster: 'C1' },
-                  { id: '1CLL↔1CFD', fold: 'Calmodulin Hinge', tm: '0.684', cluster: 'C2' },
-                  { id: '1SBT↔4CHA', fold: 'Serine Protease', tm: '0.512', cluster: 'C3' },
-                  { id: '1NLS↔2LTN', fold: 'Lectin 2M CP', tm: '0.842', cluster: 'C4' },
-                  { id: '1HHO↔2HHB', fold: 'Hemoglobin α₂β₂', tm: '0.961', cluster: 'C1' },
-                ].map((c) => (
-                  <div key={c.id} className="rounded-chip border border-border bg-surface px-2 py-1">
-                    <div className="text-text font-semibold">{c.id}</div>
-                    <div className="text-muted truncate">{c.fold}</div>
-                    <div className="text-success-ink">{c.cluster} · TM {c.tm}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            {/* PROD-18: Live Blood pkg/kmeans Fold Clustering over real settled alignments (ZERO hardcoded arrays) */}
+            <BioAlignLiveKmeansPanel activeHit={activeHit} savedJobs={savedJobs} />
           </Disclosure>
         </section>
 
@@ -2552,6 +2530,108 @@ export function BioAlignStudio({
           </p>
         </section>
       </div>
+    </div>
+  );
+}
+
+function BioAlignLiveKmeansPanel({
+  activeHit,
+  savedJobs,
+}: {
+  activeHit: { target_id?: string; tm_score: number; rmsd: number } | null;
+  savedJobs: Array<{ id?: string; result?: { tm_score?: number; rmsd?: number; best_tm_score?: number } }>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [clusters, setClusters] = useState<Array<{ id: string; cluster: number; tm_score: number; rmsd: number }>>([]);
+  const [inertia, setInertia] = useState<number | null>(null);
+
+  const runLiveKmeans = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const points: Array<{ id: string; tm_score: number; rmsd: number }> = [];
+      if (activeHit && Number.isFinite(activeHit.tm_score)) {
+        points.push({
+          id: activeHit.target_id || 'active-hit',
+          tm_score: activeHit.tm_score,
+          rmsd: Number.isFinite(activeHit.rmsd) ? activeHit.rmsd : 0,
+        });
+      }
+      for (const j of savedJobs.slice(0, 12)) {
+        const tm = j.result?.tm_score ?? j.result?.best_tm_score;
+        if (typeof tm === 'number' && Number.isFinite(tm)) {
+          points.push({
+            id: (j.id || 'job').slice(0, 12),
+            tm_score: tm,
+            rmsd: typeof j.result?.rmsd === 'number' ? j.result.rmsd : 0,
+          });
+        }
+      }
+      const { API_BASE } = await import('@/lib/api');
+      const res = await fetch(`${API_BASE}/api/bio/kmeans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ k: Math.min(3, Math.max(1, points.length || 2)), dims: 2, seed: 42, points }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        ok?: boolean;
+        clustered?: boolean;
+        inertia?: number;
+        clusters?: Array<{ id: string; cluster: number; tm_score: number; rmsd: number }>;
+      };
+      setClusters(Array.isArray(data.clusters) ? data.clusters : []);
+      setInertia(typeof data.inertia === 'number' ? data.inertia : null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Blood pkg/kmeans clustering unavailable');
+    } finally {
+      setBusy(false);
+    }
+  }, [activeHit, savedJobs]);
+
+  useEffect(() => {
+    if (!activeHit && savedJobs.length === 0) return;
+    const timer = setTimeout(() => {
+      void runLiveKmeans();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeHit, savedJobs.length, runLiveKmeans]);
+
+  return (
+    <div className="mt-2.5 rounded-control border border-border bg-field p-2.5 font-mono text-caption space-y-2" data-testid="bioalign-kmeans-constellation">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-border/60">
+        <span className="font-semibold text-text">Blood pkg/kmeans Fold Clustering (Live Settled Alignments)</span>
+        <div className="flex items-center gap-2">
+          <span className="text-accent-ink">
+            {activeHit
+              ? `Active TM=${formatDecimal(activeHit.tm_score, 3)} · RMSD=${formatDecimal(activeHit.rmsd, 2)} Å`
+              : inertia !== null
+                ? `Inertia=${formatDecimal(inertia, 4)}`
+                : 'Awaiting settled alignment'}
+          </span>
+          <Button size="compact" variant="secondary" disabled={busy} onClick={() => void runLiveKmeans()}>
+            {busy ? 'Clustering…' : 'Cluster Cohort'}
+          </Button>
+        </div>
+      </div>
+      {error && <p className="text-micro text-warning-ink">{error}</p>}
+      {clusters.length === 0 ? (
+        <p className="text-micro text-muted">
+          No settled BioAlign observations recorded yet. Run an alignment above to cluster real TM-score / RMSD vectors via Blood pkg/kmeans.
+        </p>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-micro">
+          {clusters.map((c) => (
+            <div key={`${c.id}-${c.cluster}`} className="rounded-chip border border-border bg-surface px-2 py-1">
+              <div className="text-text font-semibold truncate">{c.id}</div>
+              <div className="text-success-ink">
+                C{c.cluster + 1} · TM {formatDecimal(c.tm_score, 3)} · {formatDecimal(c.rmsd, 2)} Å
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

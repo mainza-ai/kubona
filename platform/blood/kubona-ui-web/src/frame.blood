@@ -133,3 +133,30 @@ pub fn read_surface_surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 
     let len = out.len()
     s.surface.copy_surfaces(mut out[0u64..len])
 }
+
+/// PROD-23: Push live SQLite ledger & scientific telemetry directly into the Wasm32 HUD model.
+@export("push_telemetry")
+pub fn push_telemetry(handle: u64, events: u64, qec_runs: u64, delta_mha: f32, fci_ha: f32, tm_score: f32) -> bool {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    defer { std.hot.box_put<State>(handle, move s) }
+    s.model.live_connected = true
+    s.model.live_events = events
+    s.model.live_qec_runs = qec_runs
+    s.model.live_delta_mha = delta_mha
+    s.model.live_fci_ha = fci_ha
+    s.model.live_tm_score = tm_score
+    true
+}
+
+/// PROD-23: Bidirectional toggle bitmask export (bit0=zero_spend, bit1=null_mask, bit2=cursors, bit3=sfx, bits4..7=scale_ix).
+@export("read_guards_mask")
+pub fn read_guards_mask(handle: u64) -> u32 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let m: u32 = 0u32
+    if s.model.zero_spend_guard { m = m | 1u32 }
+    if s.model.strict_qec_null_mask { m = m | 2u32 }
+    if s.model.agent_cursors_live { m = m | 4u32 }
+    if s.model.acoustic_sfx_enabled { m = m | 8u32 }
+    m | ((s.model.scale_ix.to_u32() & 7u32) << 4)
+}

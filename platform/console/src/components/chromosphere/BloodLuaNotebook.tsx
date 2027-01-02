@@ -88,7 +88,7 @@ export default function BloodLuaNotebook({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-body-strong font-semibold text-text">
-            Blood Sandboxed Scientific Cell (`pkg/lua` + `pkg/math/tex`)
+            Blood Sandboxed Scientific Cell (pkg/lua + pkg/math/tex)
           </h3>
           <Badge tone="info">@budget 50k ops · 256 KiB cap</Badge>
         </div>

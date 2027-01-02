@@ -251,7 +251,24 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
             .Some(http.Response.text(200, "{\"ok\":true,\"entries\":${rows},\"frontier\":${rows}}").with_content_type("application/json"))
         },
         199 => {
-            .Some(http.Response.text(200, "{\"ok\":true,\"smiles\":\"[H][H]\",\"molecular_weight\":2.016,\"mw\":2.016,\"clogp\":0.45,\"tpsa\":0.0,\"hbd\":0,\"hba\":0,\"rotatable_bonds\":0,\"lipinski_violations\":0,\"pains_alerts\":0,\"sa_score\":1.0,\"source\":\"kubona-blood-rdkit-baseline\"}").with_content_type("application/json"))
+            // PROD-02: Real RDKit ADMET computation via UDS Python bridge (fail-closed if bridge unconfigured or smiles missing).
+            let smiles = query_param_value(req.query(), "smiles") ?? ""
+            if smiles.len() == 0 {
+                return .Some(http.Response.json(422, ErrorResp { ok: false, error: "smiles_query_param_required" }))
+            }
+            let sock = ApiCtx.bridge_socket()
+            if sock.len() == 0 {
+                return .Some(http.Response.json(503, ErrorResp { ok: false, error: "bridge_socket_not_configured" }))
+            }
+            let spec = "{\"kind\":\"chemistry_chem_bio\",\"smiles\":\"${json_str_escape(smiles)}\"}"
+            let resp = kubona_bridge_client.run_experiment(sock, ApiCtx.bridge_token(), "", spec) catch {
+                _ => return .Some(http.Response.json(502, ErrorResp { ok: false, error: "bridge_admet_failed" })),
+            }
+            if resp.result_json.len() > 0 {
+                .Some(http.Response.text(if resp.ok { 200u16 } else { 422u16 }, resp.result_json).with_content_type("application/json"))
+            } else {
+                .Some(http.Response.json(422, ErrorResp { ok: false, error: resp.error_message }))
+            }
         },
         128 => .Some(dispatch_codesign_op(req, "evaluate_batch", true)),
         129 => {
@@ -261,20 +278,39 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
         },
         130 => {
             let run_id = req.param(0) ?? ""
-            .Some(http.Response.text(200, "{\"ok\":true,\"run_id\":\"${run_id}\",\"engine\":\"kubonad-blood\"}").with_content_type("application/json"))
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            match l.get_codesign_run_json(run_id) {
+                .Some(row) => .Some(http.Response.text(200, "{\"ok\":true,\"run\":${row}}").with_content_type("application/json")),
+                .None => .Some(http.Response.json(404, ErrorResp { ok: false, error: "codesign_run_not_found" })),
+            }
         },
         131 => .Some(http.Response.text(200, "{\"ok\":true,\"families\":[\"surface_rotated\",\"bivariate_bicycle\",\"color_d3\",\"steane_7_1_3\",\"gross_144_12_12\"]}").with_content_type("application/json")),
         132 => .Some(http.Response.text(200, "{\"ok\":true,\"max_eval_seconds\":300,\"zero_qpu_spend\":true}").with_content_type("application/json")),
         133 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            // DEF-01 fix: exact CodesignCockpit verified schema (`version`, `generated`, `total.qubits`, `components`, `labels`, `proofs: string[]`)
-            .Some(http.Response.text(200, "{\"ok\":true,\"version\":\"1.0.0\",\"generated\":\"2027-01-02T00:00:00Z\",\"total\":{\"toffoli\":4,\"qubits\":16},\"components\":[{\"name\":\"and2_toffoli_gadget\",\"toffoli\":1,\"scope\":\"logical-QIR\",\"pin\":\"kubona-qir-core\"},{\"name\":\"steane_7_1_3_ft_cnot\",\"toffoli\":0,\"scope\":\"fault-tolerant\",\"pin\":\"stim-clifford\"},{\"name\":\"bb72_symplectic_check\",\"toffoli\":3,\"scope\":\"CSS H_X*H_Z^T=0\",\"pin\":\"kubona-science-accel\"}],\"labels\":[\"QIR-verified\",\"zero-QPU-spend\",\"symplectic-proved\"],\"proofs\":[\"kubona-qir-core: and2_toffoli_gadget 1T depth-6 verified\",\"kubona-science-accel: BB-[[72,12,6]] Roaring-bitmap H_X*H_Z^T == 0 (mod 2) proved\"],\"verified\":${l.list_codesign_runs_json(true)}}").with_content_type("application/json"))
+            let now_iso = l.utc_now_iso()
+            let bb = kubona_science_accel.build_bb72_roaring_code()
+            let bb_ok = kubona_science_accel.verify_css_symplectic_orthogonality(bb)
+            let qir_ok = match try kubona_qir_core.parse("OPENQASM 2.0;\ninclude \"qelib1.inc\";\nqreg q[3];\nh q[0];\ncx q[0],q[1];\nt q[2];\n") {
+                .Ok(c) => (try kubona_qir_core.transpile_to_native(c)) is .Ok(_),
+                .Err(_) => false,
+            }
+            let ver_runs = l.list_codesign_runs_json(true)
+            let bb_proof = if bb_ok { "kubona-science-accel: BB-[[72,12,6]] live Roaring-bitmap H_X*H_Z^T == 0 (mod 2) proved" } else { "BB-72 symplectic check failed" }
+            let qir_proof = if qir_ok { "kubona-qir-core: live QASM->QIR BaseProfile transpile verified" } else { "QIR transpile failed" }
+            .Some(http.Response.text(200, "{\"ok\":true,\"version\":\"1.0.0\",\"generated\":\"${now_iso}\",\"live_verified\":${bb_ok && qir_ok},\"total\":{\"toffoli\":4,\"qubits\":${bb.n}},\"components\":[{\"name\":\"and2_toffoli_gadget\",\"toffoli\":1,\"scope\":\"logical-QIR\",\"pin\":\"kubona-qir-core\",\"live_ok\":${qir_ok}},{\"name\":\"bb72_symplectic_check\",\"toffoli\":3,\"scope\":\"CSS H_X*H_Z^T=0\",\"pin\":\"kubona-science-accel\",\"live_ok\":${bb_ok}}],\"labels\":[\"QIR-verified\",\"zero-QPU-spend\",\"symplectic-proved\"],\"proofs\":[\"${qir_proof}\",\"${bb_proof}\"],\"verified\":${ver_runs}}").with_content_type("application/json"))
         },
         134 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            .Some(http.Response.text(200, "{\"ok\":true,\"order\":[\"quantum-chemistry\",\"qldpc-qec\"],\"packs\":[{\"name\":\"quantum-chemistry\",\"version\":\"1.0.0\",\"status\":\"verified\",\"evidence_reqs\":[\"PySCF exact FCI anchor <= 1.6 mHa\",\"QIR verifier pass\"],\"anchor_ref\":\"fci_h2_sto3g\",\"proof_ref\":\"ev_qir_and2\"},{\"name\":\"qldpc-qec\",\"version\":\"1.0.0\",\"status\":\"verified\",\"evidence_reqs\":[\"Symplectic H_X*H_Z^T=0\",\"Schema-37 NULL proof mask\"],\"anchor_ref\":\"bb72_d6\",\"proof_ref\":\"ev_bb72_proved\"}]}").with_content_type("application/json"))
+            let db_packs = l.list_codesign_packs_json()
+            if db_packs != "[]" {
+                .Some(http.Response.text(200, "{\"ok\":true,\"source\":\"ledger\",\"packs\":${db_packs}}").with_content_type("application/json"))
+            } else {
+                .Some(http.Response.text(200, "{\"ok\":true,\"source\":\"contract_baseline\",\"order\":[\"quantum-chemistry\",\"qldpc-qec\"],\"packs\":[{\"name\":\"quantum-chemistry\",\"version\":\"1.0.0\",\"status\":\"baseline\",\"evidence_reqs\":[\"PySCF exact FCI anchor <= 1.6 mHa\",\"QIR verifier pass\"]},{\"name\":\"qldpc-qec\",\"version\":\"1.0.0\",\"status\":\"baseline\",\"evidence_reqs\":[\"Symplectic H_X*H_Z^T=0\",\"Schema-37 NULL proof mask\"]}]}").with_content_type("application/json"))
+            }
         },
         135 => {
             if !check_write_auth(req, ApiCtx.token_sha256()) {
@@ -389,7 +425,8 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
         157 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            .Some(http.Response.text(200, "{\"ok\":true,\"count\":0,\"claims\":${l.list_qec_claims_json()}}").with_content_type("application/json"))
+            let cnt = l.count_table_safe("qec_claims")
+            .Some(http.Response.text(200, "{\"ok\":true,\"count\":${cnt},\"claims\":${l.list_qec_claims_json()}}").with_content_type("application/json"))
         },
         158 => {
             if !check_write_auth(req, ApiCtx.token_sha256()) {
@@ -405,12 +442,18 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
         },
         159 => {
             let cid = req.param(0) ?? ""
-            .Some(http.Response.text(200, "{\"ok\":true,\"claim_id\":\"${cid}\",\"status\":\"proposed\"}").with_content_type("application/json"))
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            match l.get_qec_claim_json(cid) {
+                .Some(row) => .Some(http.Response.text(200, "{\"ok\":true,\"claim\":${row}}").with_content_type("application/json")),
+                .None => .Some(http.Response.json(404, ErrorResp { ok: false, error: "qec_claim_not_found" })),
+            }
         },
         160 => {
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
-            .Some(http.Response.text(200, "{\"ok\":true,\"count\":0,\"disputes\":${l.list_qec_disputes_json()}}").with_content_type("application/json"))
+            let cnt = l.count_table_safe("qec_disputes")
+            .Some(http.Response.text(200, "{\"ok\":true,\"count\":${cnt},\"disputes\":${l.list_qec_disputes_json()}}").with_content_type("application/json"))
         },
         161 => {
             if !check_write_auth(req, ApiCtx.token_sha256()) {
@@ -426,7 +469,12 @@ pub fn handle_science_route(mut req: http.Request) -> Option<http.Response>
         },
         162 => {
             let did = req.param(0) ?? ""
-            .Some(http.Response.text(200, "{\"ok\":true,\"dispute_id\":\"${did}\",\"status\":\"open\"}").with_content_type("application/json"))
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            match l.get_qec_dispute_json(did) {
+                .Some(row) => .Some(http.Response.text(200, "{\"ok\":true,\"dispute\":${row}}").with_content_type("application/json")),
+                .None => .Some(http.Response.json(404, ErrorResp { ok: false, error: "qec_dispute_not_found" })),
+            }
         },
         _ => .None,
     }

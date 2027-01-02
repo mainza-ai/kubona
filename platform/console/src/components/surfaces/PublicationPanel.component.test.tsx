@@ -344,4 +344,14 @@ describe('PublicationPanel references', () => {
     await vi.waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.path.endsWith('/citations'))).toBe(true));
     await vi.waitFor(() => expect(screen.container.textContent).toContain('References updated'));
   });
+
+  it('loads persisted manuscript revisions on the Blood Diff tab without fabricating outlines', async () => {
+    installFetch({ list: [SUMMARY], detail: detail() });
+    const screen = await render(<PublicationPanel sessionId="s1" />);
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('Measured H2 results'));
+    const diffBtn = Array.from(screen.container.querySelectorAll('button')).find((b) => b.textContent?.includes('Blood Diff'));
+    expect(diffBtn).toBeTruthy();
+    diffBtn!.click();
+    await vi.waitFor(() => expect(screen.container.textContent).toContain('Single persisted revision on record'));
+  });
 });

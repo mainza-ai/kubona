@@ -111,13 +111,25 @@ pub fn render_tex_equation_svg(tex_src: str, font_size: f32, dark: bool) -> TexR
     }
 }
 
-/// Render XSS-safe CommonMark/GFM HTML5 scholarly reader page via Blood `pkg/md` (`BUG-VIS-02` + `DEF-11` CSP-clean + dark/light color-scheme).
-pub fn render_manuscript_html_gfm(title: str, authors: str, abstract_md: str, body_md: str) -> str {
+/// Render XSS-safe CommonMark/GFM HTML5 scholarly reader page via Blood `pkg/md`
+/// (`PROD-08`: true dark/light obsidian folio using CSP-safe inline `style` attrs; zero `<style>` tags).
+pub fn render_manuscript_html_gfm_themed(title: str, authors: str, abstract_md: str, body_md: str, dark: bool) -> str {
     let abs_html = md.to_html_with(abstract_md, md.Options.gfm())
     let body_html = md.to_html_with(body_md, md.Options.gfm())
     let t_esc = esc_xml(title)
     let a_esc = esc_xml(authors)
-    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"dark light\"><title>${t_esc}</title></head><body><article><h1>${t_esc}</h1><p>${a_esc} · Compiled by Kubona Blood pkg/md + pkg/math/tex</p><section><h2>Abstract</h2>${abs_html}</section><main>${body_html}</main></article></body></html>"
+    let bg = if dark { "#0b0f17" } else { "#ffffff" }
+    let fg = if dark { "#e2e8f0" } else { "#0f172a" }
+    let muted = if dark { "#94a3b8" } else { "#475569" }
+    let card_bg = if dark { "#111827" } else { "#f8fafc" }
+    let border = if dark { "#1e293b" } else { "#cbd5e1" }
+    let accent = if dark { "#38bdf8" } else { "#0284c7" }
+    let scheme = if dark { "dark" } else { "light" }
+    "<!DOCTYPE html><html lang=\"en\" style=\"color-scheme:${scheme};background:${bg};color:${fg};\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"${scheme}\"><title>${t_esc}</title></head><body style=\"margin:0;padding:28px 36px;background:${bg};color:${fg};font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;line-height:1.65;font-size:14px;\"><article style=\"max-width:780px;margin:0 auto;\"><header style=\"border-bottom:1px solid ${border};padding-bottom:14px;margin-bottom:20px;\"><h1 style=\"margin:0 0 8px 0;font-size:22px;line-height:1.25;color:${fg};letter-spacing:-0.01em;\">${t_esc}</h1><p style=\"margin:0;font-size:12px;color:${muted};\">${a_esc} · Compiled by Kubona Blood pkg/md + pkg/math/tex</p></header><section style=\"background:${card_bg};border:1px solid ${border};border-left:3px solid ${accent};border-radius:8px;padding:14px 18px;margin-bottom:22px;\"><h2 style=\"margin:0 0 8px 0;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:${accent};\">Abstract</h2><div style=\"color:${fg};\">${abs_html}</div></section><main style=\"color:${fg};\">${body_html}</main></article></body></html>"
+}
+
+pub fn render_manuscript_html_gfm(title: str, authors: str, abstract_md: str, body_md: str) -> str {
+    render_manuscript_html_gfm_themed(title, authors, abstract_md, body_md, true)
 }
 
 /// Encode a deterministic EPUB 3 scholarly e-book via Blood `pkg/epub` (`PUB-02`).
@@ -392,4 +404,87 @@ pub fn compute_blood_dag_json(node_ids: [str], edges: [(u64, u64)]) -> str {
     }
     out.push_str("]}")
     out.to_str() ?? "{\"ok\":true,\"nodes\":[]}"
+}
+
+/// PROD-22: Export QEC runs as real Apache Arrow IPC File (`ARROW1`, `pkg/arrow`),
+/// preserving Schema-36/37 NULL logical_error_rate for non-shot distance proofs!
+pub fn export_qec_runs_arrow_ipc(rows: [QecExportRow]) -> Vec<u8> fails { FigureError } {
+    let sb = arrow.PrimitiveBuilder.with_capacity<i64>(rows.len())
+    let lb = arrow.PrimitiveBuilder.with_capacity<f64>(rows.len())
+    let i: u64 = 0
+    while i < rows.len() {
+        sb.append(rows[i].shots)
+        if rows[i].has_ler {
+            lb.append(rows[i].logical_error_rate)
+        } else {
+            lb.append_null()
+        }
+        i += 1
+    }
+    let s_arr = sb.finish()
+    let l_arr = lb.finish()
+    let sch = arrow.Schema.new([
+        arrow.Field.new("shots", .Int64, false),
+        arrow.Field.new("logical_error_rate", .Float64, true),
+    ])
+    let batch = arrow.RecordBatch.new(sch.clone(), [move s_arr, move l_arr]) catch {
+        _ => fail FigureError.SvgRenderFailed,
+    }
+    let wire = arrow.write_file(sch, [move batch]) catch {
+        _ => fail FigureError.SvgRenderFailed,
+    }
+    wire.into_vec()
+}
+
+priv fn fmt_grouped_u64(n: u64) -> str {
+    let s = "${n}"
+    let b: [u8] = s
+    if b.len() <= 3 { return s }
+    let out = std.bytes.Bytes.with_capacity(b.len() + 4)
+    let rem = b.len() % 3
+    let i: u64 = 0
+    while i < b.len() {
+        if i > 0 && ((i >= rem && (i - rem) % 3 == 0)) { out.push_byte(',') }
+        out.push_byte(b[i])
+        i += 1
+    }
+    out.to_str() ?? s
+}
+
+priv fn fmt_compact_u64(n: u64) -> str {
+    if n >= 1_000_000 { "${n / 1_000_000}.${(n % 1_000_000) / 100_000}M" }
+    else if n >= 1_000 { "${n / 1_000}.${(n % 1_000) / 100}k" }
+    else { "${n}" }
+}
+
+priv fn fmt_percent_f64(v: f64) -> str {
+    let pct100 = (v * 10000.0 + 0.5).to_u64()
+    let whole = pct100 / 100
+    let frac = pct100 % 100
+    let fpad = if frac < 10 { "0${frac}" } else { "${frac}" }
+    "${whole}.${fpad}%"
+}
+
+/// PROD-21: Real `pkg/trie` RadixMap prefix routing + compact scientific metric formatting.
+pub fn trie_humanize_summary_json(query: str, keys: [str], total_events: u64, total_shots: u64, min_ler: f64, has_ler: bool) -> str {
+    let rm = trie.RadixMap.new<u64>()
+    let i: u64 = 0
+    while i < keys.len() {
+        let kb: [u8] = keys[i]
+        rm.insert(kb, i)
+        i += 1
+    }
+    let qb: [u8] = query
+    let matched_idx: i64 = match rm.longest_prefix_cloned(qb) {
+        .Some((_, idx)) => idx.to_i64(),
+        .None => -1i64,
+    }
+    let matched_key = if matched_idx >= 0 && matched_idx.to_u64() < keys.len() {
+        keys[matched_idx.to_u64()]
+    } else { "" }
+    let ev_compact = fmt_compact_u64(total_events)
+    let ev_grouped = fmt_grouped_u64(total_events)
+    let shots_compact = fmt_compact_u64(total_shots)
+    let ler_pct = if has_ler { fmt_percent_f64(min_ler) } else { "NULL (non-shot proof)" }
+    "{\"ok\":true,\"engine\":\"blood-pkg-trie\",\"trie_entries\":${rm.len()},\"longest_prefix_match\":\"${esc_json(matched_key)}\",\"events_compact\":\"${esc_json(ev_compact)}\",\"events_grouped\":\"${esc_json(ev_grouped)}\",\"shots_compact\":\"${esc_json(shots_compact)}\",\"min_ler_human\":\"${esc_json(ler_pct)}\"}"
 }

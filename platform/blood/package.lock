@@ -17,6 +17,16 @@ Lock {
       path: "pkg/ansi"
     }
     LockedDep {
+      name: "arrow"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.29"
+      commit: "e81cbcb1b714fe58b5f7105029795fb684385674"
+      hash: "blake3:7f677143f42af2ef9ea14768f74eb0280b7d572f531b8dc02578b2a27c64911d"
+      path: "pkg/arrow"
+      deps: ["lz4"]
+    }
+    LockedDep {
       name: "audio"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -217,6 +227,14 @@ Lock {
       commit: "e81cbcb1b714fe58b5f7105029795fb684385674"
       hash: "blake3:b9b85605d1768d39a7ffced8fc28d9d3cd669fc2424bfd6b4b0e1d7f49d33d96"
       path: "pkg/lua"
+    }
+    LockedDep {
+      name: "lz4"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "e81cbcb1b714fe58b5f7105029795fb684385674"
+      hash: "blake3:3406febd2e46c00e23262c0be085db9e1a48bc3a1a610015146f28533c96f380"
+      path: "pkg/lz4"
     }
     LockedDep {
       name: "materials"
@@ -460,6 +478,15 @@ Lock {
       path: "pkg/tls/io"
       deps: ["tls"]
       caps: [.Fs, .Net]
+    }
+    LockedDep {
+      name: "trie"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.29"
+      commit: "e81cbcb1b714fe58b5f7105029795fb684385674"
+      hash: "blake3:c9f8e5a4c177cb6cd097a3bae295fed8dbecd602e51c9288cf9cd04c9b0a49f7"
+      path: "pkg/trie"
     }
     LockedDep {
       name: "tui"
