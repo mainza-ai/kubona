@@ -91,7 +91,58 @@ export function loadAppearance(): AppearancePreferences {
   }
 }
 
+const CVD_SVG_ID = 'kubona-cvd-filters';
+const CVD_FILTERS: ReadonlyArray<readonly [string, string]> = [
+  ['kubona-cvd-protanopia', '0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0'],
+  ['kubona-cvd-deuteranopia', '0.625 0.375 0 0 0  0.700 0.300 0 0 0  0 0.300 0.700 0 0  0 0 0 1 0'],
+  ['kubona-cvd-tritanopia', '0.950 0.050 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0'],
+];
+let cvdObserverAttached = false;
+
+/** Lazily mounts persistent Machado CVD `<filter>` defs onto `document.body` (0 SSR bytes on `/`). */
+export function ensureCvdFilterSvg(doc: Document = document): void {
+  if (!doc?.body || doc.getElementById(CVD_SVG_ID)) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = doc.createElementNS(ns, 'svg');
+  svg.id = CVD_SVG_ID;
+  svg.setAttribute('class', 'sr-only');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('width', '0');
+  svg.setAttribute('height', '0');
+  const defs = doc.createElementNS(ns, 'defs');
+  for (const [id, values] of CVD_FILTERS) {
+    const filter = doc.createElementNS(ns, 'filter');
+    filter.id = id;
+    const matrix = doc.createElementNS(ns, 'feColorMatrix');
+    matrix.setAttribute('type', 'matrix');
+    matrix.setAttribute('values', values);
+    filter.appendChild(matrix);
+    defs.appendChild(filter);
+  }
+  svg.appendChild(defs);
+  doc.body.appendChild(svg);
+}
+
+export function attachCvdFilterObserver(doc: Document = document): void {
+  if (typeof MutationObserver === 'undefined' || !doc?.documentElement || cvdObserverAttached) return;
+  cvdObserverAttached = true;
+  if (doc.documentElement.getAttribute('data-cvd-preview')) {
+    ensureCvdFilterSvg(doc);
+  }
+  const obs = new MutationObserver(() => {
+    if (doc.documentElement.getAttribute('data-cvd-preview')) {
+      ensureCvdFilterSvg(doc);
+    }
+  });
+  obs.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-cvd-preview'] });
+}
+
+if (typeof document !== 'undefined') {
+  attachCvdFilterObserver(document);
+}
+
 export function applyAppearanceToDocument(prefs: AppearancePreferences, doc: Document = document): void {
+  attachCvdFilterObserver(doc);
   const root = doc.documentElement;
   const resolved = resolveTheme(prefs.theme, systemPrefersDark(doc.defaultView ?? undefined));
   if (resolved === 'light') {

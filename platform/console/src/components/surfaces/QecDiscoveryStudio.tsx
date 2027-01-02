@@ -1571,6 +1571,42 @@ export function QecDiscoveryStudio({
                   value={runFilterQuery}
                   onChange={(e) => setRunFilterQuery(e.target.value)}
                 />
+                <Button
+                  size="compact"
+                  variant="secondary"
+                  data-testid="qec-export-parquet-btn"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const { API_BASE } = await import('@/lib/api');
+                        const res = await fetch(`${API_BASE}/api/analytics/parquet`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            rows: qecRuns.slice(0, 64).map((r) => ({
+                              run_id: r.run_id,
+                              code_name: r.code_name ?? r.code_family ?? 'qec',
+                              shots: r.shots ?? 0,
+                              ler: r.logical_error_rate ?? null,
+                            })),
+                          }),
+                        });
+                        if (!res.ok) return;
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'kubona-qec-runs.parquet';
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      } catch {
+                        // Fail silently if parquet endpoint unavailable on Go backend
+                      }
+                    })();
+                  }}
+                >
+                  Export Parquet (PAR1)
+                </Button>
                 <Select
                   label="Filter by code family"
                   hideLabel

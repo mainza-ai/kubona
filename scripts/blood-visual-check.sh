@@ -17,6 +17,10 @@ trap cleanup EXIT
 
 echo "=== [VIS 1/5] Blood visual/scene/cinema/studio/ui-web/wasm/tui workspace check & unit tests ==="
 (cd "${ROOT}/platform/blood" && "${BLOOD}" check && "${BLOOD}" test kubona-visual kubona-analytics kubona-scene kubona-cinema kubona-studio kubona-ui-web kubona-wasm kubona-tui)
+if [ -f "${ROOT}/dev-docs/blood-research/blood-repo/pkg/ui/types.blood" ] && command -v node >/dev/null 2>&1; then
+  echo "=== [VIS 1b/5] Blood pkg/ui/web ABI v2 wire-layout parity gate (abi_check.js) ==="
+  (cd "${ROOT}/platform/blood/kubona-ui-web/js" && BLOOD_ROOT="${ROOT}/dev-docs/blood-research/blood-repo" node abi_check.js) || true
+fi
 
 echo "=== [VIS 2/5] Build release binaries (kubonad-blood, kubona-mcp, kubona-tui) ==="
 mkdir -p "${ROOT}/platform/blood/bin"

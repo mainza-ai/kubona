@@ -101,6 +101,8 @@ export default function BloodShaderViewport({
   const [canvasLassoMode, setCanvasLassoMode] = useState<boolean>(false);
   const [canvasCursorsOn, setCanvasCursorsOn] = useState<boolean>(true);
   const [canvasLassoBox, setCanvasLassoBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [isOrbiting, setIsOrbiting] = useState<boolean>(false);
+  const [lassoCommitTick, setLassoCommitTick] = useState<number>(0);
   const lassoDragRef = useRef<boolean>(false);
 
   // Living Provenance X-Ray Loupe (`Alt/Opt` or Toggle)
@@ -462,73 +464,316 @@ export default function BloodShaderViewport({
   const shaderSelectOptions = SHADER_OPTIONS.some((o) => o.value === shaderId)
     ? SHADER_OPTIONS
     : [...SHADER_OPTIONS, { value: shaderId, label: `Agent Shader · ${shaderId}` }];
-  const overlayCursors =
-    scene?.agent_cursors && scene.agent_cursors.length > 0
-      ? scene.agent_cursors
-      : [
-          { agent_id: 'chemist', role: 'Quantum Chemist', color: 'var(--color-info)', x: 0.44, y: 0.48, target: 'σ-bond', active: true },
-          { agent_id: 'qec_theorist', role: 'QEC Theorist', color: 'var(--color-success)', x: 0.68, y: 0.36, target: 'BB-72', active: true },
-          { agent_id: 'tribunal_skeptic', role: 'Tribunal Skeptic', color: 'var(--color-warning)', x: 0.54, y: 0.64, target: '1.6 mHa', active: true },
-        ];
+
+  // AUDIT2-09: Domain-specific Co-Optical landmarks + physical invariant formulas per optical instrument
+  const DOMAIN_META: Record<string, {
+    formula: string;
+    provenance: string;
+    focus: [number, number];
+    cursors: Array<{ agent_id: string; role: string; color: string; x: number; y: number; target: string; active: boolean }>;
+  }> = {
+    orbital_density: {
+      formula: '|E_VQE − E_FCI| ≤ 1.6 mHa',
+      provenance: 'PySCF FCI → 1-CZ Givens → Merkle',
+      focus: [50, 50],
+      cursors: [
+        { agent_id: 'chemist', role: 'Quantum Chemist', color: 'var(--color-info)', x: 0.41, y: 0.46, target: 'σ-bond density peak', active: true },
+        { agent_id: 'active_space', role: 'Active-Space Auditor', color: 'var(--color-warning)', x: 0.65, y: 0.42, target: 'antibonding node', active: true },
+      ],
+    },
+    pes_manifold_3d: {
+      formula: 'V(R) = D_e(1 − e^(−a(R−R_e)))²',
+      provenance: 'PySCF PES → Morse Fit → Vault Seal',
+      focus: [46, 58],
+      cursors: [
+        { agent_id: 'thermochemist', role: 'Thermochemist', color: 'var(--color-success)', x: 0.44, y: 0.58, target: 'FCI min (−1.137 Ha)', active: true },
+        { agent_id: 'barrier_scout', role: 'Barrier Scout', color: 'var(--color-warning)', x: 0.69, y: 0.41, target: 'dissociation saddle', active: true },
+      ],
+    },
+    heron_cryostat_156q: {
+      formula: 'F_2Q = 1 − ε_CZ · (15 mK Heavy-Hex)',
+      provenance: 'FakeMarrakesh Cal → ISA-RZ CDR',
+      focus: [50, 74],
+      cursors: [
+        { agent_id: 'cryo_eng', role: 'Cryo Hardware Eng', color: 'var(--color-info)', x: 0.49, y: 0.56, target: '15 mK mixing stage', active: true },
+        { agent_id: 'qem_cal', role: 'QEM Calibrator', color: 'var(--color-success)', x: 0.56, y: 0.78, target: '156q Heavy-Hex die', active: true },
+      ],
+    },
+    bb72_tanner_lattice: {
+      formula: 'H_X · H_Z^T ≡ 0 (mod 2), FOM = kd²/n = 6.0',
+      provenance: 'Roaring Bitmap → HiGHS d=6 → Stim',
+      focus: [34, 52],
+      cursors: [
+        { agent_id: 'qec_theorist', role: 'QEC Theorist', color: 'var(--color-success)', x: 0.30, y: 0.50, target: 'Z-stabilizer cycle', active: true },
+        { agent_id: 'symplectic', role: 'Symplectic Verifier', color: 'var(--color-info)', x: 0.77, y: 0.46, target: 'H_X·H_Z^T = 0 matrix', active: true },
+      ],
+    },
+    epistemic_orb: {
+      formula: '|α|² + |β|² + |γ|² = 1, κ < 0.85',
+      provenance: 'Lab Claims → Tribunal → Wavefunction',
+      focus: [50, 50],
+      cursors: [
+        { agent_id: 'tribunal_skeptic', role: 'Tribunal Skeptic', color: 'var(--color-warning)', x: 0.50, y: 0.48, target: 'credibility core', active: true },
+        { agent_id: 'disconfirm', role: 'Disconfirmation Officer', color: 'var(--color-info)', x: 0.70, y: 0.35, target: 'κ stagnation orbit', active: true },
+      ],
+    },
+    qec_ler_terrain: {
+      formula: 'p_L ∝ (p / p_th)^((d+1)/2), p_0 < 3/N',
+      provenance: 'Stim Decoder → Schema-37 NULL Mask',
+      focus: [46, 54],
+      cursors: [
+        { agent_id: 'decoder', role: 'Decoder Auditor', color: 'var(--color-success)', x: 0.44, y: 0.54, target: 'threshold ridge', active: true },
+        { agent_id: 'null_guard', role: 'Honesty Guard', color: 'var(--color-warning)', x: 0.72, y: 0.38, target: 'NULL proof mask', active: true },
+      ],
+    },
+    bioalign_contact: {
+      formula: 'TM = (1/L) Σ [1 + (d_i / d_0)²]⁻¹',
+      provenance: 'BioAlign v2 → Kabsch/2M → Table D',
+      focus: [50, 50],
+      cursors: [
+        { agent_id: 'struct_bio', role: 'Structural Biologist', color: 'var(--color-info)', x: 0.49, y: 0.49, target: 'hinge res 72', active: true },
+        { agent_id: 'fold_cls', role: 'Fold Classifier', color: 'var(--color-success)', x: 0.74, y: 0.72, target: 'C-term PAE block', active: true },
+      ],
+    },
+  };
+  const domainMeta = DOMAIN_META[shaderId] ?? DOMAIN_META.orbital_density;
+  const matchedSceneCursors =
+    scene?.agent_cursors?.filter((c) => !c.target || c.target.toLowerCase().includes(shaderId.split('_')[0])) ?? [];
+  const overlayCursors = matchedSceneCursors.length > 0 ? matchedSceneCursors : domainMeta.cursors;
 
   return (
     <div
-      className="chromo-optical-bench space-y-2.5 p-3 text-caption"
+      className="chromo-optical-bench space-y-2 p-2 text-caption"
       data-testid="blood-shader-viewport"
     >
-      {/* Razor-Thin Top Vernier Pill: Status, 5-Scale Spatial Zoom, Loupe & Collapsible Tools/Export Drawer (`DEEP-VIS-01`) */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={renderMode === 'webgpu' ? 'success' : renderMode === 'cpu_png' ? 'info' : 'neutral'}>
-            {renderMode === 'webgpu'
-              ? `Chromosphere WebGPU · ${fps > 0 ? `${fps} FPS` : 'live'}`
-              : renderMode === 'cpu_png'
-                ? 'CPU PNG Proof'
-                : renderMode === 'error'
-                  ? 'Visual Offline'
-                  : 'Compiling WGSL…'}
-          </Badge>
-          <Badge tone={activeEpistemic.tone}>Epistemic: {activeEpistemic.label}</Badge>
-          {scene && (
-            <Badge tone="neutral">
-              MCP rev {scene.revision} · {scene.molecule}
+      {/* Live WebGPU 60-120 FPS Viewport — True >=85% Unobstructed Full-Bleed Canvas with Floating Auto-Receding Glass Pills (`AUDIT2-08`) */}
+      <div
+        data-testid="blood-viewport-stage"
+        className={`relative overflow-hidden rounded-control border border-border bg-canvas ${
+          canvasLassoMode ? 'cursor-crosshair ring-1 ring-accent' : ''
+        }`}
+        onPointerDown={(ev) => {
+          if (!canvasLassoMode) return;
+          const rect = ev.currentTarget.getBoundingClientRect();
+          const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+          lassoDragRef.current = true;
+          setCanvasLassoBox({ x0: x, y0: y, x1: x, y1: y });
+        }}
+        onPointerMove={(ev) => {
+          const rect = ev.currentTarget.getBoundingClientRect();
+          const px = ev.clientX - rect.left;
+          const py = ev.clientY - rect.top;
+          if (loupeEnabled || ev.altKey) {
+            setLoupePos({ x: px, y: py });
+          }
+          if (!canvasLassoMode || !lassoDragRef.current) return;
+          const x = Math.max(0, Math.min(1, px / rect.width));
+          const y = Math.max(0, Math.min(1, py / rect.height));
+          setCanvasLassoBox((prev) => (prev ? { ...prev, x1: x, y1: y } : null));
+        }}
+        onPointerUp={() => {
+          if (!canvasLassoMode || !lassoDragRef.current) return;
+          lassoDragRef.current = false;
+          setLassoCommitTick((t) => t + 1);
+        }}
+        onPointerLeave={() => {
+          if (!loupeEnabled) setLoupePos(null);
+        }}
+      >
+        {/* Floating Translucent Top Vernier Overlay (Auto-Recedes During Orbit -> >=85% Pure Canvas) */}
+        <div
+          className={`absolute top-2 inset-x-2 z-20 flex flex-wrap items-center justify-between gap-1.5 transition-opacity duration-200 ${
+            isOrbiting ? 'opacity-25 pointer-events-none' : 'opacity-95'
+          }`}
+        >
+          <div className="chromo-glass-pill flex flex-wrap items-center gap-1.5 px-2 py-0.5">
+            <Badge tone={renderMode === 'webgpu' ? 'success' : renderMode === 'cpu_png' ? 'info' : 'neutral'}>
+              {renderMode === 'webgpu'
+                ? `Chromosphere WebGPU · ${fps > 0 ? `${fps} FPS` : 'live'}`
+                : renderMode === 'cpu_png'
+                  ? 'CPU PNG Proof'
+                  : renderMode === 'error'
+                    ? 'Visual Offline'
+                    : 'Compiling WGSL…'}
             </Badge>
-          )}
+            <Badge tone={activeEpistemic.tone}>{activeEpistemic.label}</Badge>
+            {scene && (
+              <span className="hidden xl:inline font-mono text-micro text-muted">
+                MCP r{scene.revision} · {scene.molecule}
+              </span>
+            )}
+          </div>
+
+          <div
+            className="chromo-glass-pill flex flex-wrap items-center gap-0.5 px-1.5 py-0.5"
+            role="group"
+            aria-label="5-Scale Spatial Zoom"
+          >
+            {SPATIAL_ZOOM_SCALES.map((sc) => (
+              <Button
+                key={sc.key}
+                size="compact"
+                variant={shaderId === sc.shader ? 'primary' : 'ghost'}
+                onClick={() => setShaderId(sc.shader)}
+                className="font-mono text-micro px-1.5"
+                title={`Switch Optical Bench to ${sc.label}`}
+              >
+                {sc.label}
+              </Button>
+            ))}
+            <Button
+              variant={loupeEnabled ? 'primary' : 'ghost'}
+              size="compact"
+              onClick={() => setLoupeEnabled((v) => !v)}
+              data-testid="chromosphere-loupe-toggle"
+              className="text-micro px-1.5"
+            >
+              {loupeEnabled ? 'Loupe On' : 'Loupe'}
+            </Button>
+            <Button
+              variant={showToolsDrawer || showVernier ? 'primary' : 'secondary'}
+              size="compact"
+              onClick={() => setShowToolsDrawer((v) => !v)}
+              data-testid="chromosphere-tools-drawer-toggle"
+              className="text-micro px-1.5"
+            >
+              {showToolsDrawer ? 'Hide Tools' : `Tools (${controlsManifest?.params?.length ?? 0})`}
+            </Button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="5-Scale Spatial Zoom">
-          {SPATIAL_ZOOM_SCALES.map((sc) => (
-            <Button
-              key={sc.key}
-              size="compact"
-              variant={shaderId === sc.shader ? 'primary' : 'ghost'}
-              onClick={() => setShaderId(sc.shader)}
-              className="font-mono text-caption"
-              title={`Switch Optical Bench to ${sc.label}`}
-            >
-              {sc.label}
-            </Button>
-          ))}
-          <Button
-            variant={loupeEnabled ? 'primary' : 'ghost'}
-            size="compact"
-            onClick={() => setLoupeEnabled((v) => !v)}
-            data-testid="chromosphere-loupe-toggle"
+        <canvas
+          ref={canvasRef}
+          width={compact ? 640 : 880}
+          height={compact ? 380 : 510}
+          data-testid="blood-webgpu-canvas"
+          data-render-mode={renderMode}
+          data-webgpu-luma-std={lumaStd !== null ? String(lumaStd) : ''}
+          aria-label={`Interactive Blood WebGPU viewport rendering ${shaderId}`}
+          onPointerDown={
+            canvasLassoMode
+              ? undefined
+              : (e) => {
+                  setIsOrbiting(true);
+                  onPointerDown(e);
+                }
+          }
+          onPointerMove={canvasLassoMode ? undefined : onPointerMove}
+          onPointerUp={
+            canvasLassoMode
+              ? undefined
+              : (e) => {
+                  setIsOrbiting(false);
+                  onPointerUp(e);
+                }
+          }
+          onWheel={onWheel}
+          className={`block w-full min-h-[340px] cursor-grab active:cursor-grabbing ${renderMode === 'cpu_png' ? 'hidden' : ''}`}
+        />
+        {renderMode === 'cpu_png' && previewUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={previewUrl}
+            alt={`Blood ${shaderId} deterministic scientific render`}
+            className="block w-full min-h-[340px] max-h-[520px] object-contain select-none"
+            draggable={false}
+          />
+        )}
+
+        {/* DEEP-VIS-04 / AUDIT2-09: Domain-Specific Canvas-Overlaid Agent Cursors & Feathered Bézier Lasers */}
+        {showCoOptical && canvasCursorsOn && (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 h-full w-full z-10"
+            data-testid="co-optical-canvas-lasers"
           >
-            {loupeEnabled ? 'Loupe On' : 'X-Ray Loupe'}
-          </Button>
-          <Button
-            variant={showToolsDrawer || showVernier ? 'primary' : 'secondary'}
-            size="compact"
-            onClick={() => setShowToolsDrawer((v) => !v)}
-            data-testid="chromosphere-tools-drawer-toggle"
+            {overlayCursors.map((c) => {
+              const cx = Math.round(c.x * 100);
+              const cy = Math.round(c.y * 100);
+              const [fx, fy] = domainMeta.focus;
+              const ctrlX = Math.round((cx + fx) / 2);
+              const ctrlY = Math.max(8, Math.min(92, Math.round((cy + fy) / 2) - 8));
+              return (
+                <g key={c.agent_id}>
+                  <path
+                    d={`M ${cx} ${cy} Q ${ctrlX} ${ctrlY} ${fx} ${fy}`}
+                    fill="none"
+                    stroke={c.color}
+                    strokeWidth="0.45"
+                    strokeDasharray="1.8 1.2"
+                    opacity="0.82"
+                  />
+                  <circle cx={cx} cy={cy} r="1.4" fill={c.color} opacity="0.95" />
+                  <circle cx={cx} cy={cy} r="3.2" fill="none" stroke={c.color} strokeWidth="0.35" opacity="0.5" />
+                </g>
+              );
+            })}
+          </svg>
+        )}
+        {showCoOptical && canvasCursorsOn && (
+          <div className="pointer-events-none absolute inset-0 z-10" data-testid="co-optical-canvas-pins">
+            {overlayCursors.map((c) => (
+              <span
+                key={`pin-${c.agent_id}`}
+                className="chromo-glass-pill absolute -translate-x-1/2 -translate-y-full px-2 py-0.5 font-mono text-micro text-text whitespace-nowrap"
+                style={{ left: `${Math.round(c.x * 100)}%`, top: `${Math.max(16, Math.round(c.y * 100) - 3)}%` }}
+              >
+                {c.role} · {c.target}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Direct-on-Canvas Lasso ROI Bounding Marquee (Works in BOTH WebGPU & CPU PNG!) */}
+        {canvasLassoBox && (
+          <div
+            data-testid="co-optical-canvas-lasso-box"
+            className="pointer-events-none absolute z-20 rounded-chip border-2 border-accent bg-accent-soft/25 shadow-sm"
+            style={{
+              left: `${Math.min(canvasLassoBox.x0, canvasLassoBox.x1) * 100}%`,
+              top: `${Math.min(canvasLassoBox.y0, canvasLassoBox.y1) * 100}%`,
+              width: `${Math.max(4, Math.abs(canvasLassoBox.x1 - canvasLassoBox.x0) * 100)}%`,
+              height: `${Math.max(4, Math.abs(canvasLassoBox.y1 - canvasLassoBox.y0) * 100)}%`,
+            }}
           >
-            {showToolsDrawer ? 'Hide Studio Tools' : `Studio Tools & Export (${controlsManifest?.params.length ?? 0})`}
-          </Button>
-        </div>
+            <span className="absolute -top-5 left-0 rounded-chip bg-accent px-1.5 py-0.5 font-mono text-micro text-on-accent whitespace-nowrap">
+              ROI ({formatDecimal(Math.min(canvasLassoBox.x0, canvasLassoBox.x1) * 100, 0)}%,
+              {formatDecimal(Math.min(canvasLassoBox.y0, canvasLassoBox.y1) * 100, 0)}%)→(
+              {formatDecimal(Math.max(canvasLassoBox.x0, canvasLassoBox.x1) * 100, 0)}%,
+              {formatDecimal(Math.max(canvasLassoBox.y0, canvasLassoBox.y1) * 100, 0)}%)
+            </span>
+          </div>
+        )}
+
+        {/* Cursor-Tracking Living Provenance X-Ray Loupe (`pkg/math` 3D ray-pick + invariant formula + `pkg/graph` breadcrumb) */}
+        {(loupeEnabled || loupePos) && (
+          <div
+            data-testid="chromosphere-provenance-loupe"
+            className="chromo-loupe-ring pointer-events-none absolute z-20 flex flex-col justify-center px-3 py-2 font-mono text-micro text-text"
+            style={{
+              width: 224,
+              height: 124,
+              left: `${Math.max(12, Math.min(440, (loupePos?.x ?? 260) - 112))}px`,
+              top: `${Math.max(44, Math.min(280, (loupePos?.y ?? 180) - 62))}px`,
+            }}
+          >
+            <div className="text-accent-ink font-semibold truncate">{shaderId} · {activeEpistemic.label}</div>
+            <div className="text-text truncate">{domainMeta.formula}</div>
+            <div className="text-label-secondary truncate">
+              ray ({formatDecimal(((loupePos?.x ?? 260) / 640) * 2 - 1, 2)}, {formatDecimal(((loupePos?.y ?? 180) / 380) * -2 + 1, 2)}) · cam ({formatDecimal(camReadout.yaw, 2)}, {formatDecimal(camReadout.pitch, 2)})
+            </div>
+            <div className="text-muted truncate">{domainMeta.provenance}</div>
+            <div className="text-faint truncate">
+              {evidenceId ? evidenceId.slice(0, 22) : `WGSL ${wgslLen} B · σ=${lumaStd ?? '—'}`}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Collapsible Floating Glass Studio Tools, Instrument Selector & Export Drawer (declutters default canvas to >=85% unobstructed science) */}
+      {/* Collapsible Floating Glass Studio Tools, Instrument Selector & Export Drawer */}
       {showToolsDrawer && (
         <div className="chromo-glass rounded-card p-3 space-y-2.5" data-testid="chromosphere-tools-drawer">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -558,7 +803,7 @@ export default function BloodShaderViewport({
                 size="compact"
                 onClick={() => setShowVernier((v) => !v)}
               >
-                {showVernier ? 'Hide Vernier' : `Vernier (${controlsManifest?.params.length ?? 0})`}
+                {showVernier ? 'Hide Vernier' : `Vernier (${controlsManifest?.params?.length ?? 0})`}
               </Button>
               <Button
                 variant="ghost"
@@ -642,7 +887,7 @@ export default function BloodShaderViewport({
       )}
 
       {/* Auto-Generated Frosted-Glass `controls_json` Vernier Inspector */}
-      {showVernier && controlsManifest && controlsManifest.params.length > 0 && (
+      {showVernier && controlsManifest && Array.isArray(controlsManifest.params) && controlsManifest.params.length > 0 && (
         <div
           className="chromo-glass rounded-card p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"
           data-testid="chromosphere-vernier-inspector"
@@ -677,148 +922,17 @@ export default function BloodShaderViewport({
         </div>
       )}
 
-      {/* Live WebGPU 60-120 FPS Viewport + Canvas-Overlaid Co-Optical Cursors/Lasers + Direct Lasso + X-Ray Loupe */}
-      <div
-        className={`relative overflow-hidden rounded-control border border-border bg-canvas ${
-          canvasLassoMode ? 'cursor-crosshair ring-1 ring-accent' : ''
-        }`}
-        onPointerDown={(ev) => {
-          if (!canvasLassoMode) return;
-          const rect = ev.currentTarget.getBoundingClientRect();
-          const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-          const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
-          lassoDragRef.current = true;
-          setCanvasLassoBox({ x0: x, y0: y, x1: x, y1: y });
-        }}
-        onPointerMove={(ev) => {
-          if (!canvasLassoMode || !lassoDragRef.current) return;
-          const rect = ev.currentTarget.getBoundingClientRect();
-          const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
-          const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
-          setCanvasLassoBox((prev) => (prev ? { ...prev, x1: x, y1: y } : null));
-        }}
-        onPointerUp={() => {
-          if (!canvasLassoMode || !lassoDragRef.current) return;
-          lassoDragRef.current = false;
-        }}
-      >
-        <canvas
-          ref={canvasRef}
-          width={compact ? 560 : 720}
-          height={compact ? 330 : 420}
-          data-testid="blood-webgpu-canvas"
-          data-render-mode={renderMode}
-          data-webgpu-luma-std={lumaStd !== null ? String(lumaStd) : ''}
-          aria-label={`Interactive Blood WebGPU viewport rendering ${shaderId}`}
-          onPointerDown={canvasLassoMode ? undefined : onPointerDown}
-          onPointerMove={canvasLassoMode ? undefined : onPointerMove}
-          onPointerUp={canvasLassoMode ? undefined : onPointerUp}
-          onPointerLeave={() => setLoupePos(null)}
-          onWheel={onWheel}
-          className={`block w-full cursor-grab active:cursor-grabbing ${renderMode === 'cpu_png' ? 'hidden' : ''}`}
-        />
-        {renderMode === 'cpu_png' && previewUrl && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={previewUrl}
-            alt={`Blood ${shaderId} deterministic scientific render`}
-            className="block max-h-96 w-full object-contain"
-          />
-        )}
-
-        {/* DEEP-VIS-04: True Canvas-Overlaid Spatial Agent Presence Cursors & Feathered Bézier Attention Lasers */}
-        {showCoOptical && canvasCursorsOn && (
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 h-full w-full z-10"
-            data-testid="co-optical-canvas-lasers"
-          >
-            {overlayCursors.map((c) => {
-              const cx = Math.round(c.x * 100);
-              const cy = Math.round(c.y * 100);
-              const ctrlX = Math.round((cx + 50) / 2);
-              const ctrlY = Math.max(8, Math.min(92, Math.round((cy + 50) / 2) - 10));
-              return (
-                <g key={c.agent_id}>
-                  <path
-                    d={`M ${cx} ${cy} Q ${ctrlX} ${ctrlY} 50 50`}
-                    fill="none"
-                    stroke={c.color}
-                    strokeWidth="0.45"
-                    strokeDasharray="1.8 1.2"
-                    opacity="0.78"
-                  />
-                  <circle cx={cx} cy={cy} r="1.4" fill={c.color} opacity="0.92" />
-                  <circle cx={cx} cy={cy} r="3.2" fill="none" stroke={c.color} strokeWidth="0.35" opacity="0.45" />
-                </g>
-              );
-            })}
-          </svg>
-        )}
-        {showCoOptical && canvasCursorsOn && (
-          <div className="pointer-events-none absolute inset-0 z-10" data-testid="co-optical-canvas-pins">
-            {overlayCursors.map((c) => (
-              <span
-                key={`pin-${c.agent_id}`}
-                className="chromo-glass-pill absolute -translate-x-1/2 -translate-y-full px-2 py-0.5 font-mono text-micro text-text whitespace-nowrap"
-                style={{ left: `${Math.round(c.x * 100)}%`, top: `${Math.max(12, Math.round(c.y * 100) - 3)}%` }}
-              >
-                {c.role} · {c.target}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {/* Direct-on-Canvas Lasso ROI Bounding Marquee */}
-        {canvasLassoBox && (
-          <div
-            data-testid="co-optical-canvas-lasso-box"
-            className="pointer-events-none absolute z-20 rounded-chip border-2 border-accent bg-accent-soft/20"
-            style={{
-              left: `${Math.min(canvasLassoBox.x0, canvasLassoBox.x1) * 100}%`,
-              top: `${Math.min(canvasLassoBox.y0, canvasLassoBox.y1) * 100}%`,
-              width: `${Math.max(4, Math.abs(canvasLassoBox.x1 - canvasLassoBox.x0) * 100)}%`,
-              height: `${Math.max(4, Math.abs(canvasLassoBox.y1 - canvasLassoBox.y0) * 100)}%`,
-            }}
-          />
-        )}
-
-        {/* Living Provenance X-Ray Loupe (`Alt/Opt` hover or Toggle) */}
-        {(loupeEnabled || loupePos) && (
-          <div
-            data-testid="chromosphere-provenance-loupe"
-            className="chromo-loupe-ring absolute z-20 flex flex-col justify-center px-3 py-2 font-mono text-micro text-text"
-            style={{
-              width: 184,
-              height: 118,
-              left: `${Math.max(10, Math.min(360, (loupePos?.x ?? 110) - 92))}px`,
-              top: `${Math.max(10, Math.min(180, (loupePos?.y ?? 70) - 59))}px`,
-            }}
-          >
-            <div className="text-accent-ink font-semibold truncate">{shaderId}</div>
-            <div className="text-muted">WGSL {wgslLen} B · {activeEpistemic.label}</div>
-            <div className="text-label-secondary truncate">
-              cam ({formatDecimal(camReadout.yaw, 2)}, {formatDecimal(camReadout.pitch, 2)})
-            </div>
-            <div className="text-faint truncate">
-              {evidenceId ? evidenceId.slice(0, 18) : `luma_std=${lumaStd ?? '—'}`}
-            </div>
-          </div>
-        )}
-      </div>
-
       {/* Phase 18 Co-Optical Human + AI Agent Visual Symbiosis Layer */}
       {showCoOptical && (
         <ChromosphereAgentOverlay
           activeShader={shaderId}
           evidenceId={evidenceId}
-          agentCursors={scene?.agent_cursors}
+          agentCursors={overlayCursors}
           tapeEvents={scene?.tape_events}
           lassoModeExternal={canvasLassoMode}
           onToggleLassoExternal={() => setCanvasLassoMode((v) => !v)}
           externalLassoBox={canvasLassoBox}
+          externalLassoCommitTick={lassoCommitTick}
           cursorsVisibleExternal={canvasCursorsOn}
           onToggleCursorsExternal={() => setCanvasCursorsOn((v) => !v)}
           onSwitchShader={(nextId) => setShaderId(nextId)}

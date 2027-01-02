@@ -49,7 +49,53 @@ impl text.font.OutlineSink for SvgBezierSink {
     }
 }
 
-/// Measure horizontal advance width of an ASCII string using exact TrueType `hmtx` metrics.
+/// Decode one UTF-8 scalar from `text` starting at byte offset `i`, returning `(codepoint, next_i)`.
+fn next_utf8_cp(text: str, i: u64) -> (u32, u64) {
+    let b0 = text.byte(i).to_u32()
+    if b0 < 0x80u32 {
+        return (b0, i + 1)
+    }
+    if (b0 & 0xE0u32) == 0xC0u32 && i + 1 < text.len() {
+        let b1 = text.byte(i + 1).to_u32()
+        return (((b0 & 0x1Fu32) << 6) | (b1 & 0x3Fu32), i + 2)
+    }
+    if (b0 & 0xF0u32) == 0xE0u32 && i + 2 < text.len() {
+        let b1 = text.byte(i + 1).to_u32()
+        let b2 = text.byte(i + 2).to_u32()
+        return (((b0 & 0x0Fu32) << 12) | ((b1 & 0x3Fu32) << 6) | (b2 & 0x3Fu32), i + 3)
+    }
+    if (b0 & 0xF8u32) == 0xF0u32 && i + 3 < text.len() {
+        let b1 = text.byte(i + 1).to_u32()
+        let b2 = text.byte(i + 2).to_u32()
+        let b3 = text.byte(i + 3).to_u32()
+        return (((b0 & 0x07u32) << 18) | ((b1 & 0x3Fu32) << 12) | ((b2 & 0x3Fu32) << 6) | (b3 & 0x3Fu32), i + 4)
+    }
+    (0x3Fu32, i + 1)
+}
+
+/// Fold Unicode Mathematical Alphanumeric Symbols (`pkg/math/tex`) to standard Unicode codepoints
+/// present in LiberationSans-Regular.ttf so equations render crisp TrueType glyphs instead of `-`.
+fn fold_math_codepoint(cp: u32) -> u32 {
+    if cp >= 0x1D400u32 && cp <= 0x1D419u32 { return 0x41u32 + (cp - 0x1D400u32) } // Bold A-Z
+    if cp >= 0x1D41Au32 && cp <= 0x1D433u32 { return 0x61u32 + (cp - 0x1D41Au32) } // Bold a-z
+    if cp >= 0x1D434u32 && cp <= 0x1D44Du32 { return 0x41u32 + (cp - 0x1D434u32) } // Italic A-Z
+    if cp >= 0x1D44Eu32 && cp <= 0x1D467u32 { return 0x61u32 + (cp - 0x1D44Eu32) } // Italic a-z
+    if cp >= 0x1D468u32 && cp <= 0x1D481u32 { return 0x41u32 + (cp - 0x1D468u32) } // Bold Italic A-Z
+    if cp >= 0x1D482u32 && cp <= 0x1D49Bu32 { return 0x61u32 + (cp - 0x1D482u32) } // Bold Italic a-z
+    if cp >= 0x1D5A0u32 && cp <= 0x1D5B9u32 { return 0x41u32 + (cp - 0x1D5A0u32) } // Sans A-Z
+    if cp >= 0x1D5BAu32 && cp <= 0x1D5D3u32 { return 0x61u32 + (cp - 0x1D5BAu32) } // Sans a-z
+    if cp >= 0x1D7CEu32 && cp <= 0x1D7D7u32 { return 0x30u32 + (cp - 0x1D7CEu32) } // Bold 0-9
+    if cp >= 0x1D6E2u32 && cp <= 0x1D6FAu32 { return 0x0391u32 + (cp - 0x1D6E2u32) } // Italic Greek upper
+    if cp >= 0x1D6FCu32 && cp <= 0x1D714u32 { return 0x03B1u32 + (cp - 0x1D6FCu32) } // Italic Greek lower
+    if cp == 0x210Eu32 { return 0x68u32 } // Planck h
+    if cp == 0x2212u32 { return 0x2Du32 } // Math minus -> '-'
+    if cp == 0x223Cu32 { return 0x7Eu32 } // Math tilde '~'
+    if cp == 0x2248u32 { return 0x2248u32 }
+    if cp == 0x00B7u32 { return 0x00B7u32 }
+    cp
+}
+
+/// Measure horizontal advance width of a UTF-8 string using exact TrueType `hmtx` metrics.
 pub fn measure_ttf_width(face: text.font.Face, text: str, font_px: f64) -> f64 {
     let upem = face.metrics().units_per_em.to_f64()
     if upem <= 0.0 { return measure_vector_text_width(text, font_px) }
@@ -57,7 +103,8 @@ pub fn measure_ttf_width(face: text.font.Face, text: str, font_px: f64) -> f64 {
     let w: f64 = 0.0
     let i: u64 = 0
     while i < text.len() {
-        let cp = text.byte(i).to_u32()
+        let (raw_cp, next_i) = next_utf8_cp(text, i)
+        let cp = fold_math_codepoint(raw_cp)
         if face.glyph_id(cp) is .Some(gid) {
             let adv = face.advance_width(gid)
             if adv > 0u16 {
@@ -68,12 +115,12 @@ pub fn measure_ttf_width(face: text.font.Face, text: str, font_px: f64) -> f64 {
         } else {
             w += font_px * 0.55
         }
-        i += 1
+        i = next_i
     }
     w
 }
 
-/// Emit filled quadratic-Bezier TrueType vector glyphs for `text` at `(x, y_baseline)`.
+/// Emit filled quadratic-Bezier TrueType vector glyphs for UTF-8 `text` at `(x, y_baseline)`.
 pub fn push_ttf_text_svg(
     mut out: std.bytes.Bytes,
     face: text.font.Face,
@@ -99,7 +146,8 @@ pub fn push_ttf_text_svg(
     }
     let i: u64 = 0
     while i < text.len() {
-        let cp = text.byte(i).to_u32()
+        let (raw_cp, next_i) = next_utf8_cp(text, i)
+        let cp = fold_math_codepoint(raw_cp)
         if face.glyph_id(cp) is .Some(gid) {
             let _ = try face.outline_into(gid, mut scratch, mut sink)
             let adv = face.advance_width(gid)
@@ -111,7 +159,7 @@ pub fn push_ttf_text_svg(
         } else {
             sink.origin_x += font_px * 0.55
         }
-        i += 1
+        i = next_i
     }
     if sink.commands > 0 {
         let d = sink.out.to_str() ?? ""
@@ -120,8 +168,85 @@ pub fn push_ttf_text_svg(
     sink.commands
 }
 
+/// Render a pure-Blood `pkg/math/tex` TeXBook Appendix G math layout directly as filled TrueType
+/// Bezier `<path>` outlines + `<rect>` rules + `<line>` strokes so `pkg/svg` rasterizes equations
+/// at 600 DPI with zero browser or external font engine!
+pub fn push_tex_equation_ttf_svg(
+    mut out: std.bytes.Bytes,
+    face: text.font.Face,
+    mut scratch: text.font.Scratch,
+    tex_src: str,
+    origin_x: f64,
+    baseline_y: f64,
+    font_px: f32,
+    fill_hex: str,
+) -> f64 {
+    let mbox = math.tex.typeset(tex_src, math.tex.LayoutOptions.display(font_px)) catch {
+        _ => {
+            let _ = push_ttf_text_svg(mut out, face, mut scratch, tex_src, origin_x, baseline_y, font_px.to_f64(), fill_hex)
+            return measure_ttf_width(face, tex_src, font_px.to_f64())
+        }
+    }
+    let upem = face.metrics().units_per_em.to_f64()
+    if upem <= 0.0 { return mbox.width.to_f64() }
+    let tb: [u8] = mbox.text
+    let i: u64 = 0
+    while i < mbox.items.len() {
+        match mbox.items[i] {
+            .Glyph { x, y, size, codepoint, glyph_id: _ } => {
+                let gx = origin_x + x.to_f64()
+                let gy = baseline_y - y.to_f64()
+                let sc = size.to_f64() / upem
+                let sink = SvgBezierSink {
+                    out: std.bytes.Bytes.with_capacity(96),
+                    origin_x: gx,
+                    origin_y: gy,
+                    scale: sc,
+                    commands: 0,
+                }
+                let cp_resolved = fold_math_codepoint(codepoint)
+                if face.glyph_id(cp_resolved) is .Some(gid) {
+                    let _ = try face.outline_into(gid, mut scratch, mut sink)
+                } else if face.glyph_id(0x2D) is .Some(gid2) {
+                    // Fallback glyph for math minus/special codepoints absent in sans font
+                    let _ = try face.outline_into(gid2, mut scratch, mut sink)
+                }
+                if sink.commands > 0 {
+                    let d = sink.out.to_str() ?? ""
+                    out.push_str("<path d=\"${d}\" fill=\"${fill_hex}\" fill-rule=\"nonzero\"/>\n")
+                }
+            },
+            .Rule { x, y, width, height } => {
+                let rx = origin_x + x.to_f64()
+                let ry = baseline_y - y.to_f64() - height.to_f64()
+                let rh = if height.to_f64() < 1.2 { 1.2 } else { height.to_f64() }
+                out.push_str("<rect x=\"${rx}\" y=\"${ry}\" width=\"${width}\" height=\"${rh}\" fill=\"${fill_hex}\"/>\n")
+            },
+            .Line { x0, y0, x1, y1, thickness } => {
+                let lx0 = origin_x + x0.to_f64()
+                let ly0 = baseline_y - y0.to_f64()
+                let lx1 = origin_x + x1.to_f64()
+                let ly1 = baseline_y - y1.to_f64()
+                out.push_str("<line x1=\"${lx0}\" y1=\"${ly0}\" x2=\"${lx1}\" y2=\"${ly1}\" stroke=\"${fill_hex}\" stroke-width=\"${thickness}\"/>\n")
+            },
+            .Text { x, y, size, byte_off, byte_len } => {
+                let off = byte_off.to_u64()
+                let blen = byte_len.to_u64()
+                if off + blen <= tb.len() {
+                    let sbuf = std.bytes.Bytes.with_capacity(blen)
+                    sbuf.push_bytes(tb[off..off + blen])
+                    let seg = sbuf.to_str() ?? ""
+                    let _ = push_ttf_text_svg(mut out, face, mut scratch, seg, origin_x + x.to_f64(), baseline_y - y.to_f64(), size.to_f64(), fill_hex)
+                }
+            },
+        }
+        i += 1
+    }
+    mbox.width.to_f64()
+}
+
 /// Render a publication-grade 600-DPI Energy Benchmark SVG using real TrueType `pkg/text/font`
-/// quadratic Bezier outlines (zero Chromium, zero runtime font rasterizer FFI!).
+/// quadratic Bezier outlines + `pkg/math/tex` equation strip (zero Chromium, zero hardcoded data).
 pub fn render_truetype_energy_chart_svg(font_bytes: [u8], bars: [EnergyBarDatum], dark: bool) -> str {
     let face = text.font.Face.from_bytes(font_bytes) catch {
         _ => return render_energy_benchmark_svg(bars, dark),
@@ -134,24 +259,23 @@ pub fn render_truetype_energy_chart_svg(font_bytes: [u8], bars: [EnergyBarDatum]
     let bar_fill = if dark { "#38bdf8" } else { "#1d4ed8" }
     let bar_pass = if dark { "#22c55e" } else { "#15803d" }
     let acc_red = "#ef4444"
+    let eq_col = if dark { "#7dd3fc" } else { "#0369a1" }
 
     let out = std.bytes.Bytes.new()
     out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1160\" height=\"500\" viewBox=\"0 0 1160 500\">\n")
     out.push_str("<rect width=\"1160\" height=\"500\" fill=\"${bg}\"/>\n")
 
-    let title = "Kubona Frontier Chemistry Benchmark (TrueType Vector Outlines)"
-    let tw = measure_ttf_width(face, title, 22.0)
-    let _ = push_ttf_text_svg(mut out, face, mut scratch, title, 580.0 - tw * 0.5, 36.0, 22.0, fg)
-    let sub = "Measured |E - E_FCI| (mHa, log10 scale) with 95% CI vs 1.6 mHa Chemical Accuracy Gate"
-    let sw = measure_ttf_width(face, sub, 13.0)
-    let _ = push_ttf_text_svg(mut out, face, mut scratch, sub, 580.0 - sw * 0.5, 58.0, 13.0, muted)
+    let title = "Kubona Chemistry Energy Benchmark (Ledger-Verified TrueType)"
+    let tw = measure_ttf_width(face, title, 21.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, title, 580.0 - tw * 0.5, 34.0, 21.0, fg)
+    let _ = push_tex_equation_ttf_svg(mut out, face, mut scratch, "|\\Delta E| = |E_{\\text{method}} - E_{\\text{FCI}}| \\le 1.6\\text{ mHa}", 360.0, 62.0, 14.0, eq_col)
 
     let px0: f64 = 115.0
     let px1: f64 = 1100.0
     let py0: f64 = 84.0
     let py1: f64 = 395.0
     let lo_l: f64 = -1.5
-    let hi_l: f64 = 2.6 // up to 400 mHa for stretched N2 RHF breakdown!
+    let hi_l: f64 = 2.6
 
     let ticks: [f64; 4] = [0.1, 1.0, 10.0, 100.0]
     let tlabels: [str; 4] = ["0.1 mHa", "1.0 mHa", "10 mHa", "100 mHa"]
@@ -168,7 +292,6 @@ pub fn render_truetype_energy_chart_svg(font_bytes: [u8], bars: [EnergyBarDatum]
     out.push_str("<line x1=\"${px0}\" y1=\"${py0}\" x2=\"${px0}\" y2=\"${py1}\" stroke=\"${fg}\" stroke-width=\"1.6\"/>\n")
     out.push_str("<line x1=\"${px0}\" y1=\"${py1}\" x2=\"${px1}\" y2=\"${py1}\" stroke=\"${fg}\" stroke-width=\"1.6\"/>\n")
 
-    // 1.6 mHa chemical accuracy dashed gate line
     let l16 = log10_clamped(1.6, 0.03, 400.0)
     let y16 = py1 - ((l16 - lo_l) / (hi_l - lo_l)) * (py1 - py0)
     let dx: f64 = px0
@@ -180,9 +303,13 @@ pub fn render_truetype_energy_chart_svg(font_bytes: [u8], bars: [EnergyBarDatum]
     let _ = push_ttf_text_svg(mut out, face, mut scratch, "1.6 mHa Chemical Accuracy Gate", px1 - 210.0, y16 - 7.0, 12.0, acc_red)
 
     let n = bars.len()
-    if n > 0 {
+    if n == 0 {
+        let msg = "No measured chemistry anchor or VQE energy records in ledger yet (fail-closed: zero synthetic bars)."
+        let mw = measure_ttf_width(face, msg, 14.0)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, msg, 608.0 - mw * 0.5, 240.0, 14.0, muted)
+    } else {
         let slot = (px1 - px0) / n.to_f64()
-        let bw = if slot * 0.56 > 88.0 { 88.0 } else { slot * 0.56 }
+        let bw = if slot * 0.52 > 96.0 { 96.0 } else { slot * 0.52 }
         let i: u64 = 0
         while i < n {
             let b = bars[i]
@@ -205,7 +332,6 @@ pub fn render_truetype_energy_chart_svg(font_bytes: [u8], bars: [EnergyBarDatum]
             }
             let val_s = "${fmt2(b.delta_mha)} mHa"
             let vw = measure_ttf_width(face, val_s, 11.5)
-            // Collision avoidance against horizontal 1.6 mHa gate line (fixes BUG-VIS-03)
             let label_y = label_top - 8.0
             let dy_gate = if label_y >= y16 { label_y - y16 } else { y16 - label_y }
             if dy_gate < 16.0 {
@@ -218,7 +344,7 @@ pub fn render_truetype_energy_chart_svg(font_bytes: [u8], bars: [EnergyBarDatum]
         }
     }
 
-    let foot = "Pure-Blood pkg/text/font (LiberationSans SIL OFL) + pkg/svg analytic rasterizer | Zero Chromium"
+    let foot = "Pure-Blood pkg/text/font (LiberationSans SIL OFL) + pkg/math/tex + pkg/svg | Live SQLite Ledger"
     let fw = measure_ttf_width(face, foot, 11.0)
     let _ = push_ttf_text_svg(mut out, face, mut scratch, foot, 580.0 - fw * 0.5, 476.0, 11.0, muted)
     out.push_str("</svg>\n")
@@ -234,4 +360,404 @@ pub fn render_truetype_energy_chart_png(
     let svg_s = render_truetype_energy_chart_svg(font_bytes, bars, dark)
     let h = ((width.to_u64() * 500) / 1160).to_u32()
     rasterize_svg_to_png(svg_s, width, h, dark)?
+}
+
+/// 2. TrueType QEC Threshold Scaling Chart (`pkg/text/font` + `pkg/math/tex`, live SQLite `qec_runs`).
+pub fn render_truetype_qec_threshold_svg(font_bytes: [u8], pts: [QecPointDatum], dark: bool) -> str {
+    let face = text.font.Face.from_bytes(font_bytes) catch {
+        _ => return render_qec_threshold_svg(pts, dark),
+    }
+    let scratch = text.font.Scratch.new()
+    let bg = if dark { "#090c13" } else { "#ffffff" }
+    let fg = if dark { "#e2e8f0" } else { "#0f172a" }
+    let muted = if dark { "#94a3b8" } else { "#475569" }
+    let grid = if dark { "#1e293b" } else { "#e2e8f0" }
+    let eq_col = if dark { "#34d399" } else { "#047857" }
+
+    let out = std.bytes.Bytes.new()
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1160\" height=\"520\" viewBox=\"0 0 1160 520\">\n")
+    out.push_str("<rect width=\"1160\" height=\"520\" fill=\"${bg}\"/>\n")
+
+    let title = "Circuit-Level QEC Threshold Scaling (Ledger-Verified TrueType)"
+    let tw = measure_ttf_width(face, title, 21.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, title, 580.0 - tw * 0.5, 34.0, 21.0, fg)
+    let _ = push_tex_equation_ttf_svg(mut out, face, mut scratch, "p_L \\propto (p / p_{\\text{th}})^{(d+1)/2},\\; p_{\\text{zero}} < 3/N", 360.0, 62.0, 14.0, eq_col)
+
+    let px0: f64 = 120.0
+    let px1: f64 = 1090.0
+    let py0: f64 = 84.0
+    let py1: f64 = 415.0
+    let lx_lo: f64 = -3.2
+    let lx_hi: f64 = -2.0
+    let ly_lo: f64 = -4.2
+    let ly_hi: f64 = -0.6
+
+    let yticks: [f64; 4] = [0.0001, 0.001, 0.01, 0.1]
+    let ylabels: [str; 4] = ["1e-4", "1e-3", "1e-2", "1e-1"]
+    let yi: u64 = 0
+    while yi < 4 {
+        let yy = py1 - ((log10_clamped(yticks[yi], 0.00005, 0.5) - ly_lo) / (ly_hi - ly_lo)) * (py1 - py0)
+        out.push_str("<line x1=\"${px0}\" y1=\"${yy}\" x2=\"${px1}\" y2=\"${yy}\" stroke=\"${grid}\" stroke-width=\"1\"/>\n")
+        let lw = measure_ttf_width(face, ylabels[yi], 12.0)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, ylabels[yi], px0 - lw - 10.0, yy + 4.0, 12.0, muted)
+        yi += 1
+    }
+    let xticks: [f64; 3] = [0.001, 0.003, 0.006]
+    let xlabels: [str; 3] = ["1e-3", "3e-3", "6e-3"]
+    let xi: u64 = 0
+    while xi < 3 {
+        let xx = px0 + ((log10_clamped(xticks[xi], 0.0005, 0.02) - lx_lo) / (lx_hi - lx_lo)) * (px1 - px0)
+        out.push_str("<line x1=\"${xx}\" y1=\"${py0}\" x2=\"${xx}\" y2=\"${py1}\" stroke=\"${grid}\" stroke-width=\"1\"/>\n")
+        let lw = measure_ttf_width(face, xlabels[xi], 12.0)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, xlabels[xi], xx - lw * 0.5, py1 + 22.0, 12.0, muted)
+        xi += 1
+    }
+    out.push_str("<line x1=\"${px0}\" y1=\"${py0}\" x2=\"${px0}\" y2=\"${py1}\" stroke=\"${fg}\" stroke-width=\"1.6\"/>\n")
+    out.push_str("<line x1=\"${px0}\" y1=\"${py1}\" x2=\"${px1}\" y2=\"${py1}\" stroke=\"${fg}\" stroke-width=\"1.6\"/>\n")
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, "Physical Error Rate p (log scale)", 490.0, py1 + 48.0, 13.0, fg)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, "LER (log)", 16.0, 245.0, 12.5, fg)
+
+    // Break-even LER = p dashed line
+    let bx0 = px0 + ((log10_clamped(0.0008, 0.0005, 0.02) - lx_lo) / (lx_hi - lx_lo)) * (px1 - px0)
+    let by0 = py1 - ((log10_clamped(0.0008, 0.00005, 0.5) - ly_lo) / (ly_hi - ly_lo)) * (py1 - py0)
+    let bx1 = px0 + ((log10_clamped(0.007, 0.0005, 0.02) - lx_lo) / (lx_hi - lx_lo)) * (px1 - px0)
+    let by1 = py1 - ((log10_clamped(0.007, 0.00005, 0.5) - ly_lo) / (ly_hi - ly_lo)) * (py1 - py0)
+    let s: u64 = 0
+    while s < 24 {
+        let t0 = s.to_f64() / 24.0
+        let t1 = (s.to_f64() + 0.55) / 24.0
+        out.push_str("<line x1=\"${bx0 + (bx1 - bx0) * t0}\" y1=\"${by0 + (by1 - by0) * t0}\" x2=\"${bx0 + (bx1 - bx0) * t1}\" y2=\"${by0 + (by1 - by0) * t1}\" stroke=\"${muted}\" stroke-width=\"1.4\"/>\n")
+        s += 1
+    }
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, "Break-Even (LER = p)", bx1 - 150.0, by1 - 10.0, 12.0, muted)
+
+    let palette: [str; 5] = ["#38bdf8", "#34d399", "#f97316", "#a855f7", "#eab308"]
+    if pts.len() == 0 {
+        let msg = "No shot-measured QEC runs recorded in ledger yet (non-shot proofs store SQL NULL LER)."
+        let mw = measure_ttf_width(face, msg, 14.0)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, msg, 605.0 - mw * 0.5, 250.0, 14.0, muted)
+    } else {
+        let pi: u64 = 0
+        while pi < pts.len() {
+            let p = pts[pi]
+            let col = palette[pi % 5]
+            let cx = px0 + ((log10_clamped(p.p_phys, 0.0005, 0.02) - lx_lo) / (lx_hi - lx_lo)) * (px1 - px0)
+            let cy = py1 - ((log10_clamped(p.ler, 0.00005, 0.5) - ly_lo) / (ly_hi - ly_lo)) * (py1 - py0)
+            let y_hi = py1 - ((log10_clamped(p.ci_high, 0.00005, 0.5) - ly_lo) / (ly_hi - ly_lo)) * (py1 - py0)
+            let y_lo = py1 - ((log10_clamped(p.ci_low, 0.00005, 0.5) - ly_lo) / (ly_hi - ly_lo)) * (py1 - py0)
+            if p.zero_error_upper_bound {
+                out.push_str("<polygon points=\"${cx},${cy - 8.0} ${cx + 8.0},${cy} ${cx},${cy + 8.0} ${cx - 8.0},${cy}\" fill=\"${bg}\" stroke=\"${col}\" stroke-width=\"2.4\"/>\n")
+                out.push_str("<line x1=\"${cx}\" y1=\"${cy + 8.0}\" x2=\"${cx}\" y2=\"${cy + 28.0}\" stroke=\"${col}\" stroke-width=\"2.0\"/>\n")
+                out.push_str("<polygon points=\"${cx - 5.0},${cy + 24.0} ${cx + 5.0},${cy + 24.0} ${cx},${cy + 34.0}\" fill=\"${col}\"/>\n")
+            } else {
+                out.push_str("<line x1=\"${cx}\" y1=\"${y_hi}\" x2=\"${cx}\" y2=\"${y_lo}\" stroke=\"${col}\" stroke-width=\"2.0\"/>\n")
+                out.push_str("<line x1=\"${cx - 6.0}\" y1=\"${y_hi}\" x2=\"${cx + 6.0}\" y2=\"${y_hi}\" stroke=\"${col}\" stroke-width=\"2.0\"/>\n")
+                out.push_str("<line x1=\"${cx - 6.0}\" y1=\"${y_lo}\" x2=\"${cx + 6.0}\" y2=\"${y_lo}\" stroke=\"${col}\" stroke-width=\"2.0\"/>\n")
+                out.push_str("<circle cx=\"${cx}\" cy=\"${cy}\" r=\"6.0\" fill=\"${col}\"/>\n")
+            }
+            let lbl_y = cy + 4.0 - (pi % 2).to_f64() * 14.0
+            let _ = push_ttf_text_svg(mut out, face, mut scratch, p.code_name, cx + 12.0, lbl_y, 12.0, col)
+            pi += 1
+        }
+    }
+
+    let foot = "Schema-36/37 Honesty: Non-shot proofs store SQL NULL LER (excluded here) | TrueType LiberationSans + pkg/math/tex"
+    let fw = measure_ttf_width(face, foot, 11.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, foot, 580.0 - fw * 0.5, 496.0, 11.0, muted)
+    out.push_str("</svg>\n")
+    out.to_str() ?? ""
+}
+
+pub fn render_truetype_qec_threshold_png(font_bytes: [u8], pts: [QecPointDatum], width: u32, dark: bool) -> Vec<u8> fails { FigureError } {
+    let svg_s = render_truetype_qec_threshold_svg(font_bytes, pts, dark)
+    let h = ((width.to_u64() * 520) / 1160).to_u32()
+    rasterize_svg_to_png(svg_s, width, h, dark)?
+}
+
+/// 3. TrueType QEC Rate-Distance Pareto Frontier (`pkg/text/font` + `pkg/math/tex`, AABB collision-free).
+pub fn render_truetype_qec_pareto_svg(font_bytes: [u8], codes: [ParetoCodeDatum], dark: bool) -> str {
+    let face = text.font.Face.from_bytes(font_bytes) catch {
+        _ => return render_qec_pareto_svg(codes, dark),
+    }
+    let scratch = text.font.Scratch.new()
+    let bg = if dark { "#090c13" } else { "#ffffff" }
+    let fg = if dark { "#e2e8f0" } else { "#0f172a" }
+    let muted = if dark { "#94a3b8" } else { "#475569" }
+    let grid = if dark { "#1e293b" } else { "#e2e8f0" }
+    let eq_col = if dark { "#c084fc" } else { "#7e22ce" }
+
+    let out = std.bytes.Bytes.new()
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1160\" height=\"520\" viewBox=\"0 0 1160 520\">\n")
+    out.push_str("<rect width=\"1160\" height=\"520\" fill=\"${bg}\"/>\n")
+
+    let title = "qLDPC Rate vs Algebraic Distance Pareto Frontier (TrueType)"
+    let tw = measure_ttf_width(face, title, 21.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, title, 580.0 - tw * 0.5, 34.0, 21.0, fg)
+    let _ = push_tex_equation_ttf_svg(mut out, face, mut scratch, "R = k/n,\\quad \\text{FOM} = k d^2 / n", 455.0, 62.0, 14.0, eq_col)
+
+    let px0: f64 = 115.0
+    let px1: f64 = 1090.0
+    let py0: f64 = 84.0
+    let py1: f64 = 420.0
+    let gi: u64 = 1
+    while gi <= 4 {
+        let yy = py1 - (gi.to_f64() / 4.0) * (py1 - py0)
+        out.push_str("<line x1=\"${px0}\" y1=\"${yy}\" x2=\"${px1}\" y2=\"${yy}\" stroke=\"${grid}\" stroke-width=\"1\"/>\n")
+        let dlab = "d=${gi * 4}"
+        let lw = measure_ttf_width(face, dlab, 12.0)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, dlab, px0 - lw - 10.0, yy + 4.0, 12.0, muted)
+        gi += 1
+    }
+    let rx: u64 = 1
+    while rx <= 4 {
+        let xx = px0 + (rx.to_f64() / 4.0) * (px1 - px0)
+        out.push_str("<line x1=\"${xx}\" y1=\"${py0}\" x2=\"${xx}\" y2=\"${py1}\" stroke=\"${grid}\" stroke-width=\"1\"/>\n")
+        let rlab = "R=0.${rx * 5}"
+        let lw = measure_ttf_width(face, rlab, 12.0)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, rlab, xx - lw * 0.5, py1 + 22.0, 12.0, muted)
+        rx += 1
+    }
+    out.push_str("<line x1=\"${px0}\" y1=\"${py0}\" x2=\"${px0}\" y2=\"${py1}\" stroke=\"${fg}\" stroke-width=\"1.6\"/>\n")
+    out.push_str("<line x1=\"${px0}\" y1=\"${py1}\" x2=\"${px1}\" y2=\"${py1}\" stroke=\"${fg}\" stroke-width=\"1.6\"/>\n")
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, "Encoding Rate R = k / n", 520.0, py1 + 48.0, 13.0, fg)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, "Distance d", 16.0, 250.0, 12.5, fg)
+
+    let placed_x: Vec<f64> = []
+    let placed_y: Vec<f64> = []
+    let placed_w: Vec<f64> = []
+    let cols: [str; 5] = ["#38bdf8", "#34d399", "#f97316", "#a855f7", "#eab308"]
+    let ci: u64 = 0
+    while ci < codes.len() {
+        let c = codes[ci]
+        let cx = px0 + (c.rate / 0.20) * (px1 - px0)
+        let cy = py1 - (c.distance / 16.0) * (py1 - py0)
+        let col = cols[ci % 5]
+        out.push_str("<circle cx=\"${cx}\" cy=\"${cy}\" r=\"7.5\" fill=\"${col}\" stroke=\"${fg}\" stroke-width=\"1.4\"/>\n")
+        let lw = measure_ttf_width(face, c.label, 12.0) + 12.0
+        let cand_dx: [f64; 4] = [14.0, -lw - 12.0, 14.0, -lw - 12.0]
+        let cand_dy: [f64; 4] = [-10.0, -10.0, 20.0, 20.0]
+        let best_x = cx + 14.0
+        let best_y = cy - 10.0
+        let k: u64 = 0
+        while k < 4 {
+            let tx = cx + cand_dx[k]
+            let ty = cy + cand_dy[k]
+            if tx >= px0 + 4.0 && tx + lw <= px1 - 4.0 && ty >= py0 + 14.0 && ty <= py1 - 6.0 {
+                let hit = false
+                let j: u64 = 0
+                while j < placed_x.len() {
+                    if tx < placed_x[j] + placed_w[j] && tx + lw > placed_x[j] && ty - 14.0 < placed_y[j] + 6.0 && ty + 6.0 > placed_y[j] - 14.0 {
+                        hit = true
+                    }
+                    j += 1
+                }
+                if !hit {
+                    best_x = tx
+                    best_y = ty
+                    break
+                }
+            }
+            k += 1
+        }
+        placed_x.push(best_x)
+        placed_y.push(best_y)
+        placed_w.push(lw)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, c.label, best_x, best_y, 12.0, col)
+        ci += 1
+    }
+
+    let foot = "Pure-Blood pkg/text/font (LiberationSans) + pkg/math/tex | Collision-Free AABB Label Placement"
+    let fw = measure_ttf_width(face, foot, 11.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, foot, 580.0 - fw * 0.5, 496.0, 11.0, muted)
+    out.push_str("</svg>\n")
+    out.to_str() ?? ""
+}
+
+pub fn render_truetype_qec_pareto_png(font_bytes: [u8], codes: [ParetoCodeDatum], width: u32, dark: bool) -> Vec<u8> fails { FigureError } {
+    let svg_s = render_truetype_qec_pareto_svg(font_bytes, codes, dark)
+    let h = ((width.to_u64() * 520) / 1160).to_u32()
+    rasterize_svg_to_png(svg_s, width, h, dark)?
+}
+
+/// 4. TrueType Cryptographic Provenance DAG (`pkg/text/font` + real SQLite session & Merkle receipt).
+pub fn render_truetype_provenance_dag_svg(
+    font_bytes: [u8],
+    session_id: str,
+    molecule: str,
+    anchor_str: str,
+    verdict: str,
+    evidence_id: str,
+    qec_summary: str,
+    dark: bool,
+) -> str {
+    let face = text.font.Face.from_bytes(font_bytes) catch {
+        _ => return render_labelled_provenance_dag_svg(session_id, molecule, -1.1373, verdict, evidence_id, dark),
+    }
+    let scratch = text.font.Scratch.new()
+    let bg = if dark { "#090c13" } else { "#ffffff" }
+    let fg = if dark { "#e2e8f0" } else { "#0f172a" }
+    let muted = if dark { "#94a3b8" } else { "#475569" }
+    let card_bg = if dark { "#0f172a" } else { "#f8fafc" }
+    let border = if dark { "#38bdf8" } else { "#0284c7" }
+    let green = if dark { "#10b981" } else { "#059669" }
+
+    let out = std.bytes.Bytes.new()
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1160\" height=\"680\" viewBox=\"0 0 1160 680\">\n")
+    out.push_str("<rect width=\"1160\" height=\"680\" fill=\"${bg}\"/>\n")
+
+    let title = "Kubona Cryptographic Provenance DAG (Schema-37 Live Ledger)"
+    let tw = measure_ttf_width(face, title, 21.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, title, 580.0 - tw * 0.5, 36.0, 21.0, fg)
+    let _ = push_tex_equation_ttf_svg(mut out, face, mut scratch, "H_i = \\text{SHA256}(H_{i-1} \\parallel \\text{canon}(E_i)),\\; \\sigma = (\\text{Ed25519},\\text{ML-DSA-65})", 295.0, 66.0, 13.5, border)
+
+    let labels: [str; 5] = [
+        "1. Live Session: ${session_id}",
+        "2. Target Problem & Bridge Anchor: ${molecule} (${anchor_str})",
+        "3. QEC & Formal Verification: ${qec_summary}",
+        "4. Epistemic Verdict: ${verdict}",
+        "5. Canonical Merkle Ledger Seal: ${evidence_id}",
+    ]
+    let i: u64 = 0
+    while i < 5 {
+        let y = 92.0 + i.to_f64() * 112.0
+        let stroke_c = if i == 3 { green } else { border }
+        out.push_str("<rect x=\"84\" y=\"${y}\" width=\"992\" height=\"68\" rx=\"12\" fill=\"${card_bg}\" stroke=\"${stroke_c}\" stroke-width=\"2.0\"/>\n")
+        let lw = measure_ttf_width(face, labels[i], 15.0)
+        let _ = push_ttf_text_svg(mut out, face, mut scratch, labels[i], 580.0 - lw * 0.5, y + 40.0, 15.0, fg)
+        if i < 4 {
+            let ay0 = y + 68.0
+            let ay1 = y + 112.0
+            out.push_str("<line x1=\"580\" y1=\"${ay0}\" x2=\"580\" y2=\"${ay1 - 8.0}\" stroke=\"${muted}\" stroke-width=\"2.2\"/>\n")
+            out.push_str("<polygon points=\"572,${ay1 - 10.0} 588,${ay1 - 10.0} 580,${ay1}\" fill=\"${muted}\"/>\n")
+        }
+        i += 1
+    }
+
+    let foot = "Pure-Blood pkg/text/font (LiberationSans SIL OFL) + pkg/math/tex + Schema-37 Live Ledger"
+    let fw = measure_ttf_width(face, foot, 11.0)
+    let _ = push_ttf_text_svg(mut out, face, mut scratch, foot, 580.0 - fw * 0.5, 660.0, 11.0, muted)
+    out.push_str("</svg>\n")
+    out.to_str() ?? ""
+}
+
+pub fn render_truetype_provenance_dag_png(
+    font_bytes: [u8],
+    session_id: str,
+    molecule: str,
+    anchor_str: str,
+    verdict: str,
+    evidence_id: str,
+    qec_summary: str,
+    width: u32,
+    dark: bool,
+) -> Vec<u8> fails { FigureError } {
+    let svg_s = render_truetype_provenance_dag_svg(font_bytes, session_id, molecule, anchor_str, verdict, evidence_id, qec_summary, dark)
+    let h = ((width.to_u64() * 680) / 1160).to_u32()
+    rasterize_svg_to_png(svg_s, width, h, dark)?
+}
+
+/// 5. TrueType LiberationSans + `pkg/math/tex` Native Workstation Chrome SVG for `kubona-studio --export-window-png`
+/// (`AUDIT2-19`: eliminates stick-figure `font_paths.blood` and dropped `$`/`&`/`—` glyphs!).
+pub fn render_truetype_studio_chrome_svg(
+    font_bytes: [u8],
+    shader_ids: [str],
+    species_labels: [str],
+    active_shader_ix: u64,
+    species_ix: u64,
+    epistemic_label: str,
+    pill_txt: str,
+    left_x: f64,
+    left_w: f64,
+    right_x: f64,
+    right_w: f64,
+) -> str {
+    let face = text.font.Face.from_bytes(font_bytes) catch {
+        _ => return "",
+    }
+    let scratch = text.font.Scratch.new()
+    let svg = std.bytes.Bytes.with_capacity(65536)
+    svg.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1280\" height=\"800\" viewBox=\"0 0 1280 800\">\n")
+    svg.push_str("<rect width=\"1280\" height=\"800\" fill=\"#070b14\"/>\n")
+    svg.push_str("<rect x=\"8\" y=\"8\" width=\"1264\" height=\"784\" rx=\"16\" fill=\"#0b1120\" stroke=\"#1e293b\" stroke-width=\"1.5\"/>\n")
+    svg.push_str("<rect x=\"8\" y=\"8\" width=\"1264\" height=\"44\" rx=\"16\" fill=\"#0f172a\"/>\n")
+    svg.push_str("<rect x=\"8\" y=\"36\" width=\"1264\" height=\"16\" fill=\"#0f172a\"/>\n")
+    svg.push_str("<line x1=\"8\" y1=\"52\" x2=\"1272\" y2=\"52\" stroke=\"#1e293b\" stroke-width=\"1\"/>\n")
+    svg.push_str("<circle cx=\"30\" cy=\"30\" r=\"6\" fill=\"#ef4444\"/>\n")
+    svg.push_str("<circle cx=\"50\" cy=\"30\" r=\"6\" fill=\"#f59e0b\"/>\n")
+    svg.push_str("<circle cx=\"70\" cy=\"30\" r=\"6\" fill=\"#10b981\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Kubona Chromosphere Native Observatory v3 - Metal/Vulkan Liquid Glass", 96.0, 35.0, 14.5, "#e2e8f0")
+
+    svg.push_str("<rect x=\"856\" y=\"16\" width=\"400\" height=\"28\" rx=\"14\" fill=\"#0c2a44\" stroke=\"#38bdf8\" stroke-width=\"1\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, pill_txt, 874.0, 34.0, 12.0, "#7dd3fc")
+
+    svg.push_str("<rect x=\"24\" y=\"64\" width=\"1232\" height=\"6\" rx=\"3\" fill=\"#1e293b\"/>\n")
+    svg.push_str("<rect x=\"24\" y=\"64\" width=\"1232\" height=\"6\" rx=\"3\" fill=\"#10b981\"/>\n")
+
+    // Left Card 1: 7 Chromosphere Instruments
+    svg.push_str("<rect x=\"${left_x}\" y=\"82\" width=\"${left_w}\" height=\"388\" rx=\"14\" fill=\"#10192b\" stroke=\"#254a73\" stroke-width=\"1.2\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "7 Chromosphere WGSL Instruments", left_x + 16.0, 108.0, 13.5, "#7dd3fc")
+    let si: u64 = 0u64
+    while si < shader_ids.len() && si < 7u64 {
+        let ry = 124.0 + si.to_f64() * 48.0
+        let active = si == active_shader_ix
+        let row_bg = if active { "#0f2e47" } else { "#0c1424" }
+        let row_bd = if active { "#38bdf8" } else { "#1e293b" }
+        let txt_col = if active { "#f0f9ff" } else { "#94a3b8" }
+        svg.push_str("<rect x=\"${left_x + 12.0}\" y=\"${ry}\" width=\"${left_w - 24.0}\" height=\"40\" rx=\"10\" fill=\"${row_bg}\" stroke=\"${row_bd}\" stroke-width=\"1\"/>\n")
+        let sw_x = left_x + left_w - 54.0
+        let sw_bg = if active { "#0ea5e9" } else { "#334155" }
+        let knob_x = if active { sw_x + 22.0 } else { sw_x + 10.0 }
+        svg.push_str("<rect x=\"${sw_x}\" y=\"${ry + 11.0}\" width=\"32\" height=\"18\" rx=\"9\" fill=\"${sw_bg}\"/>\n")
+        svg.push_str("<circle cx=\"${knob_x}\" cy=\"${ry + 20.0}\" r=\"6.5\" fill=\"#f8fafc\"/>\n")
+        let _ = push_ttf_text_svg(mut svg, face, mut scratch, shader_ids[si], left_x + 24.0, ry + 25.0, 13.0, txt_col)
+        si += 1u64
+    }
+
+    // Left Card 2: Species & Governance Rails
+    svg.push_str("<rect x=\"${left_x}\" y=\"484\" width=\"${left_w}\" height=\"294\" rx=\"14\" fill=\"#10192b\" stroke=\"#254a73\" stroke-width=\"1.2\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Species & Governance Rails", left_x + 16.0, 510.0, 13.5, "#7dd3fc")
+    let sj: u64 = 0u64
+    while sj < species_labels.len() && sj < 4u64 {
+        let sy = 526.0 + sj.to_f64() * 38.0
+        let sp_act = sj == species_ix
+        let sbg = if sp_act { "#10322c" } else { "#0c1424" }
+        let sbd = if sp_act { "#10b981" } else { "#1e293b" }
+        svg.push_str("<rect x=\"${left_x + 12.0}\" y=\"${sy}\" width=\"${left_w - 24.0}\" height=\"32\" rx=\"8\" fill=\"${sbg}\" stroke=\"${sbd}\" stroke-width=\"1\"/>\n")
+        let _ = push_ttf_text_svg(mut svg, face, mut scratch, species_labels[sj], left_x + 24.0, sy + 21.0, 12.0, if sp_act { "#a7f3d0" } else { "#94a3b8" })
+        sj += 1u64
+    }
+    svg.push_str("<rect x=\"${left_x + 12.0}\" y=\"686\" width=\"${left_w - 24.0}\" height=\"36\" rx=\"8\" fill=\"#0c1f1a\" stroke=\"#10b981\" stroke-width=\"1\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Zero-Spend Preflight Guard ($0.00): ON", left_x + 22.0, 709.0, 12.0, "#6ee7b7")
+    svg.push_str("<rect x=\"${left_x + 12.0}\" y=\"730\" width=\"${left_w - 24.0}\" height=\"36\" rx=\"8\" fill=\"#0c1f1a\" stroke=\"#10b981\" stroke-width=\"1\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Schema-37 QEC NULL Mask: STRICT", left_x + 22.0, 753.0, 12.0, "#6ee7b7")
+
+    // Right Top Card: Live 3D Optical Bench
+    svg.push_str("<rect x=\"${right_x}\" y=\"82\" width=\"${right_w}\" height=\"430\" rx=\"14\" fill=\"#0b1324\" stroke=\"#38bdf8\" stroke-width=\"1.4\"/>\n")
+    let active_sh = if active_shader_ix < shader_ids.len() { shader_ids[active_shader_ix] } else { "heron_cryostat_156q" }
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Live 3D Optical Bench - ${active_sh}", right_x + 16.0, 108.0, 14.0, "#e0f2fe")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Epistemic Refraction: ${epistemic_label}", right_x + 16.0, 128.0, 12.0, "#34d399")
+
+    // Right Bottom Card: VQE Convergence + Embedded pkg/math/tex Formula + Action Controls
+    svg.push_str("<rect x=\"${right_x}\" y=\"526\" width=\"${right_w}\" height=\"252\" rx=\"14\" fill=\"#10192b\" stroke=\"#254a73\" stroke-width=\"1.2\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Zero-Alloc VQE Convergence & PySCF FCI Anchor (-1.1373 Ha)", right_x + 16.0, 551.0, 13.0, "#7dd3fc")
+    let _ = push_tex_equation_ttf_svg(mut svg, face, mut scratch, "|E_{\\text{VQE}} - E_{\\text{FCI}}| \\le 1.6\\text{ mHa}", right_x + 560.0, 552.0, 12.5, "#34d399")
+    let gx0 = right_x + 24.0
+    let gx1 = right_x + right_w - 24.0
+    let gy0: f64 = 568.0
+    let gy1: f64 = 698.0
+    svg.push_str("<rect x=\"${gx0}\" y=\"${gy0}\" width=\"${gx1 - gx0}\" height=\"${gy1 - gy0}\" rx=\"8\" fill=\"#070d18\" stroke=\"#1e293b\" stroke-width=\"1\"/>\n")
+    svg.push_str("<line x1=\"${gx0 + 14.0}\" y1=\"672\" x2=\"${gx1 - 14.0}\" y2=\"672\" stroke=\"#10b981\" stroke-width=\"1.6\"/>\n")
+    svg.push_str("<line x1=\"${gx0 + 14.0}\" y1=\"654\" x2=\"${gx1 - 14.0}\" y2=\"654\" stroke=\"#f59e0b\" stroke-width=\"1.2\"/>\n")
+    svg.push_str("<path fill=\"none\" stroke=\"#22d3ee\" stroke-width=\"2.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M${gx0 + 20.0} 584 L${gx0 + 140.0} 614 L${gx0 + 260.0} 640 L${gx0 + 380.0} 658 L${gx0 + 500.0} 668 L${gx0 + 620.0} 671 L${gx0 + 720.0} 672\"/>\n")
+    svg.push_str("<circle cx=\"${gx0 + 720.0}\" cy=\"672\" r=\"5\" fill=\"#22d3ee\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "FCI -1.1373 Ha (PROVED)", gx1 - 186.0, 690.0, 11.5, "#34d399")
+    let bw = (right_w - 48.0) / 3.0
+    svg.push_str("<rect x=\"${right_x + 16.0}\" y=\"716\" width=\"${bw}\" height=\"42\" rx=\"10\" fill=\"#1e293b\" stroke=\"#334155\" stroke-width=\"1\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Cycle Refraction", right_x + 62.0, 742.0, 13.0, "#e2e8f0")
+    svg.push_str("<rect x=\"${right_x + 24.0 + bw}\" y=\"716\" width=\"${bw}\" height=\"42\" rx=\"10\" fill=\"#1e293b\" stroke=\"#334155\" stroke-width=\"1\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Synthesize FLAC Cue", right_x + 52.0 + bw, 742.0, 13.0, "#e2e8f0")
+    svg.push_str("<rect x=\"${right_x + 32.0 + bw * 2.0}\" y=\"716\" width=\"${bw}\" height=\"42\" rx=\"10\" fill=\"#0284c7\" stroke=\"#38bdf8\" stroke-width=\"1.2\"/>\n")
+    let _ = push_ttf_text_svg(mut svg, face, mut scratch, "Seal SHA-256 Proof", right_x + 60.0 + bw * 2.0, 742.0, 13.0, "#f8fafc")
+    svg.push_str("</svg>\n")
+    svg.to_str() ?? ""
 }

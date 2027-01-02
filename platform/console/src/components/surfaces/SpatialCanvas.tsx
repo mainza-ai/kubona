@@ -730,12 +730,14 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
               </span>
               <ProvenanceBadge kind="model" detail="Morse potential visualization; measured anchors are labeled separately." />
             </div>
-            <p className="text-label text-label-secondary mt-0.5">
+            <p className="hidden sm:block text-label text-label-secondary mt-0.5">
               Direct physical manipulation of nuclear coordinates and electronic structure
             </p>
-            <p className="text-[12px] font-code text-faint mt-0.5">
-              2-atom schematic only — larger systems still render two bubbles
-            </p>
+            {!bloodActive && (
+              <p className="hidden sm:block text-[12px] font-code text-faint mt-0.5">
+                2-atom schematic only — larger systems still render two bubbles
+              </p>
+            )}
           </div>
         </div>
 
@@ -828,8 +830,8 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
 
       {/* Chromosphere Live Optical Bench + Native Blood pkg/ui/web 12-Plane Wasm32 HUD */}
       {bloodActive && canvasMode !== 'observatory' && (
-        <div className="relative z-10 my-3 grid grid-cols-1 xl:grid-cols-12 gap-3" data-testid="chromosphere-orbital-deck">
-          <div className="xl:col-span-7">
+        <div className="relative z-10 my-2 grid grid-cols-1 xl:grid-cols-12 gap-3" data-testid="chromosphere-orbital-deck">
+          <div className="xl:col-span-8">
             <React.Suspense fallback={<div className="text-caption text-muted">Loading Chromosphere Optical Bench…</div>}>
               <LazyBloodShaderViewport
                 defaultShader="orbital_density"
@@ -838,9 +840,9 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
               />
             </React.Suspense>
           </div>
-          <div className="xl:col-span-5">
+          <div className="xl:col-span-4">
             <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood pkg/ui/web 12-plane HUD…</div>}>
-              <LazyBloodNativePanel height={232} />
+              <LazyBloodNativePanel height={272} />
             </React.Suspense>
           </div>
         </div>

@@ -110,16 +110,16 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'e' }, ui.Mods {}, Msg.CycleEpistemic)
 
     let t = ui.Theme.dark()
-    let root = v.style(ui.Style { bg: .Some(ui.Color.srgb(9u8, 14u8, 22u8, 1.0)), pad: ui.Insets.all(14.0) })
-    let title = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
-    let sub = v.style(ui.Style { font: ui.Font.sized(12.0, ui.FACE_MEDIUM), color: .Some(t.muted) })
+    let root = v.style(ui.Style { bg: .Some(ui.Color.srgb(9u8, 14u8, 22u8, 1.0)), pad: ui.Insets.all(10.0) })
+    let title = v.style(ui.Style { font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) })
+    let sub = v.style(ui.Style { font: ui.Font.sized(11.5, ui.FACE_MEDIUM), color: .Some(t.muted) })
     let card = v.style(ui.Style {
-        radius: 14.0,
+        radius: 12.0,
         corners: .Squircle,
-        bg: .Some(ui.Color.srgb(15u8, 23u8, 42u8, 0.84)),
+        bg: .Some(ui.Color.srgb(15u8, 23u8, 42u8, 0.86)),
         border_w: 1.0,
         border: .Some(ui.Color.srgb(56u8, 189u8, 248u8, 0.34)),
-        pad: ui.Insets.all(10.0),
+        pad: ui.Insets.all(8.0),
         clip_children: true,
         glass: .Surface,
         frost: 0.68,
@@ -150,7 +150,7 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
     let ep_lbl = EPISTEMIC_LABELS[s.epistemic_ix]
     let ep_ix = s.epistemic_ix
 
-    v.col("hud_root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
+    v.col("hud_root", ui.Box { w: .Fill, h: .Fill, gap: 6.0, style: root }) { mut v =>
         v.row("hud_header", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             v.text("hud_title", "Blood Native 12-Plane Wasm HUD · Liquid Glass", title)
             v.space()
@@ -162,13 +162,13 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
         let prog = v.spring("epistemic_meter", credibility, motion.REFLOW)
         ui.kit.progress_bar(mut v, "epistemic_bar", prog, 0.0, .Dark)
 
-        v.row("hud_body", ui.Box { h: .Fill, gap: 10.0 }) { mut v =>
-            v.col("hud_left", ui.Box { w: .Fill, gap: 8.0, style: card }) { mut v =>
+        v.row("hud_body", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
+            v.col("hud_left", ui.Box { w: .Fill, gap: 6.0, style: card }) { mut v =>
                 v.text("scope_lbl", "Zero-Alloc GPU Vector Scope · ${ep_lbl}", sub)
-                v.canvas("chromo_scope", ui.Size { w: 356.0, h: 106.0 }) { mut c, _ =>
+                v.canvas("chromo_scope", ui.Size { w: 320.0, h: 78.0 }) { mut c, _ =>
                     paint_chromosphere_scope(mut c, ep_ix)
                 }
-                v.row("scale_bar", ui.Box { gap: 6.0 }) { mut v =>
+                v.row("scale_bar", ui.Box { gap: 4.0 }) { mut v =>
                     for idx in 0..5u64 {
                         let st = if s.scale_ix == idx { btn_primary } else { btn_secondary }
                         let k = idx + 1u64
@@ -178,15 +178,15 @@ pub fn draw(s: Model, mut v: ui.View<Msg>) {
                 }
             }
 
-            v.col("hud_right", ui.Box { w: .Fixed(264.0), gap: 6.0, style: card }) { mut v =>
-                v.text("guards_hdr", "Runtime Rails & Co-Optical Guards", sub)
-                ui.kit.switch(mut v, "sw_zero_spend", "Zero-Spend Preflight ($0.00)", s.zero_spend_guard, .ToggleZeroSpend, .Dark)
+            v.col("hud_right", ui.Box { w: .Fixed(228.0), gap: 4.0, style: card }) { mut v =>
+                v.text("guards_hdr", "Runtime Rails & Guards", sub)
+                ui.kit.switch(mut v, "sw_zero_spend", "Zero-Spend ($0.00)", s.zero_spend_guard, .ToggleZeroSpend, .Dark)
                 ui.kit.divider_h(mut v, "d1", .Dark)
-                ui.kit.switch(mut v, "sw_null_mask", "Schema-37 QEC NULL Mask", s.strict_qec_null_mask, .ToggleNullMask, .Dark)
+                ui.kit.switch(mut v, "sw_null_mask", "QEC NULL Mask", s.strict_qec_null_mask, .ToggleNullMask, .Dark)
                 ui.kit.divider_h(mut v, "d2", .Dark)
-                ui.kit.switch(mut v, "sw_agents", "Co-Optical Agent Cursors", s.agent_cursors_live, .ToggleAgentCursors, .Dark)
+                ui.kit.switch(mut v, "sw_agents", "Agent Cursors", s.agent_cursors_live, .ToggleAgentCursors, .Dark)
                 ui.kit.divider_h(mut v, "d3", .Dark)
-                ui.kit.switch(mut v, "sw_sfx", "Calibrated Lab Audio SFX", s.acoustic_sfx_enabled, .ToggleAcousticSfx, .Dark)
+                ui.kit.switch(mut v, "sw_sfx", "Lab Audio SFX", s.acoustic_sfx_enabled, .ToggleAcousticSfx, .Dark)
             }
         }
     }

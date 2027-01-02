@@ -189,6 +189,13 @@ fn json_get_f64(doc: std.json.Value, key: str, fallback: f64) -> f64 {
     }
 }
 
+fn json_get_u64(doc: std.json.Value, key: str, fallback: u64) -> u64 {
+    match try doc.get(key) {
+        .Ok(v) => v.as_u64() ?? fallback,
+        _ => fallback,
+    }
+}
+
 fn pad10(n: u64) -> str {
     let s = "${n}"
     let b = std.bytes.Bytes.with_capacity(10)
@@ -417,6 +424,7 @@ pub fn register_deep_routes(mut b: http.RouterBuilder) fails { http.RouteConflic
     b.add(.Post, "/api/models/gguf/inspect", 469)?
     b.add(.Post, "/api/manuscripts/ast-lint", 470)?
     b.add(.Post, "/api/science/accel/bb72", 471)?
+    b.add(.Post, "/api/ledger/sql-readonly", 476)?
     b.add(.Get, "/api/epistemics", 472)?
 }
 
@@ -815,14 +823,51 @@ pub fn handle_deep_route(mut req: http.Request) -> Option<http.Response>
             .Some(http.Response.text(200, sse).with_content_type("text/event-stream").with_header("cache-control", "no-cache"))
         },
         468 => {
-            // BLD2-05: Pure-Blood OTel W3C traceparent + pkg/sketch streaming telemetry
+            // BLD2-05 / AUDIT2-03: Real live per-request OTel W3C traceparent + pkg/sketch streaming telemetry
             let tp_in = req.header("traceparent") ?? ""
             let ts_in = req.header("tracestate") ?? ""
             let tp_out = record_request_span("GET /api/ops/telemetry", 200i64, "", tp_in, ts_in)
-            let routes: Vec<str> = ["/api/health", "/api/capabilities", "/api/jobs", "/api/qec/runs", "/api/ops/telemetry"]
-            let lats: Vec<f64> = [0.6, 0.9, 1.8, 2.4, 1.1]
-            let snap = summarize_telemetry_stream(routes.view_of(), lats.view_of(), 5u64)
-            let resp = http.Response.text(200, telemetry_snapshot_json(snap)).with_content_type("application/json")
+            let (total_reqs, samples) = ApiCtx.telemetry_snapshot()
+            let routes: Vec<str> = []
+            let lats: Vec<f64> = []
+            let spans_buf = std.bytes.Bytes.new()
+            spans_buf.push_str("[")
+            let si: u64 = 0
+            while si < samples.len() {
+                let packed = samples[si]
+                let rid = packed >> 48
+                let us = packed & 0x0000_FFFF_FFFF_FFFFu64
+                let rlbl = route_label_for_id(rid)
+                let ms = us.to_f64() / 1000.0
+                routes.push(rlbl.clone())
+                lats.push(ms)
+                if si < 12u64 {
+                    if si > 0 { spans_buf.push_str(",") }
+                    spans_buf.push_str("{\"route\":\"${rlbl}\",\"duration_ms\":${ms},\"route_id\":${rid}}")
+                }
+                si += 1
+            }
+            spans_buf.push_str("]")
+            let sess_n: u64 = {
+                let l_t = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+                defer l_t.close()
+                let c = l_t.count_table_rows("sessions")
+                if c == 0 { 1u64 } else { c }
+            }
+            let obs_total = if total_reqs > routes.len() { total_reqs } else { routes.len() }
+            let snap_raw = summarize_telemetry_stream(routes.view_of(), lats.view_of(), obs_total)
+            let snap = TelemetrySnapshot {
+                requests_observed: obs_total,
+                distinct_paths_est: snap_raw.distinct_paths_est,
+                p50_ms: snap_raw.p50_ms,
+                p95_ms: snap_raw.p95_ms,
+                p99_ms: snap_raw.p99_ms,
+                health_freq_est: snap_raw.health_freq_est,
+                otel_spans_recorded: obs_total,
+                service_name: snap_raw.service_name,
+            }
+            let spans_j = spans_buf.to_str() ?? "[]"
+            let resp = http.Response.text(200, telemetry_snapshot_with_spans_json(snap, spans_j, sess_n)).with_content_type("application/json")
             .Some(if tp_out.len() > 0 { resp.with_header("traceparent", tp_out) } else { resp })
         },
         469 => {
@@ -859,6 +904,19 @@ pub fn handle_deep_route(mut req: http.Request) -> Option<http.Response>
             let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
             defer l.close()
             .Some(http.Response.text(200, l.session_epistemics_json(sid)).with_content_type("application/json"))
+        },
+        476 => {
+            // AUDIT2-14: Strictly read-only allowlisted Schema-37 audit table explorer
+            let raw = raw_body_or_empty_obj(req)
+            let doc = std.json.Value.parse(raw) catch { _ => return .Some(http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" })) }
+            let table = json_get_str(doc, "table", "ledger_events")
+            let limit = json_get_u64(doc, "limit", 12u64)
+            let l = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch { _ => return .Some(http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" })) }
+            defer l.close()
+            match l.readonly_audit_table_json(table, limit) {
+                .Some(rows_j) => .Some(http.Response.text(200, "{\"ok\":true,\"engine\":\"blood-schema37-readonly\",\"table\":\"${json_str_escape(table)}\",\"rows\":${rows_j}}").with_content_type("application/json")),
+                .None => .Some(http.Response.json(400, ErrorResp { ok: false, error: "table_not_allowlisted" })),
+            }
         },
         _ => .None,
     }

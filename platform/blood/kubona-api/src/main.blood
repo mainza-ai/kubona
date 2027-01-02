@@ -748,6 +748,8 @@ service ApiCtx {
     fn llm_api_key() -> str
     fn go_upstream_url() -> str
     fn rate_limit_take(now_minute: u64) -> (bool, u64, u64)
+    fn record_http_metric(route_id: u64, duration_us: u64)
+    fn telemetry_snapshot() -> (u64, Vec<u64>)
 }
 
 fn check_write_auth(req: http.Request, expected_sha256: str) -> bool {
@@ -954,7 +956,12 @@ layer KubonaApi: http.App needs { ApiCtx, std.sys.Fs, kubona_sqlite.SqlSys, kubo
         if req.method() is .Options {
             return with_loopback_cors(move http.Response.text(204, ""), req_origin)
         }
+        let t0 = std.sys.Clock.now()
+        let rid = req.route_id.to_u64()
         let resp = handle_kubona_request(mut req)
+        let t1 = std.sys.Clock.now()
+        let dur_us = if t1 > t0 { (t1 - t0) / 1000u64 } else { 1u64 }
+        ApiCtx.record_http_metric(rid, if dur_us == 0 { 1u64 } else { dur_us })
         with_loopback_cors(move resp, req_origin)
     }
 }
@@ -2181,10 +2188,29 @@ fn handle_kubona_request(mut req: http.Request) -> http.Response needs { ApiCtx,
                 http.Response.text(200, "{\"ok\":true,\"retracted_id\":\"${input.id}\"}").with_content_type("application/json")
             },
             56 => {
-                let input: EpistemicsReq = try { req.json<EpistemicsReq>()? } catch { http.Answered { answer } => return answer }
-                let wf = kubona_research.compute_credibility_wavefunction(
-                    input.corroborated, input.contested, input.unverified, input.curvature_kappa
-                )
+                let raw = raw_body_or_empty_obj(req)
+                let doc = std.json.Value.parse(raw) catch {
+                    _ => return http.Response.json(422, ErrorResp { ok: false, error: "invalid_json" }),
+                }
+                let cor = json_get_f64(doc, "alpha_corroborated", json_get_f64(doc, "corroborated", 0.0))
+                let con = json_get_f64(doc, "beta_contested", json_get_f64(doc, "contested", 0.0))
+                let unv = json_get_f64(doc, "gamma_unverified", json_get_f64(doc, "unverified", 1.0))
+                let kap = json_get_f64(doc, "curvature_kappa", 0.15)
+                let wf = kubona_research.compute_credibility_wavefunction(cor, con, unv, kap)
+                let sid = json_get_str(doc, "session_id", "")
+                let stmt = json_get_str(doc, "statement", "")
+                if sid.len() > 0 && stmt.len() > 0 {
+                    let l_ep = kubona_ledger.Ledger.open(ApiCtx.db_path()) catch {
+                        _ => return http.Response.json(503, ErrorResp { ok: false, error: "ledger_unavailable" }),
+                    }
+                    defer l_ep.close()
+                    if is_authed_write(req, l_ep) {
+                        let cid = "clm_ep_${std.sys.Clock.now()}"
+                        let ev_j = "{\"source\":\"epistemics_endpoint\",\"curvature_kappa\":${kap}}"
+                        let _ = l_ep.create_lab_claim(cid, sid, "default", "campaign_hypothesis", stmt, "supports", "ledger_verified", false, wf.p_corroborated, wf.p_contested, wf.p_unverified, ev_j) catch { _ => .None }
+                        let _ = try l_ep.append_event(sid, "default", "epistemic_claim_recorded", "{\"claim_id\":\"${cid}\",\"alpha\":${wf.p_corroborated},\"beta\":${wf.p_contested},\"gamma\":${wf.p_unverified}}")
+                    }
+                }
                 http.Response.text(200, "{\"ok\":true,\"p_corroborated\":${wf.p_corroborated},\"p_contested\":${wf.p_contested},\"p_unverified\":${wf.p_unverified},\"curvature_kappa\":${wf.curvature_kappa},\"stagnation_alarm\":${wf.stagnation_alarm}}").with_content_type("application/json")
             },
             57 => {
@@ -2772,7 +2798,9 @@ layer StaticApiCtx(
     go_up: str,
     rl_rpm: u64,
     move rl_win: std.sync.Atomic<u64>,
-    move rl_cnt: std.sync.Atomic<u64>
+    move rl_cnt: std.sync.Atomic<u64>,
+    move tel_total: std.sync.Atomic<u64>,
+    move tel_ring: Vec<std.sync.Atomic<u64>>
 ): ApiCtx {
     fn db_path() -> str { db.clone() }
     fn token_sha256() -> str { tok_sha.clone() }
@@ -2798,6 +2826,28 @@ layer StaticApiCtx(
         } else {
             (true, rl_rpm, rl_rpm - used)
         }
+    }
+    fn record_http_metric(route_id: u64, duration_us: u64) {
+        let seq = tel_total.fetch_add(1, .AcqRel)
+        let n = tel_ring.len()
+        if n > 0 {
+            let slot = seq % n
+            let packed = ((route_id & 0xFFFFu64) << 48) | (duration_us & 0x0000_FFFF_FFFF_FFFFu64)
+            tel_ring[slot].store(packed, .Release)
+        }
+    }
+    fn telemetry_snapshot() -> (u64, Vec<u64>) {
+        let total = tel_total.load(.Acquire)
+        let n = tel_ring.len()
+        let count = if total < n { total } else { n }
+        let out: Vec<u64> = []
+        let i: u64 = 0
+        while i < count {
+            let v = tel_ring[i].load(.Acquire)
+            if v != 0 { out.push(v) }
+            i += 1
+        }
+        (total, move out)
     }
 }
 
@@ -2856,6 +2906,13 @@ pub fn main() -> u8 {
         let rl_rpm = parse_u64_env(std.sys.Env.var("KUBONA_RATE_LIMIT_RPM") ?? "1200", 1200)
         let rl_win = std.sync.Atomic.new<u64>(0)
         let rl_cnt = std.sync.Atomic.new<u64>(0)
+        let tel_total = std.sync.Atomic.new<u64>(0)
+        let tel_ring: Vec<std.sync.Atomic<u64>> = []
+        let ti: u64 = 0
+        while ti < 64u64 {
+            tel_ring.push(std.sync.Atomic.new<u64>(0))
+            ti += 1
+        }
         let raw_tok = std.sys.Env.var("KUBONA_API_TOKEN") ?? ""
         if raw_tok.len() == 0 {
             let _ = std.sys.Stdio.write_err_bytes("kubonad-blood: refusing start without KUBONA_API_TOKEN\n") catch { _ => () }
@@ -2886,7 +2943,7 @@ pub fn main() -> u8 {
         init_l.close()
 
         let _ = std.sys.Stdio.write_out("kubonad-blood v1.1.0 listening on ${bind_s}:${port} db=${db} go_route_parity=233/233 rpm=${rl_rpm} go_proxy=${go_up.len() > 0}\n") catch { _ => () }
-        provide { http.ClientFetch(fetch_cfg), StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key, go_up, rl_rpm, move rl_win, move rl_cnt), KubonaApi } {
+        provide { http.ClientFetch(fetch_cfg), StaticApiCtx(db, tok_sha, c_dir, b_sock, b_tok, l_url, l_model, l_key, go_up, rl_rpm, move rl_win, move rl_cnt, move tel_total, move tel_ring), KubonaApi } {
             let _ = http.serve_with(port, http.ServeOptions { addr: bind_addr }, |_ms: u64| -> http.TickAction {
                 http.TickAction.Continue
             }) catch {

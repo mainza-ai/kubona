@@ -117,6 +117,35 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
     await expect.poll(() => screen.container.innerHTML).toBe('');
   });
 
+  it('surfaces fail-closed error state and dispatches Z-scale callbacks in BloodNativePanel', async () => {
+    const onScaleSelect = vi.fn();
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/capabilities')) {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true, blood_visual: true }), { status: 200 }));
+      }
+      return Promise.resolve(new Response('missing', { status: 503 }));
+    });
+    const screen = await render(<BloodNativePanel height={240} onScaleSelect={onScaleSelect} />);
+    await expect.element(screen.getByTestId('blood-ui-web-native-hud')).toBeVisible();
+    await expect.element(screen.getByText(/Native Wasm HUD unavailable/i)).toBeVisible();
+    await screen.getByRole('button', { name: 'Z3' }).click();
+    expect(onScaleSelect).toHaveBeenCalledWith(2);
+  });
+
+  it('mounts persistent Machado CVD SVG filter defs on data-cvd-preview toggle', async () => {
+    const { ensureCvdFilterSvg } = await import('@/lib/appearance');
+    document.getElementById('kubona-cvd-filters')?.remove();
+    document.documentElement.setAttribute('data-cvd-preview', 'deuteranopia');
+    ensureCvdFilterSvg(document);
+    const svg = document.getElementById('kubona-cvd-filters');
+    expect(svg).toBeTruthy();
+    expect(document.getElementById('kubona-cvd-protanopia')).toBeTruthy();
+    expect(document.getElementById('kubona-cvd-deuteranopia')).toBeTruthy();
+    expect(document.getElementById('kubona-cvd-tritanopia')).toBeTruthy();
+    document.documentElement.removeAttribute('data-cvd-preview');
+  });
+
   it('exercises Co-Optical Agent Presence, Lasso, Agent WGSL, SIMD Swipe-Curtain/Heatmap, Carry AI, and Tape', async () => {
     const onSwitchShader = vi.fn();
     const onStatus = vi.fn();
@@ -204,6 +233,7 @@ describe('Chromosphere & Co-Optical Symbiosis components in a real browser', () 
     await expect.element(screen.getByRole('button', { name: 'Showing SIMD Heatmap' })).toBeVisible();
     await screen.getByRole('button', { name: 'Dismiss' }).click();
 
+    await screen.getByTestId('co-optical-carry-toggle').click();
     await screen.getByRole('button', { name: /Steer Agents/i }).click();
     await expect.element(screen.getByTestId('co-optical-agent-status')).toBeVisible();
 

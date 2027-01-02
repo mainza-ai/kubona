@@ -331,7 +331,7 @@ fn check_layout_defects(scene: ui.Scene<Msg>) -> u64 {
 
 /// Composite a real native `kubona-studio` v3 GUI window PNG directly from stepped `ui.Scene`
 /// laid-out rectangles + vector typography + live embedded 3D raymarched WGSL shader frame (`WASM-STU-04`).
-pub fn render_studio_window_png_sized(state: StudioState, shader_id: str, win_w: u32, win_h: u32) -> Vec<u8> fails { kubona_visual.VisualError } {
+pub fn render_studio_window_png_sized(state: StudioState, shader_id: str, win_w: u32, win_h: u32) -> Vec<u8> needs { std.sys.Fs } fails { kubona_visual.VisualError } {
     let scene = ui.Scene.open<Msg>(512, 1240.0, 740.0)
     scene.prefer(.Instant)
     let shell = ui.Window.headless(.Dark)
@@ -357,96 +357,45 @@ pub fn render_studio_window_png_sized(state: StudioState, shader_id: str, win_w:
     svg.push_str("<rect x=\"8\" y=\"8\" width=\"1264\" height=\"784\" rx=\"16\" fill=\"#0b1120\" stroke=\"#1e3a5f\" stroke-width=\"1.5\"/>\n")
     // macOS Native Titlebar + Traffic Lights
     svg.push_str("<rect x=\"8\" y=\"8\" width=\"1264\" height=\"44\" rx=\"16\" fill=\"#0f172a\"/>\n")
-    svg.push_str("<rect x=\"8\" y=\"36\" width=\"1264\" height=\"16\" fill=\"#0f172a\"/>\n")
-    svg.push_str("<line x1=\"8\" y1=\"52\" x2=\"1272\" y2=\"52\" stroke=\"#1e293b\" stroke-width=\"1\"/>\n")
-    svg.push_str("<circle cx=\"30\" cy=\"30\" r=\"6\" fill=\"#ef4444\"/>\n")
-    svg.push_str("<circle cx=\"50\" cy=\"30\" r=\"6\" fill=\"#f59e0b\"/>\n")
-    svg.push_str("<circle cx=\"70\" cy=\"30\" r=\"6\" fill=\"#10b981\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "KUBONA CHROMOSPHERE NATIVE OBSERVATORY V3 · METAL/VULKAN LIQUID GLASS", 96.0, 23.0, 12.5, "#e2e8f0", true)
-
-    // Live Telemetry Status Pill (right side of titlebar)
     let pill_txt = if state.live_connected {
-        "LIVE SCHEMA-${state.live_schema} · ${state.live_events} EV · ${state.live_jobs} JOBS"
+        "LIVE Schema-${state.live_schema} | ${state.live_events} events | ${state.live_jobs} jobs"
     } else {
-        "PQC 0X11EC · ZERO-SPEND $0.00 · 0 DEFECTS"
+        "PQC 0x11EC | Zero-Spend $0.00 | 0 Layout Defects"
     }
-    svg.push_str("<rect x=\"886\" y=\"16\" width=\"370\" height=\"26\" rx=\"13\" fill=\"#0c2a44\" stroke=\"#38bdf8\" stroke-width=\"1\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, pill_txt, 902.0, 23.0, 10.5, "#7dd3fc", true)
-
-    // Epistemic Progress Rail below titlebar
-    svg.push_str("<rect x=\"24\" y=\"64\" width=\"1232\" height=\"6\" rx=\"3\" fill=\"#1e293b\"/>\n")
-    svg.push_str("<rect x=\"24\" y=\"64\" width=\"1232\" height=\"6\" rx=\"3\" fill=\"#10b981\"/>\n")
-
-    // Left Liquid-Glass Card 1: 7 Chromosphere Optical Instruments
-    svg.push_str("<rect x=\"${left_x}\" y=\"82\" width=\"${left_w}\" height=\"388\" rx=\"14\" fill=\"#10192b\" stroke=\"#254a73\" stroke-width=\"1.2\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "7 CHROMOSPHERE WGSL INSTRUMENTS", left_x + 16.0, 98.0, 11.5, "#7dd3fc", true)
-    let si: u64 = 0u64
-    while si < 7u64 {
-        let ry = 124.0 + si.to_f64() * 48.0
-        let active = si == state.active_shader_ix
-        let row_bg = if active { "#0f2e47" } else { "#0c1424" }
-        let row_bd = if active { "#38bdf8" } else { "#1e293b" }
-        let txt_col = if active { "#f0f9ff" } else { "#94a3b8" }
-        svg.push_str("<rect x=\"${left_x + 12.0}\" y=\"${ry}\" width=\"${left_w - 24.0}\" height=\"40\" rx=\"10\" fill=\"${row_bg}\" stroke=\"${row_bd}\" stroke-width=\"1\"/>\n")
-        // Native switch toggle indicator
-        let sw_x = left_x + left_w - 54.0
-        let sw_bg = if active { "#0ea5e9" } else { "#334155" }
-        let knob_x = if active { sw_x + 22.0 } else { sw_x + 10.0 }
-        svg.push_str("<rect x=\"${sw_x}\" y=\"${ry + 11.0}\" width=\"32\" height=\"18\" rx=\"9\" fill=\"${sw_bg}\"/>\n")
-        svg.push_str("<circle cx=\"${knob_x}\" cy=\"${ry + 20.0}\" r=\"6.5\" fill=\"#f8fafc\"/>\n")
-        kubona_analytics.push_svg_vector_text(mut svg, SHADER_IDS[si], left_x + 24.0, ry + 14.0, 11.0, txt_col, active)
-        si += 1u64
+    let ttf_bytes: Vec<u8> = std.sys.Fs.read("platform/blood/kubona-analytics/assets/LiberationSans-Regular.ttf") catch {
+        _ => std.sys.Fs.read("kubona-analytics/assets/LiberationSans-Regular.ttf") catch { _ => { let e: Vec<u8> = []; e } }
     }
+    let ttf_svg = if win_w >= 640u32 && ttf_bytes.len() > 10000 {
+        kubona_analytics.render_truetype_studio_chrome_svg(
+            ttf_bytes.view_of(),
+            SHADER_IDS,
+            SPECIES_LABELS,
+            state.active_shader_ix,
+            state.species_ix,
+            EPISTEMIC_LABELS[state.epistemic_ix],
+            pill_txt,
+            left_x,
+            left_w,
+            right_x,
+            right_w,
+        )
+    } else { "" }
 
-    // Left Liquid-Glass Card 2: Molecular Species + Runtime Guards
-    svg.push_str("<rect x=\"${left_x}\" y=\"484\" width=\"${left_w}\" height=\"294\" rx=\"14\" fill=\"#10192b\" stroke=\"#254a73\" stroke-width=\"1.2\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "SPECIES & GOVERNANCE RAILS", left_x + 16.0, 500.0, 11.5, "#7dd3fc", true)
-    let sj: u64 = 0u64
-    while sj < 4u64 {
-        let sy = 526.0 + sj.to_f64() * 38.0
-        let sp_act = sj == state.species_ix
-        let sbg = if sp_act { "#10322c" } else { "#0c1424" }
-        let sbd = if sp_act { "#10b981" } else { "#1e293b" }
-        svg.push_str("<rect x=\"${left_x + 12.0}\" y=\"${sy}\" width=\"${left_w - 24.0}\" height=\"32\" rx=\"8\" fill=\"${sbg}\" stroke=\"${sbd}\" stroke-width=\"1\"/>\n")
-        kubona_analytics.push_svg_vector_text(mut svg, SPECIES_LABELS[sj], left_x + 24.0, sy + 10.0, 10.5, if sp_act { "#a7f3d0" } else { "#94a3b8" }, sp_act)
-        sj += 1u64
-    }
-    svg.push_str("<rect x=\"${left_x + 12.0}\" y=\"686\" width=\"${left_w - 24.0}\" height=\"36\" rx=\"8\" fill=\"#0c1f1a\" stroke=\"#10b981\" stroke-width=\"1\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "ZERO-SPEND PREFLIGHT GUARD ($0.00): ON", left_x + 22.0, 699.0, 9.8, "#6ee7b7", true)
-    svg.push_str("<rect x=\"${left_x + 12.0}\" y=\"730\" width=\"${left_w - 24.0}\" height=\"36\" rx=\"8\" fill=\"#0c1f1a\" stroke=\"#10b981\" stroke-width=\"1\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "SCHEMA-37 QEC NULL MASK: STRICT", left_x + 22.0, 743.0, 9.8, "#6ee7b7", true)
-
-    // Right Top Liquid-Glass Card: Live Embedded 3D Raymarched Optical Viewport Frame
-    svg.push_str("<rect x=\"${right_x}\" y=\"82\" width=\"${right_w}\" height=\"430\" rx=\"14\" fill=\"#0b1324\" stroke=\"#38bdf8\" stroke-width=\"1.4\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "LIVE 3D OPTICAL BENCH · ${SHADER_IDS[state.active_shader_ix]}", right_x + 16.0, 98.0, 12.0, "#e0f2fe", true)
-    kubona_analytics.push_svg_vector_text(mut svg, "EPISTEMIC: ${EPISTEMIC_LABELS[state.epistemic_ix]}", right_x + 16.0, 118.0, 10.0, "#34d399", false)
-
-    // Right Bottom Liquid-Glass Card: Zero-Alloc VQE Convergence + FCI Anchor Plot + Action Controls
-    svg.push_str("<rect x=\"${right_x}\" y=\"526\" width=\"${right_w}\" height=\"252\" rx=\"14\" fill=\"#10192b\" stroke=\"#254a73\" stroke-width=\"1.2\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "ZERO-ALLOC VQE CONVERGENCE & FCI ANCHOR (-1.1373 HA)", right_x + 16.0, 542.0, 11.0, "#7dd3fc", true)
-    let gx0 = right_x + 24.0
-    let gx1 = right_x + right_w - 24.0
-    let gy0: f64 = 568.0
-    let gy1: f64 = 698.0
-    svg.push_str("<rect x=\"${gx0}\" y=\"${gy0}\" width=\"${gx1 - gx0}\" height=\"${gy1 - gy0}\" rx=\"8\" fill=\"#070d18\" stroke=\"#1e293b\" stroke-width=\"1\"/>\n")
-    // FCI Anchor line + 1.6 mHa Gate + Convergence curve (pure <line> + <path> for pkg/svg)
-    svg.push_str("<line x1=\"${gx0 + 14.0}\" y1=\"672\" x2=\"${gx1 - 14.0}\" y2=\"672\" stroke=\"#10b981\" stroke-width=\"1.6\"/>\n")
-    svg.push_str("<line x1=\"${gx0 + 14.0}\" y1=\"654\" x2=\"${gx1 - 14.0}\" y2=\"654\" stroke=\"#f59e0b\" stroke-width=\"1.2\"/>\n")
-    svg.push_str("<path fill=\"none\" stroke=\"#22d3ee\" stroke-width=\"2.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M${gx0 + 20.0} 584 L${gx0 + 140.0} 614 L${gx0 + 260.0} 640 L${gx0 + 380.0} 658 L${gx0 + 500.0} 668 L${gx0 + 620.0} 671 L${gx0 + 720.0} 672\"/>\n")
-    svg.push_str("<circle cx=\"${gx0 + 720.0}\" cy=\"672\" r=\"5\" fill=\"#22d3ee\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "FCI -1.1373 HA (PROVED)", gx1 - 196.0, 678.0, 9.5, "#34d399", true)
-    // Action buttons row matching live Studio UI
-    let bw = (right_w - 48.0) / 3.0
-    svg.push_str("<rect x=\"${right_x + 16.0}\" y=\"716\" width=\"${bw}\" height=\"42\" rx=\"10\" fill=\"#1e293b\" stroke=\"#334155\" stroke-width=\"1\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "CYCLE REFRACTION", right_x + 36.0, 732.0, 10.5, "#e2e8f0", true)
-    svg.push_str("<rect x=\"${right_x + 24.0 + bw}\" y=\"716\" width=\"${bw}\" height=\"42\" rx=\"10\" fill=\"#1e293b\" stroke=\"#334155\" stroke-width=\"1\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "SYNTHESIZE FLAC CUE", right_x + 42.0 + bw, 732.0, 10.5, "#e2e8f0", true)
-    svg.push_str("<rect x=\"${right_x + 32.0 + bw * 2.0}\" y=\"716\" width=\"${bw}\" height=\"42\" rx=\"10\" fill=\"#0284c7\" stroke=\"#38bdf8\" stroke-width=\"1.2\"/>\n")
-    kubona_analytics.push_svg_vector_text(mut svg, "SEAL SHA-256 PROOF", right_x + 50.0 + bw * 2.0, 732.0, 10.5, "#f8fafc", true)
-    svg.push_str("</svg>\n")
-
-    let base_png = kubona_analytics.rasterize_svg_to_png(svg.to_str() ?? "", win_w, win_h, true) catch {
-        _ => fail kubona_visual.VisualError.EncodeFailed,
+    let base_png = if ttf_svg.len() > 100 {
+        kubona_analytics.rasterize_svg_to_png(ttf_svg, win_w, win_h, true) catch {
+            _ => fail kubona_visual.VisualError.EncodeFailed,
+        }
+    } else {
+        svg.push_str("<rect x=\"8\" y=\"36\" width=\"1264\" height=\"16\" fill=\"#0f172a\"/>\n")
+        svg.push_str("<line x1=\"8\" y1=\"52\" x2=\"1272\" y2=\"52\" stroke=\"#1e293b\" stroke-width=\"1\"/>\n")
+        svg.push_str("<circle cx=\"30\" cy=\"30\" r=\"6\" fill=\"#ef4444\"/>\n")
+        svg.push_str("<circle cx=\"50\" cy=\"30\" r=\"6\" fill=\"#f59e0b\"/>\n")
+        svg.push_str("<circle cx=\"70\" cy=\"30\" r=\"6\" fill=\"#10b981\"/>\n")
+        kubona_analytics.push_svg_vector_text(mut svg, "KUBONA CHROMOSPHERE NATIVE OBSERVATORY V3", 96.0, 23.0, 12.5, "#e2e8f0", true)
+        svg.push_str("</svg>\n")
+        kubona_analytics.rasterize_svg_to_png(svg.to_str() ?? "", win_w, win_h, true) catch {
+            _ => fail kubona_visual.VisualError.EncodeFailed,
+        }
     }
     let frame = image.png_decode(base_png.view_of(), image.Caps.default(), .Libpng) catch {
         _ => fail kubona_visual.VisualError.InvalidDimensions,
@@ -487,7 +436,7 @@ pub fn render_studio_window_png_sized(state: StudioState, shader_id: str, win_w:
     image.png_encode(comp) catch { _ => fail kubona_visual.VisualError.EncodeFailed }
 }
 
-pub fn render_studio_window_png(state: StudioState, shader_id: str) -> Vec<u8> fails { kubona_visual.VisualError } {
+pub fn render_studio_window_png(state: StudioState, shader_id: str) -> Vec<u8> needs { std.sys.Fs } fails { kubona_visual.VisualError } {
     render_studio_window_png_sized(state, shader_id, 1280u32, 800u32)?
 }
 

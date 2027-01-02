@@ -15,6 +15,27 @@ import { useWriteSettlement } from '@/domain/use-write-settlement';
 import { writeSettlementLabel } from '@/domain/write-settlement';
 
 const LazyBloodShaderViewport = React.lazy(() => import('@/components/common/BloodShaderViewport'));
+const LazyBloodDiffViewer = React.lazy(() => import('@/components/chromosphere/BloodDiffViewer'));
+
+const LOGICAL_QASM_SAMPLE = `OPENQASM 3.0;
+include "stdgates.inc";
+qubit[4] q;
+// Logical Givens 2-qubit rotation (pre-Heron lowering)
+ry(0.36) q[0];
+cx q[0], q[1];
+ry(-0.36) q[1];
+cx q[0], q[1];`;
+
+const HERON_ISA_QASM_SAMPLE = `OPENQASM 3.0;
+include "stdgates.inc";
+qubit[4] q;
+// Heron r2 native 1-CZ + ISA-RZ CDR compiled circuit
+rz(1.5708) q[0];
+sx q[0];
+rz(0.3600) q[0];
+cz q[0], q[1];
+rz(-0.3600) q[1];
+sx q[1];`;
 
 // Circuit co-design cockpit (read-only scoring).
 // Talks only to Go (:8080) read-only routes; validity ground truth stays
@@ -1354,6 +1375,24 @@ export function CodesignCockpit({ sessionId }: { sessionId?: string | null } = {
           <LazyBloodShaderViewport defaultShader="bb72_tanner_lattice" compact />
         </React.Suspense>
       </div>
+
+      {/* AUDIT2-17: OpenQASM 3 Logical <-> Heron ISA-RZ Visual Diff (`blood-pkg-diff-myers`) */}
+      <details open className="rounded-card border border-border bg-surface p-3" data-testid="codesign-qasm-diff-ast">
+        <summary className="cursor-pointer text-label font-semibold text-text">
+          OpenQASM 3 Logical ↔ Heron r2 ISA-RZ Compilation Diff (Blood Myers pkg/diff)
+        </summary>
+        <div className="mt-2.5">
+          <React.Suspense fallback={<div className="text-caption text-muted">Loading Blood QASM diff…</div>}>
+            <LazyBloodDiffViewer
+              baselineText={LOGICAL_QASM_SAMPLE}
+              candidateText={HERON_ISA_QASM_SAMPLE}
+              title="OpenQASM 3 Logical vs Heron r2 1-CZ + ISA-RZ"
+              baselineLabel="Logical Givens"
+              candidateLabel="Heron r2 ISA-RZ"
+            />
+          </React.Suspense>
+        </div>
+      </details>
 
       <div className="rounded-card border border-warning-edge bg-warning-wash p-4 text-[12px] text-warning-ink">
         Validity ground truth is the Python kickmix evaluator (simulator-only, Aer local). This cockpit scores numbers only — never verdicts. Paper gains (12×/32×/39×/…) are Anthropic-claimed until independently rerun.

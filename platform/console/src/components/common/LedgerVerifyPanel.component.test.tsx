@@ -22,4 +22,25 @@ describe('LedgerVerifyPanel in a real browser', () => {
     await screen.getByRole('button', { name: /Verify ledger/ }).click();
     await expect.poll(() => document.body.textContent).toContain('bearer required');
   });
+
+  it('exercises Schema-37 read-only SQLite audit explorer success, empty, and error paths', async () => {
+    let call = 0;
+    vi.stubGlobal('fetch', async () => {
+      call += 1;
+      if (call === 1) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, rows: [{ id: 1, event_type: 'classical_anchor' }] }) };
+      }
+      if (call === 2) {
+        return { ok: true, status: 200, json: async () => ({ ok: true, rows: [] }) };
+      }
+      return { ok: false, status: 400, json: async () => ({ ok: false, error: 'table_not_allowlisted' }) };
+    });
+    const screen = await render(<LedgerVerifyPanel sessionId="s1" />);
+    await screen.getByRole('button', { name: 'ledger_events' }).click();
+    await expect.poll(() => document.body.textContent).toContain('classical_anchor');
+    await screen.getByRole('button', { name: 'qec_runs' }).click();
+    await expect.poll(() => document.body.textContent).toContain('0 rows in qec_runs');
+    await screen.getByRole('button', { name: 'manuscripts' }).click();
+    await expect.poll(() => document.body.textContent).toContain('HTTP 400');
+  });
 });

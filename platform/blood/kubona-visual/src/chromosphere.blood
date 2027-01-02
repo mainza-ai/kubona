@@ -67,7 +67,7 @@ fn map_cryo(p: vec3f) -> vec2f {
   d_brass = min(d_brass, sd_cyl(p - vec3f(0.0, 0.02, 0.0), 0.72, 0.038));
   d_brass = min(d_brass, sd_cyl(p - vec3f(0.0, -0.38, 0.0), 0.62, 0.042));
 
-  // 4 structural gold-plated thermal support columns
+  // 4 structural gold-plated thermal support columns + 4 copper RF coax harnesses
   let a = atan2(p.z, p.x);
   let sector = 1.5707963;
   let ca = fract((a + sector * 0.5) / sector) * sector - sector * 0.5;
@@ -75,17 +75,19 @@ fn map_cryo(p: vec3f) -> vec2f {
   let p_rep = vec3f(r_xz * cos(ca) - 0.56, p.y - 0.25, r_xz * sin(ca));
   d_brass = min(d_brass, sd_cyl(p_rep, 0.032, 0.64));
 
-  // Central RF coaxial bundle + mixing-chamber canister
+  let ca2 = fract((a + sector * 0.25) / sector) * sector - sector * 0.5;
+  let p_coax_rep = vec3f(r_xz * cos(ca2) - 0.36, p.y - 0.14, r_xz * sin(ca2));
+  // Central RF coaxial bundle + mixing-chamber canister + 4 cryogenic coax looms
   let d_coax = min(
-    sd_cyl(p - vec3f(0.0, 0.24, 0.0), 0.14, 0.62),
-    sd_cyl(p - vec3f(0.24, 0.24, 0.18), 0.045, 0.58)
+    min(sd_cyl(p - vec3f(0.0, 0.24, 0.0), 0.14, 0.62), sd_cyl(p_coax_rep, 0.022, 0.72)),
+    sd_cyl(p - vec3f(0.24, 0.24, 0.18), 0.042, 0.58)
   );
 
-  // Tilted 3D Clearcoat Obsidian 156-Qubit Heron Processor Wafer below MXC
-  let pw = p - vec3f(0.0, -0.66, 0.10);
-  let wt = 0.42;
+  // Unobstructed Tilted 3D Clearcoat Obsidian 156-Qubit Heron Processor Wafer prominently showcased below MXC
+  let pw = p - vec3f(0.0, -0.76, 0.34);
+  let wt = 0.58;
   let pwt = vec3f(pw.x, pw.y * cos(wt) - pw.z * sin(wt), pw.y * sin(wt) + pw.z * cos(wt));
-  let d_wafer = sd_box(pwt, vec3f(0.72, 0.032, 0.46));
+  let d_wafer = sd_box(pwt, vec3f(0.76, 0.034, 0.48));
 
   var res = vec2f(d_brass, 1.0);
   if (d_coax < res.x) { res = vec2f(d_coax, 2.0); }
@@ -153,27 +155,28 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     let ao = clamp(0.55 + 0.45 * (pos.y + 0.8), 0.25, 1.0);
 
     if (mat_id < 1.5) {
-      // Anisotropic brushed cryogenic gold/brass
-      let brush = 0.86 + 0.14 * sin(atan2(pos.z, pos.x) * 48.0 + pos.y * 40.0);
-      let spec = pow(max(dot(n, h1), 0.0), 36.0);
-      col = brass * brush * (0.14 + 0.95 * ndl1 + 0.22 * ndl2) * ao;
-      col += (brass * 0.6 + vec3f(0.95, 0.92, 0.84) * 0.55) * spec * 1.15;
-      col += cyan * fres * 0.22;
+      // Smooth anti-aliased anisotropic brushed cryogenic gold/brass + 15 mK rim halo
+      let brush = 0.93 + 0.07 * sin(atan2(pos.z, pos.x) * 14.0 + pos.y * 12.0);
+      let spec = pow(max(dot(n, h1), 0.0), 42.0);
+      col = brass * brush * (0.16 + 0.92 * ndl1 + 0.24 * ndl2) * ao;
+      col += (brass * 0.55 + vec3f(0.98, 0.94, 0.86) * 0.55) * spec * 1.15;
+      let cold_stage = smoothstep(-0.22, -0.42, pos.y);
+      col += cyan * fres * (0.20 + 0.55 * cold_stage);
     } else if (mat_id < 2.5) {
       // Copper RF coax shielding
       let cop = vec3f(0.76, 0.36, 0.20);
       let spec = pow(max(dot(n, h1), 0.0), 28.0);
       col = cop * (0.15 + 0.85 * ndl1) * ao + vec3f(1.0, 0.78, 0.65) * spec * 0.8;
     } else {
-      // Tilted 3D Clearcoat Obsidian 156-Qubit Heavy-Hex Heron Processor Die
-      let pw = pos - vec3f(0.0, -0.66, 0.10);
-      let wt = 0.42;
+      // Unobstructed Tilted 3D Clearcoat Obsidian 156-Qubit Heavy-Hex Heron Processor Die
+      let pw = pos - vec3f(0.0, -0.76, 0.34);
+      let wt = 0.58;
       let pwt = vec3f(pw.x, pw.y * cos(wt) - pw.z * sin(wt), pw.y * sin(wt) + pw.z * cos(wt));
       let spec = pow(max(dot(n, h1), 0.0), 64.0);
       col = vec3f(0.015, 0.022, 0.038) * (0.5 + 0.8 * ndl1) + vec3f(0.45, 0.65, 0.9) * (spec * 0.45 + fres * 0.25);
 
       // Gold wirebond border
-      let edge = max(abs(pwt.x) / 0.72, abs(pwt.z) / 0.46);
+      let edge = max(abs(pwt.x) / 0.76, abs(pwt.z) / 0.48);
       col += brass * smoothstep(0.92, 1.0, edge) * 0.85;
 
       // 156-Qubit Heavy-Hex Coupler Lattice on top wafer face
@@ -299,63 +302,66 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
       let ndl = max(dot(n, ldir), 0.0);
       let fres = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
 
-      // Intrinsic torus coordinates (theta, phi) mapped to 6x6 Bivariate Bicycle Z_6 x Z_6 grid
+      // Seamless C-infinity periodic torus coordinates (eliminates atan2 +/-pi wrap seam!)
       let theta = atan2(pos.z, pos.x);
       let phi = atan2(pos.y, length(pos.xz) - 0.86);
-      let u6 = (theta / 6.2831853 + 0.5) * 6.0;
-      let v6 = (phi / 6.2831853 + 0.5) * 6.0;
-      let fu = fract(u6) - 0.5;
-      let fv = fract(v6) - 0.5;
-      let gu = floor(u6);
-      let gv = floor(v6);
+      let su = abs(sin(theta * 3.0));
+      let sv = abs(sin(phi * 3.0));
+      let sd = abs(sin((theta - phi) * 3.0));
+      let gu = floor((theta / 6.2831853 + 0.5) * 6.0);
+      let gv = floor((phi / 6.2831853 + 0.5) * 6.0);
 
       // Shaded obsidian torus body + specular clearcoat rim
       col = vec3f(0.018, 0.028, 0.048) * (0.35 + 0.85 * ndl) + cz_col * fres * 0.28;
 
       // Symplectic X/Z stabilizer rings + long-range BB(6,6) diagonal couplers (x^3 + y + y^2)
-      let g_u = smoothstep(0.065, 0.0, abs(fu));
-      let g_v = smoothstep(0.065, 0.0, abs(fv));
-      let g_d = smoothstep(0.075, 0.0, abs(fu - fv)) * 0.55;
+      let g_u = smoothstep(0.14, 0.0, su);
+      let g_v = smoothstep(0.14, 0.0, sv);
+      let g_d = smoothstep(0.16, 0.0, sd) * 0.52;
       let wave = 0.45 + 0.55 * sin(theta * 2.0 + phi - frame.time * 2.6 - params.wave_phase * 6.28);
-      col += mix(cx_col, cz_col, 0.5 + 0.5 * sin(gu + gv)) * (g_u + g_v + g_d) * (0.28 + 0.55 * wave);
+      col += mix(cx_col, cz_col, 0.5 + 0.5 * sin(theta * 3.0 + phi * 3.0)) * (g_u + g_v + g_d) * (0.30 + 0.55 * wave);
 
-      // 36 L + 36 R data/check vertices with calibrated syndrome excitation
-      let d_node = length(vec2f(fu, fv));
-      let is_x = step(0.5, fract((gu + gv) * 0.5 + 0.25));
+      // 36 L + 36 R seamless vertices with calibrated syndrome excitation
+      let d_node = length(vec2f(su, sv));
+      let is_x = step(0.0, cos(theta * 3.0) * cos(phi * 3.0));
       let is_def = step(0.5, smoothstep(0.15, 0.0, length(vec2f(gu - 2.0, gv - 3.0)))) +
                    step(0.5, smoothstep(0.15, 0.0, length(vec2f(gu - 4.0, gv - 1.0)))) * step(0.0025, params.p_phys);
       let v_col = mix(mix(cx_col, cz_col, is_x), def_col * 1.65, clamp(is_def, 0.0, 1.0));
-      col += v_col * (smoothstep(0.24, 0.10, d_node) * 1.35 + exp(-d_node * d_node * 18.0) * 0.55);
+      col += v_col * (smoothstep(0.32, 0.12, d_node) * 1.35 + exp(-d_node * d_node * 10.0) * 0.55);
     } else {
       // Soft atmospheric torus halo behind geometry
       col += cz_col * exp(-abs(length(lp) - 0.62) * 5.0) * 0.05;
     }
   }
 
-  // Right region (cleanly separated x in [0.46, 1.62]): Exact Circulant BB(6,6) H_X / H_Z Matrix (A = x^3+y+y^2, B = y^3+x+x^2)
-  let rx0 = 0.46;
-  let rx1 = 1.62;
-  let ry0 = -0.68;
-  let ry1 = 0.68;
+  // Right region (cleanly framed with right margin inside 16:10: x in [0.40, 1.44]): Exact Circulant BB(6,6) H_X / H_Z Matrix
+  let rx0 = 0.40;
+  let rx1 = 1.44;
+  let ry0 = -0.66;
+  let ry1 = 0.66;
   if (p.x >= rx0 && p.x <= rx1 && p.y >= ry0 && p.y <= ry1) {
     let nu = (p.x - rx0) / (rx1 - rx0);
     let nv = (p.y - ry0) / (ry1 - ry0);
     col = vec3f(0.012, 0.020, 0.036);
-    let mx = i32(floor(nu * 18.0));
-    let my = i32(floor(nv * 18.0));
-    let cx = fract(nu * 18.0) - 0.5;
-    let cy = fract(nv * 18.0) - 0.5;
-    let cell = smoothstep(0.42, 0.32, max(abs(cx), abs(cy)));
-    // Exact cyclic shift incidence of BB(6,6) polynomial blocks (x^3 + y + y^2) & (y^3 + x + x^2)
-    let dx = (mx - my + 18) % 6;
-    let bx = (mx / 6 - my / 6 + 6) % 3;
-    let hit_a = (dx == 0 && bx == 0) || (dx == 3 && bx == 0) || (dx == 1 && bx == 1) || (dx == 2 && bx == 2);
-    let hit_b = (dx == 0 && bx == 2) || (dx == 4 && bx == 1) || (dx == 5 && bx == 0);
-    if (hit_a) { col += cx_col * cell * 0.92; }
-    if (hit_b) { col += cz_col * cell * 0.88; }
-    // Subtle crisp emerald orthogonality border (H_X * H_Z^T == 0 mod 2)
+    if (nu > 0.04 && nu < 0.96 && nv > 0.04 && nv < 0.96) {
+      let iu = (nu - 0.04) / 0.92;
+      let iv = (nv - 0.04) / 0.92;
+      let mx = i32(floor(iu * 18.0));
+      let my = i32(floor(iv * 18.0));
+      let cx = fract(iu * 18.0) - 0.5;
+      let cy = fract(iv * 18.0) - 0.5;
+      let cell = smoothstep(0.42, 0.30, max(abs(cx), abs(cy)));
+      // Exact cyclic shift incidence of BB(6,6) polynomial blocks (x^3 + y + y^2) & (y^3 + x + x^2)
+      let dx = (mx - my + 18) % 6;
+      let bx = (mx / 6 - my / 6 + 6) % 3;
+      let hit_a = (dx == 0 && bx == 0) || (dx == 3 && bx == 0) || (dx == 1 && bx == 1) || (dx == 2 && bx == 2);
+      let hit_b = (dx == 0 && bx == 2) || (dx == 4 && bx == 1) || (dx == 5 && bx == 0);
+      if (hit_a) { col += cx_col * cell * 0.92; }
+      if (hit_b) { col += cz_col * cell * 0.88; }
+    }
+    // Crisp 4-sided emerald orthogonality frame (H_X * H_Z^T == 0 mod 2)
     let edge = max(abs(nu * 2.0 - 1.0), abs(nv * 2.0 - 1.0));
-    col += cx_col * smoothstep(0.965, 1.0, edge) * 0.72;
+    col += cx_col * smoothstep(0.965, 1.0, edge) * 0.82;
   }
 
   let mapped = linear_to_srgb(aces_film(col)) + vec3f(ign_dither(px) / 255.0);

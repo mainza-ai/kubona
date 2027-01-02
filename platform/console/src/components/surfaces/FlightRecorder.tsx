@@ -412,15 +412,61 @@ export function FlightRecorder({ loops = [], events = [], sessionId, campaign, o
           <FlightRecorderCard sessionId={sessionId} />
           {otelTelemetry && (
             <div
-              className="rounded-card border border-border bg-surface px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 font-mono text-caption text-label-secondary"
+              className="rounded-card border border-border bg-surface p-3.5 space-y-2.5 font-mono text-caption text-label-secondary"
               data-testid="blood-otel-telemetry-strip"
             >
-              <span>Blood pkg/otel + pkg/sketch KLL:</span>
-              <span>requests={otelTelemetry.requests_total ?? 0}</span>
-              <span>p50={formatDecimal(otelTelemetry.p50_ms ?? 0, 2)} ms</span>
-              <span>p95={formatDecimal(otelTelemetry.p95_ms ?? 0, 2)} ms</span>
-              <span>p99={formatDecimal(otelTelemetry.p99_ms ?? 0, 2)} ms</span>
-              <span>HLL sessions={otelTelemetry.hll_unique_sessions ?? 1}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-text">Blood pkg/otel + pkg/sketch KLL Telemetry Waterfall</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span>requests={otelTelemetry.requests_total ?? otelTelemetry.sketches?.requests_observed ?? 0}</span>
+                  <span>p50={formatDecimal(otelTelemetry.p50_ms ?? otelTelemetry.sketches?.latency_kll_ms?.p50 ?? 0, 2)} ms</span>
+                  <span>p95={formatDecimal(otelTelemetry.p95_ms ?? otelTelemetry.sketches?.latency_kll_ms?.p95 ?? 0, 2)} ms</span>
+                  <span>p99={formatDecimal(otelTelemetry.p99_ms ?? otelTelemetry.sketches?.latency_kll_ms?.p99 ?? 0, 2)} ms</span>
+                  <span>HLL sessions={otelTelemetry.hll_unique_sessions ?? 1}</span>
+                </div>
+              </div>
+              {/* Visual KLL Quantile & Live Trace Span Waterfall */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1.5" aria-label="KLL latency quantiles">
+                  {[
+                    { label: 'p50', val: otelTelemetry.p50_ms ?? otelTelemetry.sketches?.latency_kll_ms?.p50 ?? 0, tone: 'bg-success' },
+                    { label: 'p95', val: otelTelemetry.p95_ms ?? otelTelemetry.sketches?.latency_kll_ms?.p95 ?? 0, tone: 'bg-accent' },
+                    { label: 'p99', val: otelTelemetry.p99_ms ?? otelTelemetry.sketches?.latency_kll_ms?.p99 ?? 0, tone: 'bg-warning' },
+                  ].map((q) => {
+                    const maxQ = Math.max(1, otelTelemetry.p99_ms ?? otelTelemetry.sketches?.latency_kll_ms?.p99 ?? 1);
+                    const pct = Math.max(6, Math.min(100, Math.round((q.val / maxQ) * 100)));
+                    return (
+                      <div key={q.label} className="flex items-center gap-2">
+                        <span className="w-8 text-muted">{q.label}</span>
+                        <div className="h-2 flex-1 rounded-capsule bg-fill overflow-hidden">
+                          <div className={`h-full rounded-capsule ${q.tone}`} style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="w-16 text-right text-text">{formatDecimal(q.val, 2)} ms</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                {otelTelemetry.recent_spans && otelTelemetry.recent_spans.length > 0 && (
+                  <div className="space-y-1" data-testid="blood-otel-span-waterfall">
+                    {otelTelemetry.recent_spans.slice(-5).map((sp, idx) => {
+                      const maxS = Math.max(
+                        0.5,
+                        ...otelTelemetry.recent_spans!.slice(-5).map((s) => s.duration_ms || 0),
+                      );
+                      const pct = Math.max(8, Math.min(100, Math.round((sp.duration_ms / maxS) * 100)));
+                      return (
+                        <div key={`${sp.route}-${idx}`} className="flex items-center gap-2">
+                          <span className="w-36 truncate text-muted" title={sp.route}>{sp.route}</span>
+                          <div className="h-1.5 flex-1 rounded-capsule bg-fill overflow-hidden">
+                            <div className="h-full rounded-capsule bg-info" style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="w-14 text-right text-label-secondary">{formatDecimal(sp.duration_ms, 2)} ms</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

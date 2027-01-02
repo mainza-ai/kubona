@@ -346,3 +346,78 @@ pub fn Ledger.get_pra_twin_json(l: Ledger, id: str) -> Option<str> needs { kubon
     let out = l.db.query_text("SELECT json_object('id', id, 'session_id', session_id, 'spec', CASE WHEN json_valid(spec_json) THEN json(spec_json) ELSE json('{}') END, 'state', CASE WHEN json_valid(state_json) THEN json(state_json) ELSE json('{}') END, 'created_at', created_at) FROM pra_twins WHERE id='${sql_escape(id)}' LIMIT 1;") catch { _ => "" }
     if out.len() > 0 { .Some(out) } else { .None }
 }
+
+// ---------------------------------------------------------------------------
+// AUDIT2-02 / AUDIT2-04: Live SQLite Aggregators (Zero Hardcoded Demo Data)
+// ---------------------------------------------------------------------------
+
+pub fn Ledger.latest_anchor_payload_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let where_c = if session_id.len() > 0 {
+        "WHERE session_id='${sql_escape(session_id)}' AND event_type IN ('classical_anchor','chemistry_anchor','vqe_result')"
+    } else {
+        "WHERE event_type IN ('classical_anchor','chemistry_anchor','vqe_result')"
+    }
+    l.db.query_text("SELECT payload FROM ledger_events ${where_c} ORDER BY id DESC LIMIT 1;") catch { _ => "" }
+}
+
+pub fn Ledger.list_chemistry_events_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let where_c = if session_id.len() > 0 {
+        "WHERE session_id='${sql_escape(session_id)}' AND event_type IN ('classical_anchor','chemistry_anchor','vqe_result','chemistry_sqd','chemistry_qse')"
+    } else {
+        "WHERE event_type IN ('classical_anchor','chemistry_anchor','vqe_result','chemistry_sqd','chemistry_qse')"
+    }
+    let sql = "SELECT COALESCE(json_group_array(json_object('id', id, 'event_type', event_type, 'session_id', session_id, 'payload', CASE WHEN json_valid(payload) THEN json(payload) ELSE json('{}') END)), '[]') FROM (SELECT id, event_type, session_id, payload FROM ledger_events ${where_c} ORDER BY id DESC LIMIT 16);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.list_measured_qec_runs_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let where_c = if session_id.len() > 0 {
+        "WHERE session_id='${sql_escape(session_id)}' AND logical_error_rate IS NOT NULL"
+    } else {
+        "WHERE logical_error_rate IS NOT NULL"
+    }
+    let sql = "SELECT COALESCE(json_group_array(json_object('run_id', run_id, 'code_name', code_name, 'd_kind', d_kind, 'shots', shots, 'logical_error_rate', logical_error_rate, 'ci_low', COALESCE(ci_low, logical_error_rate), 'ci_high', COALESCE(ci_high, logical_error_rate))), '[]') FROM (SELECT run_id, code_name, d_kind, shots, logical_error_rate, ci_low, ci_high FROM qec_runs ${where_c} ORDER BY created_at DESC LIMIT 20);"
+    l.db.query_text(sql) catch { _ => "[]" }
+}
+
+pub fn Ledger.latest_ledger_seal_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let where_c = if session_id.len() > 0 {
+        "WHERE session_id='${sql_escape(session_id)}'"
+    } else { "" }
+    let res = l.db.query_text("SELECT json_object('entry_hash', entry_hash, 'event_type', event_type, 'session_id', COALESCE(session_id, ''), 'event_count', (SELECT COUNT(*) FROM ledger_events ${where_c})) FROM ledger_events ${where_c} ORDER BY id DESC LIMIT 1;") catch { _ => "" }
+    if res.len() > 0 { res } else { "{\"entry_hash\":\"\",\"event_type\":\"\",\"session_id\":\"\",\"event_count\":0}" }
+}
+
+pub fn Ledger.latest_manuscript_summary_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "{}" }
+    let where_c = if session_id.len() > 0 { "WHERE session_id='${sql_escape(session_id)}'" } else { "" }
+    let res = l.db.query_text("SELECT json_object('id', id, 'title', title, 'status', status, 'content_hash', content_hash, 'verified', verified, 'signed', signed) FROM manuscripts ${where_c} ORDER BY created_at DESC LIMIT 1;") catch { _ => "" }
+    if res.len() > 0 { res } else { "{}" }
+}
+
+pub fn Ledger.session_domain_stats_json(l: Ledger, session_id: str) -> str needs { kubona_sqlite.SqlSys } {
+    let _ = l.ensure_deep_schema() catch { _ => return "{}" }
+    let sid_e = sql_escape(session_id)
+    let min_ler = l.db.query_text("SELECT COALESCE(MIN(logical_error_rate), -1.0) FROM qec_runs WHERE (session_id='${sid_e}' OR '${sid_e}'='') AND logical_error_rate IS NOT NULL;") catch { _ => "-1.0" }
+    let qec_cnt = l.db.query_text("SELECT COUNT(*) FROM qec_runs WHERE (session_id='${sid_e}' OR '${sid_e}'='');") catch { _ => "0" }
+    let ms_cnt = l.db.query_text("SELECT COUNT(*) FROM manuscripts WHERE (session_id='${sid_e}' OR '${sid_e}'='');") catch { _ => "0" }
+    let ev_cnt = l.db.query_text("SELECT COUNT(*) FROM ledger_events WHERE (session_id='${sid_e}' OR '${sid_e}'='');") catch { _ => "0" }
+    let job_cnt = l.db.query_text("SELECT COUNT(*) FROM jobs WHERE (session_id='${sid_e}' OR '${sid_e}'='');") catch { _ => "0" }
+    let bio_tm = l.db.query_text("SELECT COALESCE(MAX(CAST(json_extract(value_json, '$.tm_score') AS REAL)), -1.0) FROM kv_state WHERE key LIKE 'bio_conj_%';") catch { _ => "-1.0" }
+    "{\"min_ler\":${min_ler},\"qec_count\":${qec_cnt},\"manuscript_count\":${ms_cnt},\"event_count\":${ev_cnt},\"job_count\":${job_cnt},\"max_bio_tm\":${bio_tm}}"
+}
+
+/// AUDIT2-14: Strictly read-only allowlisted Schema-37 audit table explorer (`SELECT` only, zero DDL/DML).
+pub fn Ledger.readonly_audit_table_json(l: Ledger, table_name: str, limit: u64) -> Option<str> needs { kubona_sqlite.SqlSys } {
+    let lim = if limit == 0 || limit > 50 { 20u64 } else { limit }
+    let sql = match table_name {
+        "ledger_events" => "SELECT COALESCE(json_group_array(json_object('id', id, 'session_id', session_id, 'event_type', event_type, 'entry_hash', substr(entry_hash, 1, 16), 'timestamp', timestamp)), '[]') FROM (SELECT id, session_id, event_type, entry_hash, timestamp FROM ledger_events ORDER BY id DESC LIMIT ${lim});",
+        "qec_runs" => "SELECT COALESCE(json_group_array(json_object('run_id', run_id, 'code_name', code_name, 'd_kind', d_kind, 'shots', shots, 'logical_error_rate', logical_error_rate)), '[]') FROM (SELECT run_id, code_name, d_kind, shots, logical_error_rate FROM qec_runs ORDER BY created_at DESC LIMIT ${lim});",
+        "manuscripts" => "SELECT COALESCE(json_group_array(json_object('id', id, 'title', title, 'status', status, 'verified', verified, 'signed', signed)), '[]') FROM (SELECT id, title, status, verified, signed FROM manuscripts ORDER BY created_at DESC LIMIT ${lim});",
+        "lab_claims" => "SELECT COALESCE(json_group_array(json_object('id', id, 'subject', subject, 'status', status, 'alpha', alpha, 'beta', beta, 'gamma', gamma)), '[]') FROM (SELECT id, subject, status, alpha, beta, gamma FROM lab_claims ORDER BY created_at DESC LIMIT ${lim});",
+        "sessions" => "SELECT COALESCE(json_group_array(json_object('id', id, 'tenant_id', tenant_id, 'title', title, 'created_at', created_at)), '[]') FROM (SELECT id, tenant_id, title, created_at FROM sessions ORDER BY created_at DESC LIMIT ${lim});",
+        _ => return .None,
+    }
+    let res = l.db.query_text(sql) catch { _ => "[]" }
+    .Some(res)
+}

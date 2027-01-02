@@ -118,6 +118,32 @@ pub fn summarize_telemetry_stream(routes: [str], latencies_ms: [f64], spans_reco
     }
 }
 
+pub fn route_label_for_id(rid: u64) -> str {
+    match rid {
+        0 => "/api/health",
+        1 => "/api/integrity",
+        2 => "/api/capabilities",
+        4 => "/api/sessions",
+        6 => "/api/quantum/anchor",
+        7 => "/api/qec/runs",
+        8 => "/api/jobs",
+        56 => "/api/epistemics",
+        361 => "/api/campaigns",
+        401 => "/api/visual/shaders",
+        402 => "/api/visual/render",
+        410 => "/api/visual/chart",
+        411 => "/api/visual/agent-shader",
+        412 => "/api/visual/diff",
+        418 => "/api/visual/text-diff",
+        468 => "/api/ops/telemetry",
+        _ => "/api/route/${rid}",
+    }
+}
+
 pub fn telemetry_snapshot_json(snap: TelemetrySnapshot) -> str {
-    "{\"ok\":true,\"engine\":\"kubonad-blood\",\"otel\":{\"service_name\":\"${snap.service_name}\",\"w3c_traceparent\":true,\"spans_recorded\":${snap.otel_spans_recorded}},\"sketches\":{\"requests_observed\":${snap.requests_observed},\"distinct_paths_hll\":${snap.distinct_paths_est},\"latency_kll_ms\":{\"p50\":${snap.p50_ms},\"p95\":${snap.p95_ms},\"p99\":${snap.p99_ms}},\"health_route_count_min\":${snap.health_freq_est}}}"
+    telemetry_snapshot_with_spans_json(snap, "[]", 1u64)
+}
+
+pub fn telemetry_snapshot_with_spans_json(snap: TelemetrySnapshot, recent_spans_json: str, unique_sessions: u64) -> str {
+    "{\"ok\":true,\"engine\":\"kubonad-blood\",\"requests_total\":${snap.requests_observed},\"p50_ms\":${snap.p50_ms},\"p95_ms\":${snap.p95_ms},\"p99_ms\":${snap.p99_ms},\"hll_unique_sessions\":${unique_sessions},\"recent_spans\":${recent_spans_json},\"otel\":{\"service_name\":\"${snap.service_name}\",\"w3c_traceparent\":true,\"spans_recorded\":${snap.otel_spans_recorded}},\"sketches\":{\"requests_observed\":${snap.requests_observed},\"distinct_paths_hll\":${snap.distinct_paths_est},\"latency_kll_ms\":{\"p50\":${snap.p50_ms},\"p95\":${snap.p95_ms},\"p99\":${snap.p99_ms}},\"health_route_count_min\":${snap.health_freq_est}}}"
 }

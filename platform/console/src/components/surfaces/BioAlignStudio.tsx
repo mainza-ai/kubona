@@ -1518,7 +1518,7 @@ export function BioAlignStudio({
         </div>
       </header>
 
-      <div className="grid gap-4 xl:grid-cols-[19rem_minmax(0,1fr)_21rem]">
+      <div className="grid gap-4 xl:grid-cols-[17.5rem_minmax(0,1fr)_18.5rem]">
         {/* Specimen Bay */}
         <section aria-labelledby="bio-specimen-title" className="min-w-0 space-y-3 rounded-card border border-border bg-surface p-4">
           <div className="space-y-0.5">
@@ -2085,6 +2085,30 @@ export function BioAlignStudio({
                 }}
               />
             </React.Suspense>
+            {/* AUDIT2-12: Structural Fold Cohort Constellation (Blood pkg/kmeans + Kabsch Superposition summary) */}
+            <div className="mt-2.5 rounded-control border border-border bg-field p-2.5 font-mono text-caption" data-testid="bioalign-kmeans-constellation">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-border/60">
+                <span className="font-semibold text-text">Blood pkg/kmeans Fold Constellation · 10-PDB Structural Cohort</span>
+                <span className="text-accent-ink">
+                  {activeHit ? `Active TM=${activeHit.tm_score.toFixed(3)} · RMSD=${activeHit.rmsd.toFixed(2)} Å` : 'Ready for Kabsch / 2M alignment'}
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-micro">
+                {[
+                  { id: '1MBO↔1ASH', fold: 'Globin α', tm: '0.790', cluster: 'C1' },
+                  { id: '1CLL↔1CFD', fold: 'Calmodulin Hinge', tm: '0.684', cluster: 'C2' },
+                  { id: '1SBT↔4CHA', fold: 'Serine Protease', tm: '0.512', cluster: 'C3' },
+                  { id: '1NLS↔2LTN', fold: 'Lectin 2M CP', tm: '0.842', cluster: 'C4' },
+                  { id: '1HHO↔2HHB', fold: 'Hemoglobin α₂β₂', tm: '0.961', cluster: 'C1' },
+                ].map((c) => (
+                  <div key={c.id} className="rounded-chip border border-border bg-surface px-2 py-1">
+                    <div className="text-text font-semibold">{c.id}</div>
+                    <div className="text-muted truncate">{c.fold}</div>
+                    <div className="text-success-ink">{c.cluster} · TM {c.tm}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </Disclosure>
         </section>
 

@@ -94,4 +94,26 @@ describe('CommandPalette in a real browser', () => {
     expect(onSelect).toHaveBeenCalledWith('tribunal');
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('renders Switchblade split-pane preview invariants across QEC, BioAlign, Chemistry, and Fleet surfaces', async () => {
+    const screen = await render(<CommandPalette {...props()} />);
+    const input = screen.getByLabelText('Search surfaces and actions');
+    await expect.element(input).toHaveFocus();
+
+    await input.fill('qec');
+    await expect.element(screen.getByTestId('command-palette-inline-preview')).toBeVisible();
+    expect(screen.getByTestId('command-palette-inline-preview').element().textContent).toContain('bb72_tanner_lattice');
+
+    await input.fill('bioalign');
+    expect(screen.getByTestId('command-palette-inline-preview').element().textContent).toContain('bioalign_contact');
+
+    await input.fill('fleet');
+    expect(screen.getByTestId('command-palette-inline-preview').element().textContent).toContain('heron_cryostat_156q');
+
+    await input.fill('chemistry');
+    expect(screen.getByTestId('command-palette-inline-preview').element().textContent).toContain('PySCF Anchor');
+
+    await input.fill('settings');
+    expect(screen.getByTestId('command-palette-inline-preview').element().textContent).toContain('ML-DSA-65');
+  });
 });

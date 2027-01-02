@@ -19,6 +19,7 @@ interface UiWebFrame {
   count: number;
   triCount: number;
   strokeCount: number;
+  strokes?: Uint8Array;
   runs: unknown[];
   controls: Array<{
     id: bigint;
@@ -36,12 +37,52 @@ interface UiWebSurface {
   close: () => void;
 }
 
+/** Paint Blood `pkg/ui/web` GPU vector strokes (`ui.canvas.StrokeInst`) in Canvas2D fallback mode. */
+function drawStrokes2d(
+  ctx: CanvasRenderingContext2D,
+  strokes: Uint8Array | undefined,
+  strokeCount: number,
+  stride: number,
+  scale: number,
+): void {
+  if (!strokes || strokeCount <= 0 || stride < 56 || strokes.byteLength < strokeCount * stride) return;
+  const dv = new DataView(strokes.buffer, strokes.byteOffset, strokeCount * stride);
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < strokeCount; i++) {
+    const off = i * stride;
+    // StrokeInst ABI v2 layout: p0(0,4), p1(8,12), p2(16,20), width(24), color rgba u8(28..31) or f32
+    const x0 = dv.getFloat32(off + 0, true);
+    const y0 = dv.getFloat32(off + 4, true);
+    const x1 = dv.getFloat32(off + 8, true);
+    const y1 = dv.getFloat32(off + 12, true);
+    const x2 = dv.getFloat32(off + 16, true);
+    const y2 = dv.getFloat32(off + 20, true);
+    const w = dv.getFloat32(off + 24, true);
+    if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) continue;
+    if (x0 === 0 && y0 === 0 && x1 === 0 && y1 === 0) continue;
+    ctx.lineWidth = Number.isFinite(w) && w > 0.2 && w < 24 ? w : 1.8;
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(56, 189, 248, 0.92)' : i % 3 === 1 ? 'rgba(52, 211, 153, 0.92)' : 'rgba(148, 163, 184, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    if (Number.isFinite(x2) && Number.isFinite(y2) && (Math.abs(x2 - x1) > 0.5 || Math.abs(y2 - y1) > 0.5)) {
+      ctx.quadraticCurveTo(x1, y1, x2, y2);
+    } else {
+      ctx.lineTo(x1, y1);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export interface BloodNativePanelProps {
   height?: number;
   onScaleSelect?: (scaleIdx: number) => void;
 }
 
-export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodNativePanelProps) {
+export default function BloodNativePanel({ height = 248, onScaleSelect }: BloodNativePanelProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const backRef = useRef<HTMLCanvasElement | null>(null);
   const labelsRef = useRef<HTMLCanvasElement | null>(null);
@@ -59,12 +100,20 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
   const [controls, setControls] = useState<Array<{ id: string; name: string; x: number; y: number; w: number; h: number }>>([]);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const surfaceRef = useRef<UiWebSurface | null>(null);
+  const evCodesRef = useRef<{ tick: number; resize: number; down: number; up: number; key: number }>({
+    tick: 1,
+    resize: 2,
+    down: 4,
+    up: 5,
+    key: 7,
+  });
   const stepTriggerRef = useRef<((kind: number, mods: number, a: number, b: number) => void) | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     let rafId = 0;
     let surface: UiWebSurface | null = null;
+    let ro: ResizeObserver | null = null;
 
     const boot = async () => {
       try {
@@ -102,6 +151,7 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
           }>,
           import(/* webpackIgnore: true */ `${base}/api/wasm/ui-web/abi.js`) as Promise<{
             EV: Record<string, number>;
+            STRIDE?: Record<string, number>;
           }>,
         ]);
         if (!wasmResp.ok) throw new Error(`kubona_ui_web.wasm HTTP ${wasmResp.status}`);
@@ -113,12 +163,25 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
         const labelsCanvas = labelsRef.current;
         if (!host || !back || !labelsCanvas) return;
 
-        const width = Math.max(480, Math.round(host.clientWidth || 680));
+        evCodesRef.current = {
+          tick: abiMod.EV.tick ?? 1,
+          resize: abiMod.EV.resize ?? 2,
+          down: abiMod.EV.down ?? 4,
+          up: abiMod.EV.up ?? 5,
+          key: abiMod.EV.key ?? 7,
+        };
+        const strokeStride = abiMod.STRIDE?.stroke ?? 64;
+
+        let width = Math.max(540, Math.round(host.clientWidth || 680));
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        back.width = Math.round(width * dpr);
-        back.height = Math.round(height * dpr);
-        labelsCanvas.width = Math.round(width * dpr);
-        labelsCanvas.height = Math.round(height * dpr);
+        const syncCanvasSize = (nextW: number) => {
+          width = Math.max(540, Math.round(nextW));
+          back.width = Math.round(width * dpr);
+          back.height = Math.round(height * dpr);
+          labelsCanvas.width = Math.round(width * dpr);
+          labelsCanvas.height = Math.round(height * dpr);
+        };
+        syncCanvasSize(host.clientWidth || 680);
 
         const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
         surface = await winMod.openWindow(wasmBytes, width, height, reduced);
@@ -130,12 +193,15 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
 
         const backCtx = back.getContext('2d');
         const ink = labelsCanvas.getContext('2d');
-        const paintStep = (kind = 0, mods = 0, a = 0, b = 0) => {
+        const paintStep = (kind = evCodesRef.current.tick, mods = 0, a = 0, b = 0) => {
           if (cancelled || !surface || surface.dead) return;
           const now = performance.now();
           const frame = surface.step(now, kind, mods, a, b);
           if (backCtx && typeof rendMod.drawQuads2d === 'function') {
             rendMod.drawQuads2d(backCtx, frame, width, height, dpr, 'all', true, -1);
+            if (frame.strokeCount > 0) {
+              drawStrokes2d(backCtx, frame.strokes, frame.strokeCount, strokeStride, dpr);
+            }
           }
           if (ink && typeof rendMod.labels === 'function') {
             rendMod.labels(ink, frame.runs, width, height, dpr);
@@ -162,13 +228,25 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
         };
 
         stepTriggerRef.current = (kind, mods, a, b) => paintStep(kind, mods, a, b);
-        paintStep(abiMod.EV.resize ?? 0, 0, width, height);
+        // AUDIT2-01 FIX: Blood `EV_RESIZE` uses 1/16 px fixed-point (width * 16, height * 16)!
+        paintStep(evCodesRef.current.resize, 0, Math.round(width * 16), Math.round(height * 16));
         setState('active');
+
+        if (typeof ResizeObserver !== 'undefined') {
+          ro = new ResizeObserver((entries) => {
+            const rw = Math.round(entries[0]?.contentRect?.width ?? 0);
+            if (rw >= 320 && Math.abs(rw - width) > 8) {
+              syncCanvasSize(rw);
+              paintStep(evCodesRef.current.resize, 0, Math.round(width * 16), Math.round(height * 16));
+            }
+          });
+          ro.observe(host);
+        }
 
         const loop = () => {
           if (cancelled || !surface || surface.dead) return;
           if (!reduced) {
-            paintStep(0, 0, 0, 0);
+            paintStep(evCodesRef.current.tick, 0, 0, 0);
             rafId = window.setTimeout(() => {
               rafId = requestAnimationFrame(loop);
             }, 140) as unknown as number;
@@ -190,6 +268,7 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
       cancelled = true;
       cancelAnimationFrame(rafId);
       clearTimeout(rafId);
+      ro?.disconnect();
       stepTriggerRef.current = null;
       surface?.close();
       surfaceRef.current = null;
@@ -226,7 +305,7 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
               size="compact"
               variant="ghost"
               onClick={() => {
-                stepTriggerRef.current?.(5, 0, 48 + k, 0);
+                stepTriggerRef.current?.(evCodesRef.current.key, 0, 48 + k, 0);
                 onScaleSelect?.(k - 1);
               }}
               className="font-mono text-caption"
@@ -252,6 +331,7 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
         <canvas
           ref={backRef}
           aria-hidden="true"
+          data-testid="blood-ui-web-canvas"
           className="absolute inset-0 h-full w-full pointer-events-none"
         />
         <canvas
@@ -266,7 +346,12 @@ export default function BloodNativePanel({ height = 228, onScaleSelect }: BloodN
               variant="ghost"
               size="compact"
               aria-label={c.name || `Blood control ${c.id}`}
-              onClick={() => stepTriggerRef.current?.(1, 0, Math.round(c.x + c.w / 2), Math.round(c.y + c.h / 2))}
+              onClick={() => {
+                const px = Math.round((c.x + c.w / 2) * 16);
+                const py = Math.round((c.y + c.h / 2) * 16);
+                stepTriggerRef.current?.(evCodesRef.current.down, 0, px, py);
+                stepTriggerRef.current?.(evCodesRef.current.up, 0, px, py);
+              }}
               style={{
                 position: 'absolute',
                 left: `${c.x}px`,

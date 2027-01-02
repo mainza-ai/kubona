@@ -731,8 +731,8 @@ export function CompareMatrix({
       {cellError && (
         <div role="alert" className="k-workbench-compare-error">{cellError}</div>
       )}
-      <div className="k-workbench-compare-wrap">
-        <table>
+      <div className="k-workbench-compare-wrap overflow-x-auto max-w-full">
+        <table className="w-full table-auto">
           <caption className="sr-only">{title} comparison matrix</caption>
           <thead>
             <tr>

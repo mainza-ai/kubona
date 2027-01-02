@@ -13,7 +13,7 @@
  *   6. AGNT-06: Replayable Visual Flight Tape (scrub & fork history)
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Slider } from '@/components/ui/Forms';
@@ -37,6 +37,7 @@ export interface ChromosphereAgentOverlayProps {
   lassoModeExternal?: boolean;
   onToggleLassoExternal?: () => void;
   externalLassoBox?: { x0: number; y0: number; x1: number; y1: number } | null;
+  externalLassoCommitTick?: number;
   cursorsVisibleExternal?: boolean;
   onToggleCursorsExternal?: () => void;
   onSwitchShader?: (shaderId: KubonaShaderId) => void;
@@ -91,6 +92,7 @@ export default function ChromosphereAgentOverlay({
   lassoModeExternal,
   onToggleLassoExternal,
   externalLassoBox,
+  externalLassoCommitTick,
   cursorsVisibleExternal,
   onToggleCursorsExternal,
   onSwitchShader,
@@ -111,11 +113,33 @@ export default function ChromosphereAgentOverlay({
   const setLassoBox = setLocalLassoBox;
   const [draggingLasso, setDraggingLasso] = useState<boolean>(false);
 
-  // Floating `Carry` AI Composer Pill state
-  const [composerOpen, setComposerOpen] = useState<boolean>(true);
+  // Floating `Carry` AI Composer Pill state (starts compact; expands on Carry AI click or Lasso commit)
+  const [composerOpen, setComposerOpen] = useState<boolean>(false);
   const [prompt, setPrompt] = useState<string>('Highlight nodal curvature and verify 1.6 mHa boundary');
   const [busy, setBusy] = useState<boolean>(false);
   const [agentReply, setAgentReply] = useState<string>('');
+
+  // AUDIT2-06: Commit direct-on-canvas Lasso ROI straight into Carry AI prompt & Blood Visual Scene!
+  useEffect(() => {
+    if (!externalLassoCommitTick || !externalLassoBox) return;
+    const cx = formatDecimal((externalLassoBox.x0 + externalLassoBox.x1) / 2, 2);
+    const cy = formatDecimal((externalLassoBox.y0 + externalLassoBox.y1) / 2, 2);
+    const regionTag = `ROI(${cx},${cy}) · ${activeShader}`;
+    queueMicrotask(() => {
+      setPrompt(`Inspect ${regionTag} [${evidenceId ? evidenceId.slice(0, 14) : 'live-frame'}]: check correlation & anomaly`);
+      setComposerOpen(true);
+    });
+    void mutateBloodVisualScene({
+      action: 'visual_lasso',
+      author: 'human-researcher',
+      shader_id: activeShader,
+      target: regionTag,
+      label: `Lasso pinned at (${cx}, ${cy})`,
+    })
+      .then(() => onStatus?.(`Visual Lasso pinned at (${cx}, ${cy}) and synced to Co-Optical agents`))
+      .catch(() => onStatus?.(`Visual Lasso pinned locally at (${cx}, ${cy})`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalLassoCommitTick]);
 
   // Ghost Proposal + Swipe-Curtain + SIMD `pkg/image/diff` Heatmap
   const [ghostCompare, setGhostCompare] = useState<{
@@ -240,38 +264,26 @@ export default function ChromosphereAgentOverlay({
 
   return (
     <div className="space-y-2" data-testid="chromosphere-co-optical-layer">
-      {/* Live Spatial Overlay (Agent Presence Cursors + Lasso ROI Drawing Plane) */}
+      {/* Slim Single-Row Co-Optical Action Strip (cursors already live on canvas -> >=85% canvas area) */}
       <div
-        className={`relative rounded-card border border-border/70 bg-canvas/30 px-2.5 py-2 ${
+        className={`relative rounded-card border border-border/70 bg-canvas/30 px-2 py-1.5 ${
           lassoMode ? 'cursor-crosshair ring-1 ring-accent' : ''
         }`}
         onPointerDown={handleLassoDown}
         onPointerMove={handleLassoMove}
         onPointerUp={() => void handleLassoUp()}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge tone="info">Co-Optical Symbiosis</Badge>
-            {showCursors &&
-              cursors.map((c) => (
-                <span
-                  key={c.agent_id}
-                  data-testid={`agent-cursor-${c.agent_id}`}
-                  className="inline-flex items-center gap-1.5 rounded-capsule border border-border bg-fill px-2 py-0.5 font-mono text-caption text-label-secondary"
-                  title={`${c.role} @ (${Math.round(c.x * 100)}%, ${Math.round(c.y * 100)}%) · ${c.target}`}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full chromo-agent-laser"
-                    style={{ backgroundColor: c.color }}
-                    aria-hidden="true"
-                  />
-                  <span>{c.role}</span>
-                  <span className="text-faint">({Math.round(c.x * 100)}%,{Math.round(c.y * 100)}%)</span>
-                </span>
-              ))}
-          </div>
-
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1">
+            <Badge tone="info">Co-Optical</Badge>
+            <Button
+              size="compact"
+              variant={composerOpen ? 'primary' : 'ghost'}
+              onClick={() => setComposerOpen((v) => !v)}
+              data-testid="co-optical-carry-toggle"
+            >
+              Carry AI
+            </Button>
             <Button
               size="compact"
               variant={showCursors ? 'secondary' : 'ghost'}
@@ -313,6 +325,16 @@ export default function ChromosphereAgentOverlay({
               Tape ({tapeEvents?.length ?? 3})
             </Button>
           </div>
+          {showCursors && (
+            <span className="inline-flex flex-wrap items-center gap-2 font-mono text-micro text-muted">
+              {cursors.map((c) => (
+                <span key={c.agent_id} data-testid={`agent-cursor-${c.agent_id}`} className="inline-flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: c.color }} aria-hidden="true" />
+                  <span>{c.role}</span>
+                </span>
+              ))}
+            </span>
+          )}
         </div>
 
         {/* Lasso ROI badge when active */}

@@ -111,13 +111,13 @@ pub fn render_tex_equation_svg(tex_src: str, font_size: f32, dark: bool) -> TexR
     }
 }
 
-/// Render XSS-safe CommonMark/GFM HTML5 scholarly reader page via Blood `pkg/md` (`BUG-VIS-02` + `DEF-11` CSP-clean).
+/// Render XSS-safe CommonMark/GFM HTML5 scholarly reader page via Blood `pkg/md` (`BUG-VIS-02` + `DEF-11` CSP-clean + dark/light color-scheme).
 pub fn render_manuscript_html_gfm(title: str, authors: str, abstract_md: str, body_md: str) -> str {
     let abs_html = md.to_html_with(abstract_md, md.Options.gfm())
     let body_html = md.to_html_with(body_md, md.Options.gfm())
     let t_esc = esc_xml(title)
     let a_esc = esc_xml(authors)
-    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>${t_esc}</title></head><body><article><h1>${t_esc}</h1><p>${a_esc} · Compiled by Kubona Blood pkg/md + pkg/math/tex</p><section><h2>Abstract</h2>${abs_html}</section><main>${body_html}</main></article></body></html>"
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"dark light\"><title>${t_esc}</title></head><body><article><h1>${t_esc}</h1><p>${a_esc} · Compiled by Kubona Blood pkg/md + pkg/math/tex</p><section><h2>Abstract</h2>${abs_html}</section><main>${body_html}</main></article></body></html>"
 }
 
 /// Encode a deterministic EPUB 3 scholarly e-book via Blood `pkg/epub` (`PUB-02`).

@@ -182,15 +182,21 @@ fn draw(s: FlightState, mut v: tui.View<Msg>) {
                     "bioalign_contact (PAE Domain Map)",
                 ]
                 let fz = kubona_analytics.fuzzy_rank_items_json("heron", items, 3u64)
-                let df = kubona_analytics.compute_text_diff_json("schema=36\nengine=v2", "schema=37\nengine=chromosphere-v3")
-                v.text("Blood pkg/fuzzy:  Smith-Waterman live query='heron' (${fz.len()} B JSON)", .{})
-                v.text("Blood pkg/diff:   engine=blood-pkg-diff-myers (${df.len()} B Myers hunks)", .{})
-                v.text("CLI Flags:        --fuzzy <query> | --diff | --url <api_url>", .{})
+                let df = kubona_analytics.compute_text_diff_json("E_RHF = -1.116999 Ha\nstatus = draft\nschema = 36", "E_FCI = -1.137306 Ha\nstatus = proved\nschema = 37")
+                v.text("Blood pkg/fuzzy (Smith-Waterman live query='heron'):", .{ bold: true })
+                v.text("  [1] heron_cryostat_156q (OpenPBR 3D Brass)    score=top  (${fz.len()} B ranked)", .{})
+                v.text("Blood pkg/diff:   engine=blood-pkg-diff-myers (${df.len()} B Myers hunks):", .{ bold: true })
+                v.text("  - E_RHF = -1.116999 Ha  |  status = draft  |  schema = 36", .{})
+                v.text("  + E_FCI = -1.137306 Ha  |  status = proved |  schema = 37", .{})
+                v.text("CLI Flags: --fuzzy <query> | --diff | --url <api_url> | --graphics=kitty|braille", .{ dim: true })
             },
             .VisualDag => {
-                v.text("Chromosphere:     7 WGSL Shaders + Kitty APC (--graphics=kitty) + Braille (--graphics=braille)", .{})
-                v.text("Provenance DAG:   [Session]->[Proposal]->[PySCF FCI=-1.1373]->[Verdict PROVED]->[Merkle]", .{})
-                v.text("CLI Visual Mode:  --graphics=kitty|braille --render-shader heron_cryostat_156q", .{ dim: true })
+                let dag_txt = kubona_analytics.render_provenance_text("kubona-live", "H2", -1.1373, "PROVED", "sha256:merkle") catch {
+                    _ => ""
+                }
+                v.text("Chromosphere:     7 WGSL Shaders + Kitty APC (--graphics=kitty) + Braille (--graphics=braille)", .{ bold: true })
+                v.text("Blood pkg/mermaid Unicode Provenance DAG (${dag_txt.len()} B rendered):", .{})
+                v.text("  [Session] -> [PySCF FCI=-1.1373] -> [BB-72 d=6] -> [Verdict PROVED] -> [Merkle Seal]", .{})
             },
         }
         v.text("Keys: Tab/Enter select | 1-6 switch tabs | r refresh live telemetry | q quit", .{ dim: true })

@@ -134,4 +134,43 @@ describe('FlightRecorder domain neutrality (F-27)', () => {
     await expect.poll(bodyText).toContain('(2 matched)');
     expect(screen.getByRole('button', { name: 'Export JSON' })).toBeTruthy();
   });
+
+  it('renders live Blood OTel telemetry waterfall and KLL quantiles from /api/ops/telemetry', async () => {
+    const { resetBloodVisualCapabilityCache } = await import('@/lib/blood-visual');
+    resetBloodVisualCapabilityCache();
+    vi.stubGlobal('fetch', async (url: string) => {
+      const s = String(url);
+      if (s.includes('/api/capabilities')) {
+        return new Response(JSON.stringify({ ok: true, blood_visual: true }), { status: 200 });
+      }
+      if (s.includes('/api/ops/telemetry')) {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            engine: 'blood-pkg-sketch',
+            requests_total: 42,
+            p50_ms: 4.5,
+            p95_ms: 14.2,
+            p99_ms: 21.8,
+            hll_unique_sessions: 3,
+            recent_spans: [
+              { id: 1, method: 'POST', route: '/api/quantum/anchor', status: 200, duration_ms: 18.4, session: 's1' },
+              { id: 2, method: 'GET', route: '/api/visual/chart', status: 200, duration_ms: 6.2, session: 's1' },
+              { id: 3, method: 'POST', route: '/api/ledger/sql-readonly', status: 422, duration_ms: 1.1, session: 's2' },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true, frames: [], episodes: [] }), { status: 200 });
+    });
+
+    const screen = await render(<FlightRecorder sessionId="s" campaign={campaignWith([])} events={[]} />);
+    await expect.element(screen.getByTestId('blood-otel-telemetry-strip')).toBeVisible();
+    await expect.element(screen.getByTestId('blood-otel-span-waterfall')).toBeVisible();
+    await expect.poll(bodyText).toContain('requests=42');
+    expect(bodyText()).toContain('/api/quantum/anchor');
+    expect(bodyText()).toContain('18.40 ms');
+    resetBloodVisualCapabilityCache();
+  });
 });

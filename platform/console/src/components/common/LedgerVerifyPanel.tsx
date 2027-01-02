@@ -1,11 +1,17 @@
 'use client';
 
 import React, { useState } from 'react';
-import { verifyLedger } from '@/lib/api';
+import { API_BASE, verifyLedger } from '@/lib/api';
+
+const AUDIT_TABLES = ['ledger_events', 'qec_runs', 'manuscripts', 'lab_claims', 'sessions'] as const;
 
 export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; fault_count?: number; faults?: unknown[]; error?: string } | null>(null);
+  const [sqlTable, setSqlTable] = useState<(typeof AUDIT_TABLES)[number]>('ledger_events');
+  const [sqlBusy, setSqlBusy] = useState(false);
+  const [sqlRows, setSqlRows] = useState<Array<Record<string, unknown>> | null>(null);
+  const [sqlError, setSqlError] = useState<string | null>(null);
 
   const run = async () => {
     setBusy(true);
@@ -17,12 +23,33 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
     }
   };
 
+  const inspectTable = async (tbl: (typeof AUDIT_TABLES)[number]) => {
+    setSqlTable(tbl);
+    setSqlBusy(true);
+    setSqlError(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/ledger/sql-readonly`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table: tbl, limit: 8 }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { ok?: boolean; rows?: Array<Record<string, unknown>> };
+      setSqlRows(Array.isArray(data.rows) ? data.rows : []);
+    } catch (err) {
+      setSqlError(err instanceof Error ? err.message : 'Read-only SQL explorer unavailable');
+      setSqlRows(null);
+    } finally {
+      setSqlBusy(false);
+    }
+  };
+
   return (
-    <div className="rounded-card border border-border bg-surface p-4 space-y-2" aria-label="Ledger verification">
+    <div className="rounded-card border border-border bg-surface p-4 space-y-3" aria-label="Ledger verification">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="text-label font-semibold text-text">Ledger chain verification</div>
-          <p className="text-[12px] text-faint">Server recomputes the hash chain; a clean result is not a proof of backup freshness.</p>
+          <div className="text-label font-semibold text-text">Ledger chain verification &amp; Schema-37 Read-Only SQL Explorer</div>
+          <p className="text-[12px] text-faint">Server recomputes the hash chain; read-only SQLite audit explorer inspects allowlisted Schema-37 tables.</p>
         </div>
         <button
           type="button"
@@ -56,6 +83,38 @@ export function LedgerVerifyPanel({ sessionId }: { sessionId: string | null }) {
           )}
         </div>
       )}
+
+      {/* AUDIT2-14: Strictly Read-Only Schema-37 SQLite Audit Explorer */}
+      <div className="border-t border-border pt-2.5 space-y-2" data-testid="blood-bsqlite-explorer">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-caption text-muted">SELECT * FROM</span>
+          {AUDIT_TABLES.map((tbl) => (
+            <button
+              key={tbl}
+              type="button"
+              onClick={() => void inspectTable(tbl)}
+              disabled={sqlBusy}
+              className={`px-2 py-0.5 rounded-chip border font-mono text-caption ${
+                sqlTable === tbl && sqlRows !== null
+                  ? 'border-accent bg-accent-soft text-text'
+                  : 'border-border bg-fill text-label-secondary hover:bg-fill-hover'
+              }`}
+            >
+              {tbl}
+            </button>
+          ))}
+        </div>
+        {sqlError && <p className="text-caption font-mono text-warning-ink">{sqlError}</p>}
+        {sqlRows && (
+          <div className="max-h-44 overflow-auto rounded-control border border-border bg-field p-2 font-mono text-caption text-label-secondary">
+            {sqlRows.length === 0 ? (
+              <span>0 rows in {sqlTable}</span>
+            ) : (
+              <pre className="whitespace-pre-wrap break-all">{JSON.stringify(sqlRows, null, 2)}</pre>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

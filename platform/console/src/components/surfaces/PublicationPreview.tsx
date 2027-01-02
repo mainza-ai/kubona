@@ -282,7 +282,7 @@ export function PublicationPreview({ sessionId, detail, onUpdated }: Publication
                     title="Publication HTML5 Reader"
                     sandbox="allow-popups allow-popups-to-escape-sandbox"
                     srcDoc={readerHtml}
-                    className="w-full h-[540px] rounded-control border border-border bg-page"
+                    className="w-full h-[540px] rounded-control border border-border bg-page [color-scheme:inherit]"
                   />
                 )}
               </>

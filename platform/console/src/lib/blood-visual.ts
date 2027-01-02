@@ -576,6 +576,12 @@ export function subscribeBloodVisualScene(
   };
 }
 
+export interface BloodOtelSpan {
+  route: string;
+  duration_ms: number;
+  route_id?: number;
+}
+
 export interface BloodOtelTelemetry {
   ok: boolean;
   engine?: string;
@@ -585,6 +591,7 @@ export interface BloodOtelTelemetry {
   p95_ms?: number;
   p99_ms?: number;
   hll_unique_sessions?: number;
+  recent_spans?: BloodOtelSpan[];
   otel?: {
     service_name?: string;
     w3c_traceparent?: boolean;
