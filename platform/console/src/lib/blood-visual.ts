@@ -8,7 +8,13 @@
  */
 
 import { API_BASE, authHeaders } from './api';
+import {
+  probeBloodVisualCapability,
+  resetBloodVisualCapabilityCache,
+} from './blood-capability';
 import type { BloodShaderControlsManifest } from './webgpu-engine';
+
+export { probeBloodVisualCapability, resetBloodVisualCapabilityCache };
 
 export type KubonaShaderId =
   | 'orbital_density'
@@ -179,45 +185,6 @@ export interface BloodVisualDiffResult {
   passed: boolean;
   heatmap_sha256?: string;
   heatmap_png_b64: string;
-}
-
-const visualCapabilityCache = new Map<string, boolean>();
-
-/**
- * Probe `GET /api/capabilities` (served 200 by both Go `kubonad` and `kubonad-blood`)
- * before requesting `/api/visual/*` so Go-only Compose stacks emit zero 404 console errors.
- */
-export async function probeBloodVisualCapability(baseUrl?: string): Promise<boolean> {
-  const root = baseUrl !== undefined ? baseUrl : API_BASE;
-  const cached = visualCapabilityCache.get(root);
-  if (cached !== undefined) return cached;
-  try {
-    const res = await fetch(`${root}/api/capabilities`);
-    if (!res.ok) {
-      visualCapabilityCache.set(root, false);
-      return false;
-    }
-    const data = (await res.json()) as {
-      engine?: string;
-      blood_visual?: boolean;
-      blood_chromosphere?: boolean;
-      flags?: { blood_visual?: boolean; blood_native?: boolean };
-    };
-    const supported = Boolean(
-      data?.blood_visual ||
-      data?.blood_chromosphere ||
-      data?.flags?.blood_visual ||
-      data?.engine === 'kubonad-blood',
-    );
-    visualCapabilityCache.set(root, supported);
-    return supported;
-  } catch {
-    return false;
-  }
-}
-
-export function resetBloodVisualCapabilityCache(): void {
-  visualCapabilityCache.clear();
 }
 
 export function hasWebGpuSupport(): boolean {

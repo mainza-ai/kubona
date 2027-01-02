@@ -7,7 +7,7 @@ import { BackendStatusBar } from '@/components/common/BackendStatusBar';
 import { CheckInStrip } from '@/components/sovereign/CheckInStrip';
 import { ApiProblemChip } from '@/components/shell/Banners';
 import { dismissApiProblem, useApiProblem } from '@/domain/api-problem-state';
-import { fetchBloodAudioSfx, probeBloodVisualCapability } from '@/lib/blood-visual';
+import { probeBloodVisualCapability } from '@/lib/blood-capability';
 import type { Loop } from '@/types';
 
 /** Vertical separator matching the shared Controls primitive's DOM/classes. */
@@ -46,6 +46,7 @@ export const StatusStrip = React.memo(function StatusStrip({
     setSfxEnabled(next);
     if (next && bloodActive) {
       try {
+        const { fetchBloodAudioSfx } = await import('@/lib/blood-visual');
         const cue = await fetchBloodAudioSfx('verdict_proved', 'wav');
         const url = URL.createObjectURL(cue.blob);
         const audio = new Audio(url);

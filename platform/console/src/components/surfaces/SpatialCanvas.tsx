@@ -13,6 +13,7 @@ import { defaultAtlasLensPrompt } from '@/lib/atlasPrompt';
 import { fetchCanvasLayout, saveCanvasLayout, fetchMolecularADMET, fetchJobs, runExperiment, requestObservatoryLens, fetchObservatoryLensStatus, resolveObservatoryLens, fetchLensHistory, type LensHistoryOp } from '@/lib/api';
 import { dissociationEnergyHartree, equilibriumBondDistanceAngstrom, morseEnergyHartree } from '@/lib/morse';
 import { fmtFixed } from '@/lib/guards';
+import { probeBloodVisualCapability } from '@/lib/blood-capability';
 
 // Wave-3 code-split: three.js + EXR must not load on first paint for users
 // who never open 3D. The observatory (SpatialCanvas3D, which statically
@@ -46,7 +47,17 @@ interface SpatialCanvasProps {
 
 export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
   const [canvasMode, setCanvasMode] = useState<'workbench' | 'observatory'>('workbench');
+  const [bloodActive, setBloodActive] = useState(false);
   const [layoutStatus, setLayoutStatus] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void probeBloodVisualCapability().then((ok) => {
+      if (active) setBloodActive(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [canvasCamera, setCanvasCamera] = useState<{
     position: [number, number, number];
     target: [number, number, number];
@@ -816,7 +827,7 @@ export function SpatialCanvas({ campaign }: SpatialCanvasProps) {
       )}
 
       {/* Chromosphere Live Optical Bench + Native Blood pkg/ui/web 12-Plane Wasm32 HUD */}
-      {canvasMode !== 'observatory' && (
+      {bloodActive && canvasMode !== 'observatory' && (
         <div className="relative z-10 my-3 grid grid-cols-1 xl:grid-cols-12 gap-3" data-testid="chromosphere-orbital-deck">
           <div className="xl:col-span-7">
             <React.Suspense fallback={<div className="text-caption text-muted">Loading Chromosphere Optical Bench…</div>}>

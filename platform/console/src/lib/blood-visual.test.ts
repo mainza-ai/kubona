@@ -12,6 +12,7 @@ import {
   fetchBloodShaderWgsl,
   fetchBloodVisualScene,
   fuzzyRankBlood,
+  getBloodWasmBaseUrl,
   hasWebGpuSupport,
   highlightBloodCode,
   mutateBloodVisualScene,
@@ -290,5 +291,49 @@ describe('blood-visual client (VIS-05)', () => {
     await expect(submitBloodAgentShader('x', '')).rejects.toThrow('HTTP 500');
     await expect(diffBloodVisualPngs('', '')).rejects.toThrow('HTTP 500');
     await expect(mutateBloodVisualScene({})).rejects.toThrow('HTTP 500');
+  });
+
+  it('handles explicit baseUrl, missing headers, capability variants, and getBloodWasmBaseUrl', async () => {
+    expect(typeof getBloodWasmBaseUrl()).toBe('string');
+    resetBloodVisualCapabilityCache();
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ blood_chromosphere: true }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ flags: { blood_visual: true } }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ engine: 'kubonad-blood' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response('bad', { status: 503 }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([2]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, ratio: 4.5, aa_normal: true, aa_large: true, aaa_normal: false }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, engine: 'f', query: 'a', results: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, engine: 'd', added: 0, removed: 0, unchanged: 1, hunks: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, engine: 's', lang: 'ts', lines: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, engine: 'g', is_acyclic: true, scc_count: 1, shortest_path: [], nodes: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, engine: 't', width: 1, height: 1, depth: 0, item_count: 0, svg: '' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, engine: 'l', result: '0', is_number: true, number_value: 0, steps_budget: 1, memory_cap_bytes: 1 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, shader_id: 'agent:x', wgsl_bytes: 1, evidence_id: '', png_sha256: '', preview_png_b64: '' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, engine: 'i', width: 1, height: 1, exact: 1, within_tolerance: 0, mismatched: 0, max_delta: 0, passed: true, heatmap_png_b64: '' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, evidence_id: '', scene: { session_id: 's', revision: 1, active_shader: 'orbital_density', molecule: 'H2', bond_distance: 0.7, antibonding_mix: 0, kappa: 0, focused_residues: [], wire_cut_qubits: [] } }), { status: 200 }));
+
+    expect(await probeBloodVisualCapability('http://a')).toBe(true);
+    expect(await probeBloodVisualCapability('http://a')).toBe(true);
+    expect(await probeBloodVisualCapability('http://b')).toBe(true);
+    expect(await probeBloodVisualCapability('http://c')).toBe(true);
+    expect(await probeBloodVisualCapability('http://d')).toBe(false);
+    expect(await probeBloodVisualCapability('http://e')).toBe(false);
+
+    const b = 'http://127.0.0.1:18080';
+    expect((await exportBloodJournal16('orbital_density', 'png16', 64, 48, b)).evidenceId).toBe('');
+    expect((await fetchBloodAudioSfx('verdict_proved', 'wav', b)).lufs).toBe('-16.0');
+    expect((await checkBloodContrast('#111', '#fff', b)).ratio).toBe(4.5);
+    expect((await fuzzyRankBlood('a', ['a'], 5, b)).results).toEqual([]);
+    expect((await computeBloodTextDiff('a', 'a', b)).unchanged).toBe(1);
+    expect((await highlightBloodCode('ts', 'x', b)).lang).toBe('ts');
+    expect((await computeBloodDagLayout([], [], b)).scc_count).toBe(1);
+    expect((await renderBloodTexSvg('x', 16, false, b)).width).toBe(1);
+    expect((await evalBloodLuaNotebook('return 0', 0, 0, b)).number_value).toBe(0);
+    expect((await submitBloodAgentShader('x', 'y', undefined, b)).shader_id).toBe('agent:x');
+    expect((await diffBloodVisualPngs('a', 'b', b)).passed).toBe(true);
+    expect((await mutateBloodVisualScene({ action: 'init' }, undefined, b)).scene.revision).toBe(1);
   });
 });

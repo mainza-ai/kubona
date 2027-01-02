@@ -13,11 +13,8 @@ import {
   type DensityMode,
   type ThemeMode,
 } from '@/lib/appearance';
-import {
-  checkBloodContrast,
-  probeBloodVisualCapability,
-  type BloodContrastResult,
-} from '@/lib/blood-visual';
+import { probeBloodVisualCapability } from '@/lib/blood-capability';
+import type { BloodContrastResult } from '@/lib/blood-visual';
 
 type CvdPreviewMode = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia';
 
@@ -66,6 +63,7 @@ export function AppearanceSettings() {
     void probeBloodVisualCapability().then(async (supported) => {
       if (!active || !supported) return;
       try {
+        const { checkBloodContrast } = await import('@/lib/blood-visual');
         const r = await checkBloodContrast(fg, bg);
         if (active) setContrastReport(r);
       } catch {

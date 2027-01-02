@@ -13,7 +13,7 @@ CI runs `python3 scripts/repo-counts.py --check` and fails when this file is sta
 | Python test files (tests/) | 317 | `test_*.py` under `platform/tests` |
 | Bridge test files | 11 | `test_*.py` under `platform/bridge` |
 | Console test files | 243 | `*.test.ts` / `*.test.tsx` under `platform/console/src` |
-| Console test cases | 1416 | `it(` / `test(` declarations in console test files |
+| Console test cases | 1417 | `it(` / `test(` declarations in console test files |
 | Rust tests | 42 | `#[test]` attributes under `platform/crates` |
 | Blood packages | 32 | `*/package.blood` manifests under `platform/blood` |
 | Blood tests | 103 | top-level `test "..."` declarations under `platform/blood` |

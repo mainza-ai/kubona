@@ -7,7 +7,7 @@ import { fetchQirCompile, type QirCompileReceipt } from '@/lib/api';
 import { asRecord } from '@/lib/guards';
 import { ProvenanceBadge } from '@/components/common/ProvenanceBadge';
 import { Button } from '@/components/ui/Button';
-import { computeBloodDagLayout, probeBloodVisualCapability } from '@/lib/blood-visual';
+import { probeBloodVisualCapability } from '@/lib/blood-capability';
 import {
   buildFallbackDagLayout,
   DAG_NODE_H,
@@ -233,6 +233,7 @@ export function ProofDagView({ campaign }: ProofDagViewProps) {
     void probeBloodVisualCapability().then(async (supported) => {
       if (!active || !supported) return;
       try {
+        const { computeBloodDagLayout } = await import('@/lib/blood-visual');
         const res = await computeBloodDagLayout(nodeIds, edges);
         if (active && res.ok) {
           setBloodDagMeta({

@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { SHORTCUTS } from '@/lib/shortcuts';
 import { useFocusTrap } from '@/lib/useFocusTrap';
-import { fuzzyRankBlood, probeBloodVisualCapability } from '@/lib/blood-visual';
+import { probeBloodVisualCapability } from '@/lib/blood-capability';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -355,6 +355,7 @@ export function CommandPalette({
     void probeBloodVisualCapability().then(async (supported) => {
       if (cancelled || !supported) return;
       try {
+        const { fuzzyRankBlood } = await import('@/lib/blood-visual');
         const res = await fuzzyRankBlood(
           q,
           items.map((it) => it.title),
